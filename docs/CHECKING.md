@@ -7,7 +7,7 @@ Copy the list into the release pull request, tick what works, and write what you
 **The panel**
 - [ ] ⌥Space opens it over a full-screen app, and closes it again. Typing works at once
 - [ ] Return on an app opens it. Esc returns you to the app you were in, with its cursor where it was
-- [ ] The menu bar drop shows, opens Settings and quits
+- [ ] The menu bar orange slice shows, in light and dark, opens Settings and quits
 - [ ] A changed shortcut works without a restart
 - [ ] Start at Login: log out and in. It is running, and the panel stayed closed
 

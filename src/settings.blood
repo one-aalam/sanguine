@@ -70,7 +70,7 @@ pub fn State.setting_rows(s: State) -> Vec<Item> {
 /// The first screen anyone sees, once. Each row is worth doing, and none has to be done.
 pub fn State.welcome_rows(s: State) -> Vec<Item> {
     let out: Vec<Item> = [
-        Item.simple("welcome:start", "Welcome. ${hotkey_label(s.config.hotkey)} opens and closes this from any app", "Type a few letters of anything and press Return. The rest below is up to you.", .Note, .Symbol("drop.fill"), "Start", .Welcomed)
+        Item.simple("welcome:start", "Welcome. ${hotkey_label(s.config.hotkey)} opens and closes this from any app", "Type a few letters of anything and press Return. The rest below is up to you.", .Note, .Symbol("hand.wave.fill"), "Start", .Welcomed)
     ]
     for wanted in ["set:login", "set:clips", "set:expand", "set:hotkey", "set:theme", "set:icloud"] {
         for row in s.setting_rows() { if row.id == wanted { out.push(row.clone()) } }

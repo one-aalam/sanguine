@@ -18,10 +18,12 @@ icons=$(mktemp -d)
 trap 'rm -rf "$icons"' EXIT
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$icons/icon.iconset"
 "$blood" build sanguine.main -o "$app/Contents/MacOS/sanguine"
+# At 32 pixels and under, a plainer drawing stays clear.
+drawing() { if [ "$1" -le 32 ]; then echo assets/icon-small.png; else echo assets/icon.png; fi; }
 for size in 16 32 128 256 512; do
-  sips -z $size $size assets/icon.png --out "$icons/icon.iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z $size $size "$(drawing $size)" --out "$icons/icon.iconset/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z $double $double assets/icon.png --out "$icons/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
+  sips -z $double $double "$(drawing $double)" --out "$icons/icon.iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$icons/icon.iconset" -o "$app/Contents/Resources/icon.icns"
 cp LICENSE NOTICES.md "$app/Contents/Resources/"

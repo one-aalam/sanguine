@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A new icon:** a slice of blood orange, in the Dock and in the menu bar.
+
 ## 0.2.0
 
 - **Find more:** open windows, browser tabs, bookmarks, history and the menus of the app in front. Search forgives slips and knows what apps are for.

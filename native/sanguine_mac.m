@@ -37,6 +37,32 @@ int32_t sg_clip_private(void) {
 static NSStatusItem *g_status;
 static SanguineMenu *g_menu_target;
 
+// The app icon's orange slice in one color, which macOS tints to suit the menu bar.
+static NSImage *slice_image(void) {
+    NSImage *image = [NSImage imageWithSize:NSMakeSize(18, 18) flipped:NO drawingHandler:^BOOL(NSRect box) {
+        NSPoint middle = NSMakePoint(NSMidX(box), NSMidY(box));
+        [NSColor.blackColor set];
+        NSBezierPath *rind = [NSBezierPath bezierPathWithOvalInRect:NSInsetRect(box, 1.6, 1.6)];
+        rind.lineWidth = 1.2;
+        [rind stroke];
+        for (int i = 0; i < 6; i++) {
+            CGFloat turn = 30 + 60 * i, radians = turn * M_PI / 180;
+            NSBezierPath *segment = [NSBezierPath bezierPath];
+            [segment moveToPoint:NSMakePoint(middle.x + 1.5 * cos(radians), middle.y + 1.5 * sin(radians))];
+            [segment appendBezierPathWithArcWithCenter:middle radius:5 startAngle:turn - 22 endAngle:turn + 22];
+            [segment closePath];
+            segment.lineWidth = 0.8;
+            segment.lineJoinStyle = NSLineJoinStyleRound;
+            [segment fill];
+            [segment stroke];
+        }
+        return YES;
+    }];
+    image.template = YES;
+    image.accessibilityDescription = @"Sanguine";
+    return image;
+}
+
 int32_t sg_menu_bar(uint64_t host, int32_t on) {
     @autoreleasepool {
         g_host = host;
@@ -48,9 +74,7 @@ int32_t sg_menu_bar(uint64_t host, int32_t on) {
         if (g_status) return 1;
         g_menu_target = g_menu_target ?: [SanguineMenu new];
         g_status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-        NSImage *image = [NSImage imageWithSystemSymbolName:@"drop.fill" accessibilityDescription:@"Sanguine"];
-        image.template = YES;
-        g_status.button.image = image;
+        g_status.button.image = slice_image();
         NSMenu *menu = [NSMenu new];
         NSArray *rows = @[@[@"Show Sanguine", @(ID_TOGGLE)], @[@"Settings…", @(ID_SETTINGS)], @[@"Quit Sanguine", @(ID_QUIT)]];
         for (NSArray *row in rows) {

@@ -8,6 +8,7 @@
 | Selection jumps, it doesn't glide | Animation here would make every key press feel late |
 | The moving line means something is being looked up | It is the one flourish, so it should carry news |
 | Themes are repaired, not refused | A theme's author learns more from seeing it work |
+| The icon is a slice of blood orange | *Sanguine* is French for the fruit, so it is blood-red and cheerful at once. A drop looked like blood donation |
 | A small native half in Objective-C | Blood can't make a menu bar icon, count clipboard changes, paste for someone or watch for snippets yet |
 | Exchange rates are kept, not asked for as you type | Answers stay instant, work offline, and never tell anyone what you typed |
 | Translation waits for Return | Words leave the Mac only when someone means them to |
