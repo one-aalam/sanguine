@@ -1,0 +1,640 @@
+/// Answers sums and conversions as they are typed. Pure, and never traps on anything typed.
+namespace sanguine
+
+/// A finished sum: the number to copy, and how to show it.
+@derive(Eq, Show)
+pub struct Answer {
+    /// Plain digits, ready to paste into another program.
+    pub plain: str,
+    /// Grouped digits and a unit, for reading.
+    pub shown: str,
+}
+
+/// Not a sum. Most of what people type isn't, so this carries no message.
+@derive(Copy, Eq, Show)
+pub enum CalcError { NotASum }
+
+/// A cursor over the text of a sum. `depth` keeps a wall of brackets from using up the stack.
+priv struct Sum { text: str, at: u64 = 0, depth: u64 = 0, ops: u64 = 0 }
+
+/// How deep brackets and signs may nest.
+priv const MAX_DEPTH: u64 = 48
+
+/// Works out `typed` when it is a sum, a percentage or a conversion.
+pub fn answer(typed: str) -> Option<Answer> {
+    let text = typed.trim().lower()
+    if text.is_empty() || text.len() > 200 || is_iso_date(text) { return .None }
+    if convert(typed.trim()) is .Some(a) { return .Some(a) }
+    let s = Sum { text: text.replace("×", "*").replace("÷", "/").replace("−", "-") }
+    let value = (try sum(mut s)).ok() ?? { return .None }
+    s.skip()
+    // A lone number is a search for that number, not a question.
+    if s.at != s.text.len() || s.ops == 0 || !std.f64.is_finite(value) { return .None }
+    let plain = number(value)
+    .Some(Answer { shown: grouped(plain), plain })
+}
+
+priv fn Sum.skip(mut s: Sum) {
+    while s.at < s.text.len() && s.text.byte(s.at) == ' ' { s.at += 1 }
+}
+
+priv fn Sum.peek(mut s: Sum) -> u8 {
+    s.skip()
+    if s.at < s.text.len() { s.text.byte(s.at) } else { 0 }
+}
+
+priv fn Sum.take(mut s: Sum, c: u8) -> bool {
+    if s.peek() != c { return false }
+    s.at += 1
+    true
+}
+
+priv fn Sum.take_word(mut s: Sum, word: str) -> bool {
+    s.skip()
+    let rest: view str = s.text[s.at..s.text.len()]
+    if !rest.starts_with(word) { return false }
+    let end = s.at + word.len()
+    if end < s.text.len() && is_letter(s.text.byte(end)) { return false }
+    s.at = end
+    true
+}
+
+priv fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' }
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+/// `2027-03-01` is a day, not 2027 less 3 and 1.
+priv fn is_iso_date(text: str) -> bool {
+    if text.len() != 10 { return false }
+    for i in 0..10u64 {
+        let c = text.byte(i)
+        if i == 4 || i == 7 { if c != '-' { return false } } else if !is_digit(c) { return false }
+    }
+    true
+}
+
+/// What the whole of `text` comes to, or `.None` when any of it isn't part of a sum.
+priv fn sum_of(text: str) -> Option<f64> {
+    let s = Sum { text: text.clone() }
+    let value = (try sum(mut s)).ok() ?? { return .None }
+    s.skip()
+    if s.at == s.text.len() { .Some(value) } else { .None }
+}
+
+/// Terms joined by plus and minus. `200 + 10%` adds ten percent of what came before.
+priv fn sum(mut s: Sum) -> f64 fails { CalcError } {
+    let left = product(mut s)?
+    loop {
+        let plus = s.take('+')
+        if !plus && !s.take('-') { return left }
+        s.ops += 1
+        let right = product(mut s)?
+        if s.take('%') { right = left * right / 100.0 }
+        left = if plus { left + right } else { left - right }
+    }
+}
+
+priv fn product(mut s: Sum) -> f64 fails { CalcError } {
+    let left = power(mut s)?
+    loop {
+        if s.take('*') {
+            s.ops += 1
+            left = left * power(mut s)?
+        } else if s.take('/') {
+            s.ops += 1
+            left = left / power(mut s)?
+        } else if s.take_word("mod") {
+            s.ops += 1
+            let by = power(mut s)?
+            if by == 0.0 { fail .NotASum }
+            left = std.f64.rem_euclid(left, by)
+        } else if percent_of(mut s) {
+            s.ops += 1
+            left = left / 100.0 * power(mut s)?
+        } else {
+            return left
+        }
+    }
+}
+
+/// Reads `% of`, and leaves a bare `%` for `sum` to read.
+priv fn percent_of(mut s: Sum) -> bool {
+    let from = s.at
+    if s.take('%') && s.take_word("of") { return true }
+    s.at = from
+    false
+}
+
+priv fn power(mut s: Sum) -> f64 fails { CalcError } {
+    let base = atom(mut s)?
+    if s.take('^') {
+        s.ops += 1
+        s.depth += 1
+        if s.depth > MAX_DEPTH { fail .NotASum }
+        let up = power(mut s)?
+        s.depth -= 1
+        return std.f64.pow(base, up)
+    }
+    base
+}
+
+priv fn atom(mut s: Sum) -> f64 fails { CalcError } {
+    s.depth += 1
+    if s.depth > MAX_DEPTH { fail .NotASum }
+    defer { s.depth -= 1 }
+    if s.take('-') { return -(power(mut s)?) }
+    if s.take('+') { return power(mut s)? }
+    if s.take('(') {
+        let v = sum(mut s)?
+        // The last bracket may still be on its way.
+        if !s.take(')') && s.at < s.text.len() { fail .NotASum }
+        return v
+    }
+    let c = s.peek()
+    if is_digit(c) || c == '.' { return literal(mut s)? }
+    if s.take_word("pi") { return 3.141592653589793 }
+    if s.take_word("e") { return 2.718281828459045 }
+    for name in ["sqrt", "cbrt", "sin", "cos", "tan", "ln", "log", "abs", "round", "floor", "ceil"] {
+        let from = s.at
+        if s.take_word(name) {
+            if s.peek() != '(' && !is_digit(s.peek()) { s.at = from; fail .NotASum }
+            s.ops += 1
+            return apply(name, atom(mut s)?)
+        }
+    }
+    fail .NotASum
+}
+
+priv fn apply(name: str, x: f64) -> f64 {
+    match name {
+        "sqrt" => std.f64.sqrt(x)
+        "cbrt" => std.f64.cbrt(x)
+        "sin" => std.f64.sin(x)
+        "cos" => std.f64.cos(x)
+        "tan" => std.f64.tan(x)
+        "ln" => std.f64.ln(x)
+        "log" => std.f64.log10(x)
+        "abs" => std.f64.abs(x)
+        "round" => whole(x + 0.5)
+        "floor" => whole(x)
+        _ => -whole(-x)
+    }
+}
+
+/// The largest whole number at or below `x`.
+priv fn whole(x: f64) -> f64 {
+    if !(std.f64.abs(x) < 9.0e15) { return x }
+    let t = x.to_i64().to_f64()
+    if t > x { t - 1.0 } else { t }
+}
+
+/// Decimal digits with optional `,` grouping, or `0x` and `0b`.
+priv fn literal(mut s: Sum) -> f64 fails { CalcError } {
+    let from = s.at
+    if s.text[from..s.text.len()].starts_with("0x") || s.text[from..s.text.len()].starts_with("0b") {
+        let base: f64 = if s.text.byte(from + 1) == 'x' { 16.0 } else { 2.0 }
+        s.at += 2
+        let value: f64 = 0.0
+        let digits: u64 = 0
+        while s.at < s.text.len() {
+            let c = s.text.byte(s.at)
+            let d: u8 = if is_digit(c) { c - '0' } else if c >= 'a' && c <= 'f' { c - 'a' + 10 } else { 99 }
+            if d.to_f64() >= base { break }
+            value = value * base + d.to_f64()
+            digits += 1
+            s.at += 1
+        }
+        if digits == 0 { fail .NotASum }
+        s.ops += 1
+        return value
+    }
+    let clean: str = ""
+    let dots: u64 = 0
+    while s.at < s.text.len() {
+        let c = s.text.byte(s.at)
+        if c == ',' && s.at + 1 < s.text.len() && is_digit(s.text.byte(s.at + 1)) {
+            s.at += 1
+            continue
+        }
+        if c == '.' { dots += 1 } else if !is_digit(c) { break }
+        clean.push(s.text[s.at..s.at + 1])
+        s.at += 1
+    }
+    if dots > 1 || clean == "." { fail .NotASum }
+    if clean.starts_with(".") { clean = "0$clean" }
+    if clean.ends_with(".") { clean.push("0") }
+    std.num.parse_f64(clean) catch { _ => fail .NotASum }
+}
+
+/// One unit: what people type, the family it converts within, and its size in that family's base.
+/// Names are lower case with `_` for a space. One with a capital only counts when typed that way.
+priv struct Unit { names: str, family: u8, size: f64, shown: str }
+
+priv const TEMPERATURE: u8 = 8
+
+/// Some names belong to two families, such as `pt` and `nm`. The unit asked for settles which.
+priv fn units() -> Vec<Unit> {
+    [
+        // Length.
+        Unit { names: "nm nanometer nanometers nanometre nanometres", family: 1, size: 0.000000001, shown: "nm" }
+        Unit { names: "um µm μm micron microns micrometer micrometers micrometre micrometres", family: 1, size: 0.000001, shown: "µm" }
+        Unit { names: "mm millimeter millimeters millimetre millimetres", family: 1, size: 0.001, shown: "mm" }
+        Unit { names: "cm centimeter centimeters centimetre centimetres", family: 1, size: 0.01, shown: "cm" }
+        Unit { names: "m meter meters metre metres", family: 1, size: 1.0, shown: "m" }
+        Unit { names: "km kms kilometer kilometers kilometre kilometres", family: 1, size: 1000.0, shown: "km" }
+        Unit { names: "in inch inches \"", family: 1, size: 0.0254, shown: "in" }
+        Unit { names: "ft foot feet '", family: 1, size: 0.3048, shown: "ft" }
+        Unit { names: "yd yard yards", family: 1, size: 0.9144, shown: "yd" }
+        Unit { names: "mi mile miles", family: 1, size: 1609.344, shown: "mi" }
+        Unit { names: "nmi nautical_mile nautical_miles", family: 1, size: 1852.0, shown: "nmi" }
+        Unit { names: "au astronomical_unit astronomical_units", family: 1, size: 149597870700.0, shown: "au" }
+        Unit { names: "ly light_year light_years lightyear lightyears", family: 1, size: 9460730472580800.0, shown: "light years" }
+        // Type sizes are lengths too, so 12 pt also goes to mm. A pixel is 1/96 inch, as on the web.
+        Unit { names: "pt point points", family: 1, size: 0.0254 / 72.0, shown: "pt" }
+        Unit { names: "px pixel pixels", family: 1, size: 0.0254 / 96.0, shown: "px" }
+        Unit { names: "pc pica picas", family: 1, size: 0.0254 / 6.0, shown: "pica" }
+        // Mass.
+        Unit { names: "ug µg μg mcg microgram micrograms", family: 2, size: 0.000000001, shown: "µg" }
+        Unit { names: "mg milligram milligrams", family: 2, size: 0.000001, shown: "mg" }
+        Unit { names: "g gram grams", family: 2, size: 0.001, shown: "g" }
+        Unit { names: "kg kgs kilo kilos kilogram kilograms", family: 2, size: 1.0, shown: "kg" }
+        Unit { names: "quintal quintals", family: 2, size: 100.0, shown: "quintals" }
+        Unit { names: "t tonne tonnes metric_ton metric_tons", family: 2, size: 1000.0, shown: "t" }
+        Unit { names: "oz ounce ounces", family: 2, size: 0.028349523125, shown: "oz" }
+        Unit { names: "lb lbs pound pounds", family: 2, size: 0.45359237, shown: "lb" }
+        Unit { names: "st stone stones", family: 2, size: 6.35029318, shown: "st" }
+        Unit { names: "ton tons short_ton short_tons", family: 2, size: 907.18474, shown: "tons (US)" }
+        Unit { names: "ct carat carats", family: 2, size: 0.0002, shown: "ct" }
+        Unit { names: "tola tolas", family: 2, size: 0.0116638038, shown: "tola" }
+        // Time.
+        Unit { names: "ns nanosecond nanoseconds", family: 3, size: 0.000000001, shown: "ns" }
+        Unit { names: "us µs μs microsecond microseconds", family: 3, size: 0.000001, shown: "µs" }
+        Unit { names: "ms millisecond milliseconds", family: 3, size: 0.001, shown: "ms" }
+        Unit { names: "s sec secs second seconds", family: 3, size: 1.0, shown: "s" }
+        Unit { names: "min mins minute minutes", family: 3, size: 60.0, shown: "min" }
+        Unit { names: "h hr hrs hour hours", family: 3, size: 3600.0, shown: "h" }
+        Unit { names: "d day days", family: 3, size: 86400.0, shown: "days" }
+        Unit { names: "wk wks week weeks", family: 3, size: 604800.0, shown: "weeks" }
+        Unit { names: "yr yrs year years", family: 3, size: 31536000.0, shown: "years of 365 days" }
+        // Data.
+        Unit { names: "bit bits", family: 4, size: 0.125, shown: "bits" }
+        Unit { names: "kbit kbits kilobit kilobits", family: 4, size: 125.0, shown: "kbit" }
+        Unit { names: "mbit mbits megabit megabits", family: 4, size: 125000.0, shown: "Mbit" }
+        Unit { names: "gbit gbits gigabit gigabits", family: 4, size: 125000000.0, shown: "Gbit" }
+        Unit { names: "b byte bytes", family: 4, size: 1.0, shown: "B" }
+        Unit { names: "kb kilobyte kilobytes", family: 4, size: 1000.0, shown: "KB" }
+        Unit { names: "mb megabyte megabytes", family: 4, size: 1000000.0, shown: "MB" }
+        Unit { names: "gb gigabyte gigabytes", family: 4, size: 1000000000.0, shown: "GB" }
+        Unit { names: "tb terabyte terabytes", family: 4, size: 1000000000000.0, shown: "TB" }
+        Unit { names: "pb petabyte petabytes", family: 4, size: 1000000000000000.0, shown: "PB" }
+        Unit { names: "kib kibibyte kibibytes", family: 4, size: 1024.0, shown: "KiB" }
+        Unit { names: "mib mebibyte mebibytes", family: 4, size: 1048576.0, shown: "MiB" }
+        Unit { names: "gib gibibyte gibibytes", family: 4, size: 1073741824.0, shown: "GiB" }
+        Unit { names: "tib tebibyte tebibytes", family: 4, size: 1099511627776.0, shown: "TiB" }
+        Unit { names: "pib pebibyte pebibytes", family: 4, size: 1125899906842624.0, shown: "PiB" }
+        // Volume, in liters.
+        Unit { names: "ml milliliter milliliters millilitre millilitres cc cm3 cm³", family: 5, size: 0.001, shown: "ml" }
+        Unit { names: "l liter liters litre litres", family: 5, size: 1.0, shown: "l" }
+        Unit { names: "m3 m³ cubic_meter cubic_meters cubic_metre cubic_metres", family: 5, size: 1000.0, shown: "m³" }
+        Unit { names: "in3 in³ cubic_inch cubic_inches", family: 5, size: 0.016387064, shown: "in³" }
+        Unit { names: "ft3 ft³ cubic_foot cubic_feet", family: 5, size: 28.316846592, shown: "ft³" }
+        Unit { names: "tsp teaspoon teaspoons", family: 5, size: 0.00492892159375, shown: "tsp (US)" }
+        Unit { names: "tbsp tablespoon tablespoons", family: 5, size: 0.01478676478125, shown: "tbsp (US)" }
+        Unit { names: "fl_oz floz fluid_ounce fluid_ounces", family: 5, size: 0.0295735295625, shown: "fl oz (US)" }
+        Unit { names: "cup cups", family: 5, size: 0.2365882365, shown: "cups (US)" }
+        Unit { names: "pt pint pints", family: 5, size: 0.473176473, shown: "pints (US)" }
+        Unit { names: "qt quart quarts", family: 5, size: 0.946352946, shown: "quarts (US)" }
+        Unit { names: "gal gallon gallons", family: 5, size: 3.785411784, shown: "gal (US)" }
+        Unit { names: "uk_pint uk_pints imperial_pint imperial_pints", family: 5, size: 0.56826125, shown: "pints (UK)" }
+        Unit { names: "uk_gal uk_gallon uk_gallons imperial_gallon imperial_gallons", family: 5, size: 4.54609, shown: "gal (UK)" }
+        // Speed.
+        Unit { names: "kmh km/h kph kmph km/hr km/hour kilometers/hour kilometres/hour", family: 6, size: 1.0 / 3.6, shown: "km/h" }
+        Unit { names: "mph mi/h miles/hour", family: 6, size: 0.44704, shown: "mph" }
+        Unit { names: "m/s mps meters/second metres/second", family: 6, size: 1.0, shown: "m/s" }
+        Unit { names: "ft/s fps feet/second", family: 6, size: 0.3048, shown: "ft/s" }
+        Unit { names: "knot knots kt kts", family: 6, size: 1852.0 / 3600.0, shown: "knots" }
+        // Area.
+        Unit { names: "mm2 mm²", family: 7, size: 0.000001, shown: "mm²" }
+        Unit { names: "cm2 cm² square_centimeters square_centimetres", family: 7, size: 0.0001, shown: "cm²" }
+        Unit { names: "sqm m2 m² sq_m square_meter square_meters square_metre square_metres", family: 7, size: 1.0, shown: "m²" }
+        Unit { names: "km2 km² sqkm sq_km square_kilometers square_kilometres", family: 7, size: 1000000.0, shown: "km²" }
+        Unit { names: "in2 in² sqin sq_in square_inch square_inches", family: 7, size: 0.00064516, shown: "in²" }
+        Unit { names: "sqft ft2 ft² sq_ft square_foot square_feet", family: 7, size: 0.09290304, shown: "ft²" }
+        Unit { names: "sqyd yd2 yd² sq_yd square_yard square_yards", family: 7, size: 0.83612736, shown: "yd²" }
+        Unit { names: "sqmi mi2 mi² sq_mi square_mile square_miles", family: 7, size: 2589988.110336, shown: "mi²" }
+        Unit { names: "acre acres", family: 7, size: 4046.8564224, shown: "acres" }
+        Unit { names: "ha hectare hectares", family: 7, size: 10000.0, shown: "ha" }
+        Unit { names: "katha kathas cottah", family: 7, size: 66.8901888, shown: "katha (West Bengal)" }
+        Unit { names: "bigha bighas", family: 7, size: 1337.803776, shown: "bigha (West Bengal)" }
+        // Temperature. The sizes only tell the scales apart.
+        Unit { names: "c °c celsius centigrade degrees_c degrees_celsius", family: 8, size: 1.0, shown: "°C" }
+        Unit { names: "f °f fahrenheit degrees_f degrees_fahrenheit", family: 8, size: 2.0, shown: "°F" }
+        Unit { names: "k kelvin", family: 8, size: 3.0, shown: "K" }
+        // Pressure.
+        Unit { names: "pa pascal pascals", family: 9, size: 1.0, shown: "Pa" }
+        Unit { names: "hpa hectopascal hectopascals", family: 9, size: 100.0, shown: "hPa" }
+        Unit { names: "kpa kilopascal kilopascals", family: 9, size: 1000.0, shown: "kPa" }
+        Unit { names: "mpa megapascal megapascals", family: 9, size: 1000000.0, shown: "MPa" }
+        Unit { names: "mbar millibar millibars", family: 9, size: 100.0, shown: "mbar" }
+        Unit { names: "bar bars", family: 9, size: 100000.0, shown: "bar" }
+        Unit { names: "atm atmosphere atmospheres", family: 9, size: 101325.0, shown: "atm" }
+        Unit { names: "psi", family: 9, size: 6894.757293168361, shown: "psi" }
+        Unit { names: "mmhg", family: 9, size: 133.322387415, shown: "mmHg" }
+        Unit { names: "torr", family: 9, size: 101325.0 / 760.0, shown: "Torr" }
+        Unit { names: "inhg", family: 9, size: 3386.388640341, shown: "inHg" }
+        // Energy.
+        Unit { names: "j joule joules", family: 10, size: 1.0, shown: "J" }
+        Unit { names: "mJ millijoule millijoules", family: 10, size: 0.001, shown: "mJ" }
+        Unit { names: "kj kilojoule kilojoules", family: 10, size: 1000.0, shown: "kJ" }
+        Unit { names: "mj megajoule megajoules", family: 10, size: 1000000.0, shown: "MJ" }
+        Unit { names: "cal", family: 10, size: 4.184, shown: "cal" }
+        Unit { names: "kcal kcals kilocalorie kilocalories calorie calories", family: 10, size: 4184.0, shown: "kcal" }
+        Unit { names: "wh watt_hour watt_hours", family: 10, size: 3600.0, shown: "Wh" }
+        Unit { names: "kwh kilowatt_hour kilowatt_hours", family: 10, size: 3600000.0, shown: "kWh" }
+        Unit { names: "mwh megawatt_hour megawatt_hours", family: 10, size: 3600000000.0, shown: "MWh" }
+        Unit { names: "btu btus", family: 10, size: 1055.05585262, shown: "BTU" }
+        Unit { names: "ev electronvolt electronvolts", family: 10, size: 1.602176634e-19, shown: "eV" }
+        Unit { names: "ftlb ft-lb ftlbs foot_pound foot_pounds", family: 10, size: 1.3558179483314004, shown: "ft·lb" }
+        Unit { names: "erg ergs", family: 10, size: 0.0000001, shown: "erg" }
+        // Power. A plain `mw` could mean milliwatts or megawatts, so it has to be typed with its capitals.
+        Unit { names: "w watt watts", family: 11, size: 1.0, shown: "W" }
+        Unit { names: "mW milliwatt milliwatts", family: 11, size: 0.001, shown: "mW" }
+        Unit { names: "kw kilowatt kilowatts", family: 11, size: 1000.0, shown: "kW" }
+        Unit { names: "MW megawatt megawatts", family: 11, size: 1000000.0, shown: "MW" }
+        Unit { names: "gw gigawatt gigawatts", family: 11, size: 1000000000.0, shown: "GW" }
+        Unit { names: "hp horsepower", family: 11, size: 745.6998715822702, shown: "hp" }
+        Unit { names: "ps metric_horsepower", family: 11, size: 735.49875, shown: "PS" }
+        Unit { names: "btu/h btu/hr btu/hour", family: 11, size: 1055.05585262 / 3600.0, shown: "BTU/h" }
+        // Angle.
+        Unit { names: "deg degree degrees °", family: 12, size: 1.0, shown: "°" }
+        Unit { names: "rad radian radians", family: 12, size: 180.0 / 3.141592653589793, shown: "rad" }
+        Unit { names: "grad gradian gradians gon", family: 12, size: 0.9, shown: "gon" }
+        Unit { names: "turn turns revolution revolutions", family: 12, size: 360.0, shown: "turns" }
+        Unit { names: "arcmin arcminute arcminutes", family: 12, size: 1.0 / 60.0, shown: "arcmin" }
+        Unit { names: "arcsec arcsecond arcseconds", family: 12, size: 1.0 / 3600.0, shown: "arcsec" }
+        // Frequency.
+        Unit { names: "hz hertz", family: 13, size: 1.0, shown: "Hz" }
+        Unit { names: "khz kilohertz", family: 13, size: 1000.0, shown: "kHz" }
+        Unit { names: "mhz megahertz", family: 13, size: 1000000.0, shown: "MHz" }
+        Unit { names: "ghz gigahertz", family: 13, size: 1000000000.0, shown: "GHz" }
+        Unit { names: "thz terahertz", family: 13, size: 1000000000000.0, shown: "THz" }
+        Unit { names: "rpm", family: 13, size: 1.0 / 60.0, shown: "rpm" }
+        // Force.
+        Unit { names: "n newton newtons", family: 14, size: 1.0, shown: "N" }
+        Unit { names: "kn kilonewton kilonewtons", family: 14, size: 1000.0, shown: "kN" }
+        Unit { names: "lbf pound_force pounds_force", family: 14, size: 4.4482216152605, shown: "lbf" }
+        Unit { names: "kgf kilogram_force", family: 14, size: 9.80665, shown: "kgf" }
+        Unit { names: "dyn dyne dynes", family: 14, size: 0.00001, shown: "dyn" }
+        // Fuel economy, in kilometers per liter. A size below zero counts the other way up: less is better.
+        Unit { names: "km/l kmpl kml kilometers/liter kilometres/litre", family: 15, size: 1.0, shown: "km/l" }
+        Unit { names: "mpg miles/gallon", family: 15, size: 1.609344 / 3.785411784, shown: "mpg (US)" }
+        Unit { names: "uk_mpg mpg_uk imperial_mpg", family: 15, size: 1.609344 / 4.54609, shown: "mpg (UK)" }
+        Unit { names: "l/100km l/100_km liters/100km litres/100km liters/100_km litres/100_km", family: 15, size: -100.0, shown: "l/100 km" }
+        // Data rate, in bits a second. `Mb/s` with a small b is bits.
+        Unit { names: "bps bit/s bits/s", family: 16, size: 1.0, shown: "bit/s" }
+        Unit { names: "kbps kbit/s Kb/s", family: 16, size: 1000.0, shown: "kbit/s" }
+        Unit { names: "mbps mbit/s Mb/s megabits/second", family: 16, size: 1000000.0, shown: "Mbit/s" }
+        Unit { names: "gbps gbit/s Gb/s gigabits/second", family: 16, size: 1000000000.0, shown: "Gbit/s" }
+        Unit { names: "b/s bytes/s", family: 16, size: 8.0, shown: "B/s" }
+        Unit { names: "kb/s KB/s KBps", family: 16, size: 8000.0, shown: "KB/s" }
+        Unit { names: "mb/s MB/s MBps megabytes/second", family: 16, size: 8000000.0, shown: "MB/s" }
+        Unit { names: "gb/s GB/s GBps gigabytes/second", family: 16, size: 8000000000.0, shown: "GB/s" }
+        Unit { names: "mib/s", family: 16, size: 8388608.0, shown: "MiB/s" }
+        // Acceleration.
+        Unit { names: "m/s2 m/s² m/s/s", family: 17, size: 1.0, shown: "m/s²" }
+        Unit { names: "ft/s2 ft/s²", family: 17, size: 0.3048, shown: "ft/s²" }
+        Unit { names: "g gs g-force", family: 17, size: 9.80665, shown: "g" }
+        // Density.
+        Unit { names: "kg/m3 kg/m³", family: 18, size: 1.0, shown: "kg/m³" }
+        Unit { names: "g/cm3 g/cm³ g/cc g/ml", family: 18, size: 1000.0, shown: "g/cm³" }
+        Unit { names: "kg/l", family: 18, size: 1000.0, shown: "kg/l" }
+        Unit { names: "g/l", family: 18, size: 1.0, shown: "g/l" }
+        Unit { names: "lb/ft3 lb/ft³", family: 18, size: 0.45359237 / 0.028316846592, shown: "lb/ft³" }
+        Unit { names: "lb/gal ppg", family: 18, size: 0.45359237 / 0.003785411784, shown: "lb/gal (US)" }
+        // Torque.
+        Unit { names: "nm n·m n-m n_m newton_meter newton_meters newton_metre newton_metres", family: 19, size: 1.0, shown: "N·m" }
+        Unit { names: "lbft lb-ft lbfft ftlb ft-lb pound_foot pound_feet", family: 19, size: 1.3558179483314004, shown: "lb·ft" }
+        Unit { names: "inlb in-lb lbin lb-in", family: 19, size: 0.1129848290276167, shown: "lb·in" }
+        Unit { names: "kgm kg-m kgfm", family: 19, size: 9.80665, shown: "kgf·m" }
+        // Voltage.
+        Unit { names: "uv µv μv microvolt microvolts", family: 20, size: 0.000001, shown: "µV" }
+        Unit { names: "mv millivolt millivolts", family: 20, size: 0.001, shown: "mV" }
+        Unit { names: "v volt volts", family: 20, size: 1.0, shown: "V" }
+        Unit { names: "kv kilovolt kilovolts", family: 20, size: 1000.0, shown: "kV" }
+        // Current.
+        Unit { names: "ua µa μa microamp microamps", family: 21, size: 0.000001, shown: "µA" }
+        Unit { names: "ma milliamp milliamps", family: 21, size: 0.001, shown: "mA" }
+        Unit { names: "a amp amps ampere amperes", family: 21, size: 1.0, shown: "A" }
+        Unit { names: "ka kiloamp kiloamps", family: 21, size: 1000.0, shown: "kA" }
+        // Resistance.
+        Unit { names: "mΩ milliohm milliohms", family: 22, size: 0.001, shown: "mΩ" }
+        Unit { names: "ohm ohms Ω Ω ω", family: 22, size: 1.0, shown: "Ω" }
+        Unit { names: "kohm kohms kΩ kΩ kω kiloohm kiloohms kilohm kilohms", family: 22, size: 1000.0, shown: "kΩ" }
+        Unit { names: "mohm mohms MΩ MΩ megaohm megaohms megohm megohms", family: 22, size: 1000000.0, shown: "MΩ" }
+        // Capacitance.
+        Unit { names: "pf picofarad picofarads", family: 23, size: 0.000000000001, shown: "pF" }
+        Unit { names: "nf nanofarad nanofarads", family: 23, size: 0.000000001, shown: "nF" }
+        Unit { names: "uf µf μf microfarad microfarads", family: 23, size: 0.000001, shown: "µF" }
+        Unit { names: "mf millifarad millifarads", family: 23, size: 0.001, shown: "mF" }
+        Unit { names: "f farad farads", family: 23, size: 1.0, shown: "F" }
+        // Magnetic field.
+        Unit { names: "ut µt μt microtesla", family: 24, size: 0.000001, shown: "µT" }
+        Unit { names: "mt millitesla", family: 24, size: 0.001, shown: "mT" }
+        Unit { names: "t tesla teslas", family: 24, size: 1.0, shown: "T" }
+        Unit { names: "g gauss", family: 24, size: 0.0001, shown: "G" }
+        // Absorbed radiation dose.
+        Unit { names: "gy gray grays", family: 25, size: 1.0, shown: "Gy" }
+        Unit { names: "mgy milligray milligrays", family: 25, size: 0.001, shown: "mGy" }
+        Unit { names: "rad rads", family: 25, size: 0.01, shown: "rad" }
+        // Equivalent radiation dose.
+        Unit { names: "sv sievert sieverts", family: 26, size: 1.0, shown: "Sv" }
+        Unit { names: "msv millisievert millisieverts", family: 26, size: 0.001, shown: "mSv" }
+        Unit { names: "usv µsv μsv microsievert microsieverts", family: 26, size: 0.000001, shown: "µSv" }
+        Unit { names: "rem rems", family: 26, size: 0.01, shown: "rem" }
+        Unit { names: "mrem millirem millirems", family: 26, size: 0.00001, shown: "mrem" }
+        // Radioactivity.
+        Unit { names: "bq becquerel becquerels", family: 27, size: 1.0, shown: "Bq" }
+        Unit { names: "kbq", family: 27, size: 1000.0, shown: "kBq" }
+        Unit { names: "mbq", family: 27, size: 1000000.0, shown: "MBq" }
+        Unit { names: "ci curie curies", family: 27, size: 37000000000.0, shown: "Ci" }
+        Unit { names: "mci millicurie millicuries", family: 27, size: 37000000.0, shown: "mCi" }
+        // Electric charge.
+        Unit { names: "c coulomb coulombs", family: 28, size: 1.0, shown: "C" }
+        Unit { names: "mah milliamp_hour milliamp_hours", family: 28, size: 3.6, shown: "mAh" }
+        Unit { names: "ah amp_hour amp_hours", family: 28, size: 3600.0, shown: "Ah" }
+        // Illuminance.
+        Unit { names: "lx lux", family: 29, size: 1.0, shown: "lx" }
+        Unit { names: "fc foot-candle foot-candles foot_candle foot_candles footcandle footcandles", family: 29, size: 1.0 / 0.09290304, shown: "fc" }
+        // Luminance.
+        Unit { names: "nit nits cd/m2 cd/m²", family: 30, size: 1.0, shown: "nits" }
+        Unit { names: "fl foot-lambert foot-lamberts foot_lambert foot_lamberts", family: 30, size: 1.0 / 3.141592653589793 / 0.09290304, shown: "fL" }
+    ]
+}
+
+/// Every unit `typed` could name. An exact match of a name with capitals beats the others.
+priv fn units_named(all: [Unit], typed: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if typed.is_empty() || typed.len() > 40 { return out }
+    let raw = typed.replace(" per ", "/").replace(" / ", "/").replace("^", "").replace(" ", "_")
+    let low = std.text.ascii_lower_str(raw)
+    let exact: Vec<u64> = []
+    for i in 0..all.len {
+        for one in all[i].names.split(" ") {
+            if one == low { out.push(i) } else if one == raw { exact.push(i) }
+        }
+    }
+    if exact.is_empty() { out } else { exact }
+}
+
+/// Reads `12 km to miles`, `72f in c`, `5 miles km` and `how many km in 5 miles`.
+priv fn convert(typed: str) -> Option<Answer> {
+    let text = typed.clone()
+    if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
+    let low = std.text.ascii_lower_str(text)
+    if low.starts_with("how many ") || low.starts_with("how much ") {
+        // The unit asked for comes first: the wanted unit, a joining word, then the amount.
+        for word in [" are in ", " is in ", " are there in ", " in ", " is ", " are "] {
+            let at = (try low.find(word)).ok() ?? continue
+            if at < 9 { continue }
+            let amount = text[at + word.len()..text.len()].trim()
+            for one in ["a ", "an ", "one "] {
+                if std.text.ascii_lower_str(amount).starts_with(one) { amount = "1 ${amount[one.len()..amount.len()]}"; break }
+            }
+            return converted(units(), amount, text[9..at].trim())
+        }
+        if !low.starts_with("how much is ") { return .None }
+    }
+    for lead in ["convert ", "what is ", "what's ", "whats ", "how much is "] {
+        if low.starts_with(lead) {
+            text = text[lead.len()..text.len()].trim()
+            low = std.text.ascii_lower_str(text)
+            break
+        }
+    }
+    let has_digit = for i in 0..low.len() { if is_digit(low.byte(i)) { break true } } else { false }
+    if !has_digit { return .None }
+    let all: Vec<Unit> = []
+    for word in [" to ", " in ", " into ", " as ", " = "] {
+        let from: u64 = 1
+        while from < low.len() {
+            let at = (try low.find_from(word, from)).ok() ?? break
+            if all.is_empty() { all = units() }
+            if converted(all, text[0..at], text[at + word.len()..text.len()].trim()) is .Some(a) { return .Some(a) }
+            from = at + 1
+        }
+    }
+    // `5 miles km`: an amount and two units, with nothing else.
+    if !is_digit(low.byte(0)) && low.byte(0) != '.' { return .None }
+    let words = text.split_whitespace()
+    if words.len() < 2 || words.len() > 3 { return .None }
+    let last = words[words.len() - 1].clone()
+    let left = if words.len() == 3 { "${words[0]} ${words[1]}" } else { words[0].clone() }
+    // `16 gb b` and `3 d t` are more likely names than questions unless a unit is spelled further.
+    if last.len() < 2 && !is_letter(std.text.ascii_lower(left.byte(left.len() - 1))) { return .None }
+    converted(units(), left, last)
+}
+
+/// `left` is an amount with its unit, such as `2 * 3 ft`, and `target` names a unit.
+priv fn converted(all: [Unit], left: str, target: str) -> Option<Answer> {
+    let targets = units_named(all, target)
+    if targets.is_empty() { return .None }
+    let text = std.text.trim(left)
+    let (split, name) = unit_split(text) ?? { return .None }
+    let digits = text[0..split].clone()
+    let amount_text = std.text.ascii_lower_str(digits).replace("×", "*").replace("÷", "/").replace("−", "-")
+    for from in units_named(all, name) {
+        for to in targets {
+            if from == to || all[from].family != all[to].family { continue }
+            let amount = amount_of(all, amount_text.trim(), all[from]) ?? { return .None }
+            let value = if all[from].family == TEMPERATURE {
+                from_kelvin(to_kelvin(amount, all[from].size), all[to].size)
+            } else {
+                let base = if all[from].size < 0.0 { -all[from].size / amount } else { amount * all[from].size }
+                if all[to].size < 0.0 { -all[to].size / base } else { base / all[to].size }
+            }
+            if !std.f64.is_finite(value) { return .None }
+            let plain = number(value)
+            return .Some(Answer { shown: "${grouped(plain)} ${all[to].shown}", plain })
+        }
+    }
+    .None
+}
+
+/// Where the unit at the end of `left` starts, and the unit. It is what follows the last digit or
+/// bracket, except that `m2`, `s^2` and `l/100 km` have digits of their own.
+priv fn unit_split(left: str) -> Option<(u64, str)> {
+    let split = left.len()
+    let per = (try left.find("/100")).ok() ?? (try left.find(" per 100")).ok() ?? 0
+    if per > 0 {
+        split = per
+    } else if split > 2 && is_digit(left.byte(split - 1)) {
+        let before = left.byte(split - 2)
+        if is_letter(std.text.ascii_lower(before)) { split -= 2 } else if before == '^' { split -= 2 }
+    }
+    while split > 0 {
+        let c = left.byte(split - 1)
+        if is_digit(c) || c == ')' || c == '.' { break }
+        split -= 1
+    }
+    if split == 0 || split >= left.len() || !left.is_char_boundary(split) { return .None }
+    .Some((split, left[split..left.len()].trim()))
+}
+
+/// The number before a unit. `5 ft 11` before `in` counts the feet too, in the last unit.
+priv fn amount_of(all: [Unit], text: str, unit: Unit) -> Option<f64> {
+    if sum_of(text) is .Some(value) { return .Some(value) }
+    if unit.family == TEMPERATURE || unit.size < 0.0 { return .None }
+    let at = text.len()
+    while at > 0 && (is_digit(text.byte(at - 1)) || text.byte(at - 1) == '.') { at -= 1 }
+    if at == 0 || at == text.len() { return .None }
+    let last = (try std.num.parse_f64(text[at..text.len()])).ok() ?? { return .None }
+    let (split, name) = unit_split(text[0..at].trim()) ?? { return .None }
+    let first = (try std.num.parse_f64(text[0..split].trim())).ok() ?? { return .None }
+    for i in units_named(all, name) {
+        if all[i].family == unit.family && all[i].size > unit.size { return .Some(first * all[i].size / unit.size + last) }
+    }
+    .None
+}
+
+priv fn to_kelvin(v: f64, scale: f64) -> f64 {
+    if scale == 1.0 { v + 273.15 } else if scale == 2.0 { (v - 32.0) * 5.0 / 9.0 + 273.15 } else { v }
+}
+
+priv fn from_kelvin(k: f64, scale: f64) -> f64 {
+    if scale == 1.0 { k - 273.15 } else if scale == 2.0 { (k - 273.15) * 9.0 / 5.0 + 32.0 } else { k }
+}
+
+/// `value` with up to ten significant decimals and no trailing zeros, so 0.1 + 0.2 reads 0.3.
+priv fn number(value: f64) -> str {
+    let size = std.f64.abs(value)
+    if size != 0.0 && (size >= 1.0e15 || size < 1.0e-9) { return "$value" }
+    let places: u64 = if size >= 1.0e6 { 4 } else if size >= 1.0 { 8 } else { 10 }
+    let scale: f64 = 1.0
+    for _i in 0..places { scale = scale * 10.0 }
+    let scaled = whole(size * scale + 0.5)
+    let units = whole(scaled / scale)
+    let part = (scaled - units * scale).to_u64()
+    let out = if value < 0.0 && scaled > 0.0 { "-${units.to_u64()}" } else { "${units.to_u64()}" }
+    if part == 0 { return out }
+    let digits = "$part"
+    while digits.len() < places { digits = "0$digits" }
+    let end = digits.len()
+    while end > 1 && digits.byte(end - 1) == '0' { end -= 1 }
+    out.push(".")
+    out.push(digits[0..end])
+    out
+}
+
+/// Puts a comma between each three digits of the whole part.
+priv fn grouped(plain: str) -> str {
+    if plain.contains("e") { return plain.clone() }
+    let from: u64 = if plain.starts_with("-") { 1 } else { 0 }
+    let dot = (try plain.find(".")).ok() ?? plain.len()
+    let out: str = ""
+    if from == 1 { out.push("-") }
+    for i in from..dot {
+        if i > from && (dot - i) % 3 == 0 { out.push(",") }
+        out.push(plain[i..i + 1])
+    }
+    out.push(plain[dot..plain.len()])
+    out
+}

@@ -1,0 +1,25 @@
+name: Something is wrong
+description: It did something you didn't expect
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you type or press, and what happened?
+      description: Please leave out anything private, such as copied text or web addresses.
+    validations: { required: true }
+  - type: input
+    id: wanted
+    attributes: { label: "What did you expect?" }
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Which versions?
+      placeholder: Sanguine 0.2.0, macOS 26.3
+    validations: { required: true }
+  - type: textarea
+    id: check
+    attributes:
+      label: Does Sanguine see a problem with your files?
+      description: "What this prints in Terminal: ~/Applications/Sanguine.app/Contents/MacOS/sanguine --check"

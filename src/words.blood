@@ -1,0 +1,136 @@
+/// What well known Mac apps are for, so that "music" finds Spotify and "browser" finds Safari.
+namespace sanguine
+
+/// One line for each kind of app: names as they are in the Applications folder, then the words
+/// people think of. Words are found by how they start, so a plural covers its singular.
+/// An app is on one line only. Leave a year or version number out of a name.
+priv const APP_WORDS: str = """
+Safari, Google Chrome, Google Chrome Canary, Chromium, Firefox, Firefox Developer Edition, Arc, Dia, Microsoft Edge, Brave Browser, Opera, Vivaldi, DuckDuckGo, Orion, Zen, Tor Browser = browser web internet surf pages
+Music, Spotify, TIDAL, Deezer, Amazon Music, Doppler, Swinsian, VOX, Plexamp = music songs albums playlists player listening audio streaming
+Shazam = music songs recognize identify
+Podcasts, Overcast, Pocket Casts = podcasts shows episodes listening audio
+Books, Kindle, Amazon Kindle, calibre = books reading ebooks library
+Audible = audiobooks books listening
+GarageBand, Logic Pro, Logic Pro X, Ableton Live, Ableton Live 12 Suite, Ableton Live 12 Standard, FL Studio, Cubase, REAPER, Bitwig Studio, Studio One, Reason, Pro Tools, MainStage = music making production producer recording audio beats daw instruments songs
+Audacity, Adobe Audition, Audio Hijack, Fission, iZotope RX = audio sound recording editing editor waves podcast
+Voice Memos = audio sound recording recorder voice dictaphone
+Audio MIDI Setup = sound audio speakers microphone devices
+Messages, WhatsApp, Telegram, Telegram Desktop, Signal, Messenger, WeChat, LINE, Viber, Beeper, Element = chat messages messaging texting texts sms talk
+Slack, Discord, Mattermost, Rocket.Chat = chat messages messaging team talk calls channels
+Microsoft Teams, Microsoft Teams classic, Webex = chat messages meetings calls video conference team
+FaceTime, Skype = calls video calling phone meetings chat
+zoom.us, Google Meet, GoToMeeting = calls video meetings conference calling zoom
+Phone = calls calling dial telephone voicemail
+Mail, Microsoft Outlook, Spark, Spark Desktop, Airmail, Superhuman, Mimestream, Thunderbird, Canary Mail, Proton Mail = email mail inbox letters messages
+Visual Studio Code, Visual Studio Code - Insiders, VSCodium, Cursor, Zed, Sublime Text, Nova, BBEdit, TextMate, CotEditor, MacVim, Emacs, Windsurf = code coding editor programming developer text
+Xcode, Android Studio, IntelliJ IDEA, IntelliJ IDEA CE, PyCharm, PyCharm CE, WebStorm, GoLand, RustRover, CLion, PhpStorm, RubyMine, Rider, Eclipse = code coding editor programming developer ide build
+Terminal, iTerm, Warp, Ghostty, kitty, Alacritty, WezTerm, Hyper, Tabby, Rio = terminal shell command line console prompt bash zsh
+GitHub Desktop, Sourcetree, Fork, Tower, GitKraken, Sublime Merge, GitButler = git version control commits code repositories developer
+Docker, OrbStack, Podman Desktop, Rancher Desktop = containers docker images linux developer
+TablePlus, Sequel Ace, Postico, DBeaver, DataGrip, Postgres, MongoDB Compass = database sql tables queries developer
+Postman, Insomnia, Bruno, RapidAPI, Proxyman, Charles, Wireshark = api requests http network developer
+Transmit, Cyberduck, ForkLift, FileZilla = ftp sftp files transfer upload server
+Notes, Bear, Obsidian, Evernote, Microsoft OneNote, Craft, Joplin, Simplenote, Standard Notes, Logseq, GoodNotes, Notability, UpNote = notes writing text ideas notebook journal
+Stickies, Tot, SideNotes = notes sticky scratchpad jot text
+Notion, Coda = notes writing wiki documents workspace tasks database
+Freeform, Miro, Excalidraw = whiteboard drawing brainstorm board sketch
+Journal, Day One = journal diary writing memories
+Pages, Microsoft Word, iA Writer, Ulysses, Scrivener, Typora, Byword = writing documents word processor text letters essay
+TextEdit = writing text editor documents plain
+LibreOffice, OpenOffice, ONLYOFFICE = documents writing spreadsheets slides presentations office
+Grammarly Desktop, Dictionary = spelling words grammar writing definitions thesaurus
+Numbers, Microsoft Excel = spreadsheets sheets tables budget charts
+Keynote, Microsoft PowerPoint = slides presentations deck slideshow talks
+Figma, Sketch, Framer, Penpot, Adobe XD = design ui prototyping interface graphics mockups
+Adobe Illustrator, Affinity Designer, CorelDRAW, Inkscape, Linearity Curve, Vectornator = design vector drawing illustration graphics logo
+Adobe InDesign, Affinity Publisher, QuarkXPress = design layout publishing magazine print
+Canva, Affinity = design graphics posters images social
+Adobe Photoshop, Photoshop, Affinity Photo, Pixelmator, Pixelmator Pro, Acorn, GIMP = photos images pictures editing editor design retouch graphics
+Photos, Adobe Lightroom, Adobe Lightroom Classic, Darkroom, Photomator, Capture One, darktable, RawTherapee = photos pictures images library editing camera
+Photo Booth, Image Capture = photos camera pictures selfie import scanner
+Procreate, Krita, Clip Studio Paint, Adobe Fresco = drawing painting art sketch illustration
+Blender, Cinema 4D, Maya, SketchUp, Autodesk Fusion, OpenSCAD, FreeCAD = 3d modeling design rendering cad
+Preview = pdf images viewer pictures annotate sign documents
+Adobe Acrobat, Adobe Acrobat Reader, PDF Expert, PDFpen, Skim = pdf documents reader annotate sign
+Final Cut Pro, iMovie, Adobe Premiere Pro, DaVinci Resolve, ScreenFlow, CapCut, Descript = video movies editing editor film clips
+Adobe After Effects, Motion = video animation effects graphics motion
+Compressor, HandBrake, Adobe Media Encoder, Permute = video convert encode compress export
+QuickTime Player, VLC, IINA, Infuse, mpv, Elmedia Player = video movies player watch films screen
+TV, Plex, Netflix, Prime Video, Amazon Prime Video, Stremio = video movies shows watch films television streaming
+OBS, OBS Studio, Loom, Screen Studio = video recording streaming screen recorder capture broadcast
+Screenshot, CleanShot X, Shottr, Snagit, Skitch, Monosnap = screenshots screen capture snapshot recording annotate
+Calendar, Fantastical, BusyCal, Notion Calendar, Amie, Morgen, Itsycal = calendar schedule events agenda appointments meetings dates
+Reminders, Things, Things3, Todoist, OmniFocus, TickTick, Microsoft To Do, Any.do, Superlist = tasks todo to-do reminders lists checklist
+Asana, Linear, Trello, ClickUp, Jira, Basecamp = tasks projects issues planning team board
+Clock = alarm timer stopwatch time world
+Contacts, Cardhop, BusyContacts = contacts people address phone numbers
+1Password, Bitwarden, Passwords, Dashlane, LastPass, KeePassXC, Enpass, Proton Pass, Strongbox, Keychain Access = passwords logins security secrets keychain passkeys vault
+NordVPN, ExpressVPN, Mullvad VPN, ProtonVPN, Proton VPN, Surfshark, Tailscale, WireGuard, Tunnelblick, Viscosity, Private Internet Access, Cisco Secure Client = vpn privacy network tunnel secure
+Little Snitch, LuLu = firewall network security privacy
+Malwarebytes = antivirus security malware virus
+Dropbox, Google Drive, OneDrive, Box, MEGAsync, Nextcloud, pCloud Drive = cloud storage files sync backup share
+Time Machine, Carbon Copy Cloner, SuperDuper!, Backblaze, Arq = backup restore copy
+Finder, Path Finder = files folders documents browse
+Transmission, qBittorrent, Folx = torrents downloads
+The Unarchiver, Keka, BetterZip, Archive Utility = zip unzip archive compress extract rar
+Steam, Epic Games Launcher, Battle.net, GOG Galaxy, Minecraft, Roblox, OpenEmu, Chess, Games, GeForceNOW, League of Legends = games gaming play
+Parallels Desktop, VMware Fusion, UTM, VirtualBox, CrossOver = windows virtual machine linux vm
+Windows App, Microsoft Remote Desktop, Screen Sharing, TeamViewer, AnyDesk, Jump Desktop, RustDesk = remote desktop control screen sharing computer
+ChatGPT, Claude, Perplexity, Ollama, LM Studio, Jan = ai assistant chat ask writing
+Calculator, PCalc, Soulver, Numi = calculator maths sums arithmetic numbers
+Maps, Google Maps, Google Earth, Google Earth Pro = maps directions navigation places travel
+Weather, CARROT Weather = weather forecast rain temperature
+News, NetNewsWire, Reeder, Feedly = news reading articles rss feeds
+Stocks = stocks shares market finance prices
+Translate, DeepL = translate translation languages
+Home = lights smart house homekit devices
+Find My = location lost devices airtags friends iphone
+App Store, Setapp = install download apps software updates
+System Settings, System Preferences = settings preferences options configure control panel
+Activity Monitor, iStat Menus, Stats = memory cpu processes usage performance
+Disk Utility = drives format erase partition storage
+DaisyDisk, GrandPerspective, CleanMyMac, CleanMyMac X, AppCleaner, OnyX = clean storage disk space junk uninstall
+Printer Setup Utility, Print Center = printing printers
+Font Book = fonts typefaces type
+Digital Color Meter, ColorSlurp, Sip = colors colour picker eyedropper
+Shortcuts, Automator, Keyboard Maestro, Hazel, BetterTouchTool = automation workflows macros
+Script Editor = applescript automation code
+Console = logs errors diagnostics
+YNAB, Quicken, MoneyMoney, Actual = budget money finance accounts
+Zotero, Mendeley Reference Manager, Papers = references citations research papers library
+Anki = flashcards study learning memory
+MATLAB, RStudio, JupyterLab, JupyterLab Desktop = data science statistics code maths
+"""
+
+/// Extra words an app can be found by, or "" for one that isn't known. The name is what the
+/// Applications folder calls it, with or without a year: "Adobe Photoshop 2025" is Photoshop.
+pub fn app_words(name: str) -> str {
+    // WhatsApp's own name starts with an invisible left-to-right mark.
+    let wanted = name.replace("\u{200e}", "").trim().lower()
+    let found = words_of(wanted)
+    if !found.is_empty() { return found }
+    let parts = wanted.split(" ")
+    if parts.len() < 2 || !is_version(parts[parts.len() - 1]) { return "" }
+    words_of(wanted[0..wanted.len() - parts[parts.len() - 1].len()].trim())
+}
+
+priv fn words_of(wanted: str) -> str {
+    if wanted.is_empty() { return "" }
+    for line in APP_WORDS.split("\n") {
+        let cut = (try line.find(" = ")).ok() ?? { continue }
+        let names = line[0..cut].clone()
+        for one in names.split(", ") {
+            if one.len() == wanted.len() && same_letters(one, 0, wanted) { return line[cut + 3..line.len()].clone() }
+        }
+    }
+    ""
+}
+
+/// "2025", "2024.1" and "7", but not a word.
+priv fn is_version(word: str) -> bool {
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        if !((c >= '0' && c <= '9') || c == '.') { return false }
+    }
+    !word.is_empty()
+}

@@ -1,0 +1,109 @@
+namespace sanguine
+
+/// The shape both services answer in, cut down to a few currencies.
+priv const MONEY_SAMPLE: str = """
+{"result":"success","provider":"https://www.exchangerate-api.com","documentation":"https://www.exchangerate-api.com/docs/free","terms_of_use":"https://www.exchangerate-api.com/terms","time_last_update_unix":1798329751,"time_last_update_utc":"Sun, 27 Dec 2026 00:02:31 +0000","time_next_update_unix":1798418061,"time_next_update_utc":"Mon, 28 Dec 2026 00:34:21 +0000","time_eol_unix":0,"base_code":"USD","rates":{"USD":1,"AED":3.6725,"CAD":1.4,"CUP":24,"EUR":0.8,"GBP":0.75,"IDR":16000,"INR":90.5,"JPY":150,"KWD":0.3,"MAD":9,"SEK":9.5,"TRY":40,"TOP":2.4,"XCG":1.79,"BAD":0,"WRS":-2}}
+---8<---
+{"bitcoin":{"usd":100000},"ethereum":{"usd":2500.5},"dogecoin":{"usd":0.125},"ripple":{"usd":0},"solana":{},"cardano":{"usd":null}}
+"""
+
+priv const MONEY_NOW: i64 = 1798340000
+
+priv fn money_facts() -> Facts {
+    Facts { now: MONEY_NOW + 3 * 3600, rates: money_read(MONEY_SAMPLE, MONEY_NOW) ?? Rates {} }
+}
+
+priv fn money_shown(query: str) -> str {
+    let items = money_now(query, money_facts())
+    if items.is_empty() { "-" } else { items[0].title.clone() }
+}
+
+test "amounts are read the way people write them" {
+    for (typed, wanted) in [
+        ("$100 in eur", "80.00 EUR"), ("100 usd to inr", "9,050.00 INR"), ("50 euros in pounds", "46.88 GBP"), ("₹5000 to dollars", "55.25 USD")
+        ("0.5 btc in usd", "50,000.00 USD"), ("$1.5k in gbp", "1,125.00 GBP"), ("2 lakh inr in usd", "2,209.94 USD"), ("1 crore rupees to dollars", "110,497.24 USD")
+        ("Rs. 1,00,000 in USD", "1,104.97 USD"), ("100$ in yen", "15,000 JPY"), ("¥150 in usd", "1.00 USD"), ("$100 cad in usd", "71.43 USD"), ("c$14 in us$", "10.00 USD")
+        ("us$ 100 in aed", "367.25 AED"), ("2m usd in inr", "181,000,000.00 INR"), ("(3 * 20) usd in eur", "48.00 EUR"), ("3 * 20 usd in eur", "48.00 EUR"), ("100 usd inr", "9,050.00 INR"), ("5 kuwaiti dinars to dollars", "16.67 USD")
+        ("convert 10 dollars to rupees", "905.00 INR"), ("how much is 10 usd in rupees?", "905.00 INR"), ("how many rupees in 5 dollars", "452.50 INR"), ("how many rupees is a dollar", "90.50 INR")
+        ("usd to inr", "90.50 INR"), ("dollar to rupee", "90.50 INR"), ("btc in usd", "100,000.00 USD"), ("100 xcg in usd", "55.87 USD"), ("95 kr in dollars", "10.00 USD")
+        ("1 inr in btc", "0.0000001105 BTC"), ("1 usd in btc", "0.00001 BTC"), ("300000 usd in btc", "3 BTC"), ("1 idr in usd", "0.0000625 USD"), ("5 pounds in euros", "5.33 EUR"), ("£5 to euros", "5.33 EUR"), ("5 cup in usd", "0.2083 USD")
+    ] { assert money_shown(typed) == wanted }
+}
+
+test "weights, lengths and ordinary searches are not money" {
+    for typed in [
+        "5 pounds in kg", "5 pounds in", "5 pounds to", "5 in in cm", "10 cm in in", "100 usd", "$100", "100 usd in e", "usd in", "try to top", "top to all", "all in mad", "safari", "notes", "3d", "in design", "to in", "log in to notes"
+        "100 usd in usd", "100 dollars in usd", "€5 usd in inr", "-5 usd in inr", "0 usd in inr", "1.2.3 usd in inr", "5 5 usd in inr", "how many people in india", "how many km in 5 miles", "k in usd", "5 k in usd", "100 all top", "convert ", "what is ?"
+    ] { assert money_now(typed, money_facts()).is_empty() }
+}
+
+test "a row says the rate, its age and who to thank" {
+    let item = money_now("100 usd in inr", money_facts())[0].clone()
+    assert item.subtitle == "1 USD = 90.5 INR, 3 h ago"
+    assert item.actions[0].does == .Copy("9050.00")
+    assert item.actions[2].title == "Rates By Exchange Rate API"
+    assert item.actions[2].does == .Url("https://www.exchangerate-api.com")
+    assert item.actions.len() == 3
+    assert money_now("1 btc in usd", money_facts())[0].actions[3].title == "Crypto Prices by CoinGecko"
+    let old = money_facts()
+    old.now = MONEY_NOW + 5 * 86400
+    assert money_now("100 inr in usd", old)[0].subtitle == "1 INR = 0.01105 USD, rates are 5 days old"
+}
+
+test "an unfinished question shows a few currencies" {
+    let titles: Vec<str> = []
+    for item in money_now("100 usd in ", money_facts()) { titles.push(item.title.clone()) }
+    assert titles == ["80.00 EUR", "75.00 GBP", "9,050.00 INR", "15,000 JPY"]
+}
+
+test "missing rates are said plainly" {
+    let waiting = money_now("100 usd in inr", Facts {})
+    assert waiting.len() == 1
+    assert waiting[0].kind == .Note
+    assert waiting[0].title == "Exchange Rates Haven't Arrived Yet"
+    assert money_now("100 usd in", Facts {}).len() == 1
+    assert money_shown("1 sol in usd") == "No Rate for Solana Yet"
+    assert money_shown("1 xrp in usd") == "No Rate for XRP Yet"
+}
+
+test "rates are taken only when they make sense" {
+    let rates = money_read(MONEY_SAMPLE, MONEY_NOW) ?? Rates {}
+    assert rates.at == MONEY_NOW
+    assert rates.per_dollar.get_cloned("eur") == .Some(0.8)
+    assert rates.per_dollar.get_cloned("btc") == .Some(0.00001)
+    for gone in ["bad", "wrs", "xrp", "sol", "ada"] { assert !rates.per_dollar.contains(gone) }
+    // A service that stopped updating a week ago doesn't pass for fresh.
+    let late = money_read(MONEY_SAMPLE, MONEY_NOW + 7 * 86400) ?? Rates {}
+    assert late.at == 1798329751
+    for text in ["", "{}", "<html>", "{\"result\":\"error\",\"error-type\":\"unknown-code\"}", "\n---8<---\n{\"bitcoin\":{\"usd\":1}}", "{\"result\":\"success\",\"base_code\":\"EUR\",\"rates\":{\"USD\":1.2,\"EUR\":1}}"] { assert money_read(text, 0) is .None }
+}
+
+test "crypto that didn't arrive leaves the currencies alone" {
+    let cut = (try MONEY_SAMPLE.find("---8<---")).ok() ?? 0
+    for tail in ["", "---8<---\n", "---8<---\n{\"status\":{\"error_code\":429}}", "---8<---\noops"] {
+        let rates = money_read("${MONEY_SAMPLE[0..cut]}$tail", MONEY_NOW) ?? Rates {}
+        assert rates.per_dollar.contains("inr")
+        assert !rates.per_dollar.contains("btc")
+    }
+}
+
+test "the rates are fetched over https only, with nothing typed in the script" {
+    let argv = money_argv()
+    assert argv[0] == "/bin/sh"
+    assert argv.len() == 6
+    assert argv[2].contains("\"$$1\"")
+    assert argv[2].contains("--proto '=https'")
+    assert argv[2].contains("--max-time 8")
+    assert !argv[2].contains(" -L")
+    for i in 4..6u64 { assert argv[i].starts_with("https://") }
+    assert argv[5].contains("ids=bitcoin,ethereum,")
+}
+
+test "nothing typed can stop the money answers" (seed: u64, mut t: std.Tape) {
+    let parts = ["1", "2.5", "$", "₹", "€", "k", " in ", " to ", " in", "usd", "inr", " ", "lakh", "(", ")", ".", ",", "%", "é", "how many ", "convert ", "?", "9999999999999999", "kr", "R$", "0", "/", "btc"]
+    let text: str = ""
+    for _i in 0..t.pick(16) { text.push(parts[t.pick(parts.len())]) }
+    assert money_now(text, money_facts()).len() <= 5
+    assert money_now("1$text", Facts { now: -5 }).len() <= 1
+    assert money_read(text, 0) is .None
+}

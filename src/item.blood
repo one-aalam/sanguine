@@ -1,0 +1,156 @@
+/// What the launcher lists and what choosing something does. Pure data: nothing here runs anything.
+namespace sanguine
+
+/// Where an item's picture comes from.
+@derive(Eq, Show)
+pub enum Icon {
+    /// An SF Symbol name, such as `lock`.
+    Symbol(str),
+    /// A path whose Finder icon is shown.
+    File(str),
+    /// One emoji.
+    Emoji(str),
+    /// A color, as `#rrggbb`.
+    Swatch(str),
+}
+
+/// The heading an item is grouped under when nothing has been typed.
+@derive(Copy, Eq, Show)
+pub enum Kind { App, Command, Setting, Link, Snippet, Extension, File, Clip, Emoji, Theme, Answer, Note }
+
+/// The word shown at the right of a row, so rows of different kinds can be told apart.
+pub fn Kind.label(k: Kind) -> str {
+    match k {
+        .App => "App"
+        .Command => "Command"
+        .Setting => "Setting"
+        .Link => "Link"
+        .Snippet => "Snippet"
+        .Extension => "Extension"
+        .File => "File"
+        .Clip => "Copied"
+        .Emoji => "Emoji"
+        .Theme => "Theme"
+        .Answer => "Answer"
+        .Note => ""
+    }
+}
+
+/// The places the panel can be.
+@derive(Eq, Show)
+pub enum Mode {
+    Root,
+    Files,
+    Clips,
+    Emoji,
+    Snippets,
+    Themes,
+    Settings,
+    Welcome,
+    /// Inside one command of one extension.
+    Ext { ext: str, command: str },
+    /// A built in list made by a program; see `tool.blood`.
+    Tool { id: str },
+    /// Asking for one line of text. `ask` says what it is for, `about` what it concerns.
+    Prompt { ask: Ask, about: str },
+}
+
+/// What a one-line question is for.
+@derive(Copy, Eq, Show)
+pub enum Ask { Alias, SnippetName, LinkUrl, LinkName, InstallExtension, NewExtension, Hotkey, SnippetKey }
+
+/// Everything choosing something can do. The main loop carries these out; the rules only name them.
+@derive(Eq, Show)
+pub enum Do {
+    Open(str),
+    Url(str),
+    Reveal(str),
+    Copy(str),
+    Paste(str),
+    /// Runs one of the built-in system commands by name.
+    System(str),
+    /// Moves the window in front, for example to `left-half`.
+    Tile(str),
+    QuitApp(str),
+    /// Runs a program by its full path. `said` is shown when it works; empty hides the panel at
+    /// once. `again` makes the list on screen again afterwards. Only built in features make these.
+    Run { argv: Vec<str>, said: str, again: bool },
+    /// Starts a countdown.
+    Timer { seconds: u64, label: str },
+    StopTimer(u64),
+    Enter(Mode),
+    /// Runs an extension command that shows no list, or an action one of its rows offered.
+    RunExt { ext: str, command: str, value: str },
+    /// Lets an extension run from now on, then opens the command that was chosen.
+    Trust { ext: str, command: str },
+    UseTheme(str),
+    TogglePin(str),
+    /// Puts files, or a picture from history, on the clipboard, and pastes when `paste` is true.
+    PutFiles { paths: Vec<str>, paste: bool },
+    PutPicture { path: str, paste: bool },
+    /// Changes one setting by name; see `settings.blood`.
+    Set(str),
+    Welcomed,
+    ForgetClip(str),
+    KeepClips(bool),
+    ClearClips,
+    RemoveSnippet(str),
+    RemoveAlias(str),
+    /// Commits the one-line question on screen.
+    Answer,
+    Fill(str),
+    Reload,
+    Quit,
+    Nothing,
+}
+
+/// One thing that can be done to an item. The first is what Return does.
+@derive(Eq, Show)
+pub struct Action {
+    pub title: str,
+    pub does: Do,
+    pub icon: str = "arrow.right",
+    /// Asks once more before doing it, for things that can't be taken back.
+    pub confirm: bool = false,
+}
+
+/// One row.
+@derive(Eq, Show)
+pub struct Item {
+    /// Stays the same between runs, so use, pins and aliases can be remembered.
+    pub id: str,
+    pub title: str,
+    pub subtitle: str = "",
+    pub kind: Kind,
+    pub icon: Icon,
+    /// Extra words it can be found by.
+    pub keywords: str = "",
+    /// A short note at the right of the row, in place of the kind.
+    pub accessory: str = "",
+    /// Longer text for the reading pane.
+    pub detail: str = "",
+    pub actions: Vec<Action> = [],
+}
+
+/// An item with one obvious action.
+pub fn Item.simple(id: str, title: str, subtitle: str, kind: Kind, move icon: Icon, verb: str, move does: Do) -> Item {
+    Item {
+        id: id.clone()
+        title: title.clone()
+        subtitle: subtitle.clone()
+        kind
+        icon: move icon
+        actions: [Action { title: verb.clone(), does: move does }]
+    }
+}
+
+/// Adds a further action and returns the item, so items read as one expression.
+pub fn Item.also(move item: Item, title: str, icon: str, move does: Do) -> Item {
+    item.actions.push(Action { title: title.clone(), icon: icon.clone(), does: move does })
+    item
+}
+
+/// A line that only says something.
+pub fn Item.note(id: str, title: str, subtitle: str, icon: str) -> Item {
+    Item { id: id.clone(), title: title.clone(), subtitle: subtitle.clone(), kind: .Note, icon: .Symbol(icon.clone()) }
+}

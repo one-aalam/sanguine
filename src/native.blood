@@ -1,0 +1,27 @@
+/// The native half, in `native/`. It holds only what macOS keeps from everything else.
+namespace sanguine
+
+pub extern service Mac {
+    /// Goes up each time anything is copied, in any app. Cheap enough to ask every second.
+    fn clip_count() -> i64 = "sg_clip_count"
+    /// 1 when what was copied is marked as a secret, or as not worth keeping.
+    fn clip_private() -> i32 = "sg_clip_private"
+    fn menu_bar(host: u64, on: i32) -> i32 = "sg_menu_bar"
+    /// Takes back `erase` letters, then pastes `text`, or the clipboard as it is when `text` is
+    /// empty. Returns 0 when macOS hasn't allowed Sanguine to type.
+    fn insert(erase: i32, text: [u8]) -> i32 = "sg_insert"
+    /// Watches for snippet shortcuts, one to a line. Nothing to watch for stops it.
+    fn watch(host: u64, triggers: [u8]) -> i32 = "sg_watch"
+    /// 0 when off, 1 when on, 2 when on and someone has only just logged in.
+    fn login_state() -> i32 = "sg_login_state"
+    fn login(on: i32) -> i32 = "sg_login"
+}
+
+/// Ids the native half and the hotkeys send. They must match `native/sanguine_mac.m`.
+pub const KEY_TOGGLE: u32 = 1
+pub const KEY_SETTINGS: u32 = 2
+pub const KEY_QUIT: u32 = 3
+pub const KEY_SHORTCUTS: u32 = 100
+pub const KEY_SNIPPETS: u32 = 1000
+/// Typed in any app to open the emoji list, while text expansion is on.
+pub const EMOJI_TRIGGER: str = "::"

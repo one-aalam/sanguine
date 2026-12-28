@@ -1,0 +1,449 @@
+/// The edge: opens the panel, reads and writes files, and carries out what the rules ask for.
+namespace sanguine
+
+pub const VERSION: str = "0.2.0"
+
+priv const HELP: str = """
+Sanguine, a calm launcher for the Mac.
+
+  sanguine             start, and show the panel
+  sanguine --hidden    start without showing it, for when you log in
+  sanguine --check     read your settings, themes and extensions, and report mistakes
+  sanguine --version   print the version
+
+Your files are in ~/.config/sanguine.
+"""
+
+/// Reads everything a person can change. Files with mistakes are named in `locked`, so nothing is
+/// saved over them.
+pub fn read_files(mut s: State) needs { std.sys.Fs } {
+    s.locked = []
+    s.problems = []
+    s.paths.settle()
+    s.config = keep(mut s, "config.json", load_json(s.paths, "config.json", Config {}))
+    s.memory = keep(mut s, "state/memory.json", load_json(s.paths, "state/memory.json", Memory {}))
+    s.snippets = keep(mut s, "snippets.json", load_json(s.paths, "snippets.json", Snippets {}))
+    s.clips = keep(mut s, "state/clips.json", load_json(s.paths, "state/clips.json", Clips {}))
+    s.rates = load_json(s.paths, "state/rates.json", Rates {}).value
+    let found = find_extensions(s.paths)
+    for p in found.problems { s.problems.push(p.clone()) }
+    s.extensions = move found.usable
+    let theme_problems: Vec<str> = []
+    s.themes = find_themes(s.paths, mut theme_problems)
+    s.problems.append_move(move theme_problems)
+    s.apps = find_apps(s.paths, s.config.app_folders)
+    s.rebuild()
+}
+
+priv fn keep<T: std.Json>(mut s: State, name: str, move got: Loaded<T>) -> T {
+    if !got.problem.is_empty() {
+        s.locked.push(name.clone())
+        s.problems.push(got.problem.clone())
+    }
+    move got.value
+}
+
+/// Saves one file, unless what is on disk has a mistake someone may still want to fix.
+priv fn save<T: std.Json>(mut s: State, name: str, value: T) needs { std.sys.Fs } {
+    if s.locked.contains(name) {
+        s.say("$name has a mistake in it, so this wasn't saved. Fix it, then choose Reload.", .Bad)
+    } else if !save_json(s.paths, name, value) {
+        s.say("Couldn't save $name. Check free space and permissions.", .Bad)
+    }
+}
+
+/// Carries out one errand that needs files. Returns false for those that need the window.
+pub fn file_errand(mut s: State, e: Errand) -> bool needs { std.sys.Fs } {
+    match e {
+        .SaveMemory => save(mut s, "state/memory.json", s.memory.clone())
+        .SaveClips => { save(mut s, "state/clips.json", s.clips.clone()); drop_old_pictures(s) }
+        .SaveRates => save(mut s, "state/rates.json", s.rates.clone())
+        .Share(on) => {
+            let paths = s.paths.clone()
+            match move (try paths.share(on)) {
+                .Ok(_) => { read_files(mut s); s.refresh(); s.say(if on { "Settings, snippets and themes are in iCloud Drive now." } else { "Settings are kept on this Mac now. The copy in iCloud Drive is still there." }, .Good) }
+                .Err(_) => s.say("iCloud Drive isn't on for this Mac, so nothing was changed.", .Bad)
+            }
+        }
+        .SaveSnippets => save(mut s, "snippets.json", s.snippets.clone())
+        .SaveConfig => save(mut s, "config.json", s.config.clone())
+        .ReadFiles => {
+            read_files(mut s)
+            s.refresh()
+            if !s.problems.is_empty() { s.say(s.problems[0].clone(), .Bad) }
+        }
+        .Scaffold(name) => {
+            match move (try scaffold_extension(s.paths, name)) {
+                .Ok(folder) => {
+                    read_files(mut s)
+                    s.memory.trusted.push(name.clone())
+                    save(mut s, "state/memory.json", s.memory.clone())
+                    if argv_for(.Open(folder)) is .Some(argv) { s.jobs.push(Job { tag: .Quiet { what: "Opening the folder" }, argv }) }
+                    s.reset()
+                    s.query = name.clone()
+                    s.refresh()
+                    s.say("Made. Return tries it; the folder is open for you to edit.", .Good)
+                }
+                .Err(why) => s.say(if why.kind is .Exists { "There is already an extension called $name." } else { "Couldn't make the folder. Check free space and permissions." }, .Bad)
+            }
+        }
+        _ => return false
+    }
+    true
+}
+
+/// Deletes kept pictures that nothing in the history points to any more.
+priv fn drop_old_pictures(s: State) needs { std.sys.Fs } {
+    if s.locked.contains("state/clips.json") { return }
+    let folder = s.paths.at("state/pictures")
+    let there = (try std.sys.Fs.list(folder)).ok() ?? { return }
+    for e in there {
+        let path = std.path.join(folder, e.name)
+        if e.name.ends_with(".png") && !s.clips.items.any({ c => c.picture == path }) { let _ = try std.sys.Fs.remove(path) }
+    }
+}
+
+/// Reads the clock into words, in the person's own time zone.
+priv fn read_clock(mut s: State) needs { std.sys.Clock } {
+    let t = std.sys.Clock.wall()
+    s.now = t.ns / 1_000_000_000
+    s.zone = std.sys.Clock.zone_offset(t) ?? s.zone
+    let local = std.num.max(s.now + s.zone, 0)
+    let day = std.time.civil_from_days(local / 86400)
+    let secs = local % 86400
+    s.date = "${day.day.to_u64()} ${std.time.month_long(day.month)} ${day.year}"
+    let minute = (secs % 3600) / 60
+    s.time = "${secs / 3600}:${if minute < 10 { "0" } else { "" }}$minute"
+}
+
+/// The panel, and the countdown at the top of the screen.
+@derive(Copy, Eq, Show)
+pub enum Win { Panel, Pill }
+
+priv fn windows(s: State, mut shell: ui.app.Shell<Win, Msg>) {
+    let dark = s.palette().dark
+    shell.window_with(Win.Panel, "Sanguine", ui.app.WindowSpec {
+        kind: .FloatingPanel { size: ui.app.Size.new(PANEL_W, PANEL_H), origin: s.origin, visible: s.shown, focus: .NonActivating, close: if s.picture { .Close } else { .Hide } }
+        theme: if dark { .Dark } else { .Light }
+    })
+    if !s.picture { shell.on_close(.Closed) }
+    shell.on_change() { info => Msg.Focus(info.focused) }
+    if s.pill_at is .Some(_) && s.config.timer_pill && !s.memory.timers.is_empty() {
+        shell.window_with(.Pill, "Timer", ui.app.WindowSpec { kind: .OverlayHud { size: ui.app.Size.new(PILL_W, PILL_H), origin: s.pill_at }, theme: .Dark })
+    }
+    if !s.memory.timers.is_empty() { shell.every("tick", std.time.seconds(1), .Tick) }
+    if s.shown && s.source is .Some(x) && x.again_ms > 0 { shell.every("again", std.time.millis(x.again_ms.to_i64()), .Again) }
+    if s.memory.keep_clips { shell.every("clipboard", std.time.millis(900), .PollClipboard) }
+    if s.busy > 0 { shell.every("jobs", std.time.millis(24), .PollJobs) }
+    // Good news passes. A problem stays until something else happens.
+    if s.shown && !s.notice.is_empty() && !(s.tone is .Bad) { shell.every("notice-${s.notices}", std.time.millis(3200), .ClearNotice(s.notices)) }
+}
+
+priv fn draw_window(id: Win, s: State, mut v: ui.View<Msg>) {
+    match id { .Panel => draw(s, mut v), .Pill => draw_pill(s, mut v) }
+}
+
+/// Just under the notch or the menu bar, in the middle.
+priv fn place_pill(sh: ui.Window) -> Option<ui.app.Point> needs { ui.WindowHost } {
+    let m = sh.display_at_pointer() ?? { return .None }
+    let whole = m.frame_rect()
+    let area = m.visible_rect()
+    let x = whole.x + (whole.w - PILL_W) / 2.0
+    let y = if m.top_left_origin() { area.y + 4.0 } else { area.y + area.h - PILL_H - 4.0 }
+    .Some(ui.app.Point.new(std.f32.floor(x), std.f32.floor(y)))
+}
+
+/// A third of the way down the screen the pointer is on, where eyes already are.
+priv fn place_panel(sh: ui.Window) -> Option<ui.app.Point> needs { ui.WindowHost } {
+    let m = sh.display_at_pointer() ?? { return .None }
+    let area = m.visible_rect()
+    if area.w < PANEL_W || area.h < PANEL_H { return .None }
+    let x = area.x + (area.w - PANEL_W) / 2.0
+    let above = (area.h - PANEL_H) * 0.36
+    let y = if m.top_left_origin() { area.y + above } else { area.y + area.h - above - PANEL_H }
+    .Some(ui.app.Point.new(std.f32.floor(x), std.f32.floor(y)))
+}
+
+/// Frost, corners and typeface, which belong to the window rather than the drawing.
+priv fn dress(mut sh: ui.Window, p: Palette, font: str) needs { ui.WindowHost } {
+    // The frost also clips the window to rounded corners, so it stays on for solid themes.
+    let _ = sh.set_glass(ui.GlassKnobs { frost_opacity: 1.0, corner_radius: p.radius.to_f32(), appearance: if p.dark { .Dark } else { .Light }, ..ui.GlassKnobs.off() })
+    if !font.is_empty() {
+        let _ = sh.font(ui.FACE_REGULAR, font, 0)
+        let _ = sh.font(ui.FACE_MEDIUM, font, 1)
+        let _ = sh.font(ui.FACE_SEMIBOLD, font, 2)
+    }
+}
+
+/// Takes the system-wide keys, and says which of them something else already has.
+priv fn take_keys(mut sh: ui.Window, c: Config, had: u64) -> str needs { ui.WindowHost } {
+    if !sh.has_cap(ui.CAP_HOTKEYS) { return "" }
+    let trouble: str = ""
+    for i in 0..had { let _ = sh.unregister_hotkey(KEY_SHORTCUTS + i.to_u32()) }
+    if !take_key(mut sh, KEY_TOGGLE, c.hotkey) { trouble = "${hotkey_label(c.hotkey)} is taken by another app or isn't a key. Change it in Settings, with ⌘," }
+    let more = c.hotkeys.entries()
+    for i in 0..more.len() {
+        if !take_key(mut sh, KEY_SHORTCUTS + i.to_u32(), more[i].0) && trouble.is_empty() { trouble = "The shortcut ${more[i].0} is taken or isn't a key." }
+    }
+    trouble
+}
+
+priv fn take_key(mut sh: ui.Window, id: u32, text: str) -> bool needs { ui.WindowHost } {
+    let k = hotkey_from(text) ?? { return false }
+    sh.register_hotkey(id, k.code, ui.Mods { cmd: k.cmd, shift: k.shift, opt: k.opt, ctrl: k.ctrl })
+}
+
+/// A quick job never waits behind a slow extension.
+priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Install { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
+    let args = std.os.args()
+    if args.contains("--version") { let _ = try std.sys.Stdio.write_out("sanguine $VERSION\n"); return 0 }
+    if args.contains("--help") || args.contains("-h") { let _ = try std.sys.Stdio.write_out(HELP); return 0 }
+
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { std.sys.Stdio.eprintln("Sanguine needs to know your home folder, and HOME isn't set."); return 1 }
+    let state = State { paths: Paths.under(home) }
+    state.search_path = "/opt/homebrew/bin:/usr/local/bin:$home/.local/bin:${std.sys.Env.var("PATH") ?? "/usr/bin:/bin:/usr/sbin:/sbin"}"
+    state.picture = args.contains("--headless-render")
+    read_clock(mut state)
+    read_files(mut state)
+
+    if args.contains("--check") {
+        for p in state.problems { std.sys.Stdio.eprintln(p) }
+        let _ = try std.sys.Stdio.write_out("${state.apps.len()} apps, ${state.extensions.len()} extensions, ${state.themes.len()} themes, ${state.problems.len()} problems\n")
+        return if state.problems.is_empty() { 0 } else { 1 }
+    }
+    let _ = try std.sys.Fs.make_dir_all(state.paths.at("extensions"))
+    let _ = try std.sys.Fs.make_dir_all(state.paths.at("themes"))
+    provide { ui.WindowHost, std.tasks.PoolTasks, Mac, ui.desktop.DesktopSys, ui.desktop.Host.Live } { run(mut state, !args.contains("--hidden")) }
+}
+
+/// The loop: one turn of the window, then whatever that turn asked for.
+priv fn run(mut s: State, show: bool) -> u8 needs { ui.WindowHost, Mac, ui.desktop.Host, std.tasks.Tasks, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
+    let quick = std.sync.Channel.unbounded<Job>()
+    let slow = std.sync.Channel.unbounded<Job>()
+    let done = std.sync.Channel.unbounded<Done>()
+    let code: u8 = 0
+    scope {
+        let quickly = fork { work(quick, done) }
+        let first = fork { work(slow, done) }
+        let second = fork { work(slow, done) }
+        let third = fork { work(slow, done) }
+        code = turn_loop(mut s, show, quick, slow, done)
+        std.sync.Channel.close(quick)
+        std.sync.Channel.close(slow)
+        std.tasks.Task.join_ok(move quickly)
+        std.tasks.Task.join_ok(move first)
+        std.tasks.Task.join_ok(move second)
+        std.tasks.Task.join_ok(move third)
+    }
+    std.sync.Channel.release(move quick)
+    std.sync.Channel.release(move slow)
+    std.sync.Channel.release(move done)
+    code
+}
+
+priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: std.sync.Channel<Job>, done: std.sync.Channel<Done>) -> u8 needs { ui.WindowHost, Mac, ui.desktop.Host, std.sys.Fs, std.sys.Stdio, std.sys.Clock } {
+    let app = ui.app.Runner.open<Win, Msg>()
+    defer app.close()
+    // A launcher outlives its panel. Only a picture taken for `dev/mac-loop.sh` ends with it.
+    if !s.picture { app.set_quit_policy(.Explicit) }
+    let started = false
+    let worn: Option<Palette> = .None
+    let keys = ""
+    let more_keys: u64 = 0
+    let watched = ""
+    let menu_bar = false
+    let copies = Mac.clip_count()
+    let asked = ""
+    let login = Mac.login_state()
+    s.at_login = login > 0
+    s.reset()
+    while app.next(mut s, windows, draw_window, on) {
+        if app.has_open_error(Win.Panel) {
+            std.sys.Stdio.eprintln("Couldn't open a window here. Sanguine needs a Mac desktop session.")
+            return 2
+        }
+        let changed = false
+        if !started {
+            started = true
+            let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.set_dock_icon_visible(false) }
+            // Starting by itself at login is no reason to appear.
+            if show && login != 2 { let _ = app.send(mut s, Win.Panel, .Toggle, on) }
+            if !s.problems.is_empty() { s.say(s.problems[0].clone(), .Bad) }
+        }
+        let now = s.palette()
+        if worn != .Some(now) {
+            worn = .Some(now)
+            let font = s.font()
+            let _ = app.with_window(Win.Panel) { mut sh => dress(mut sh, now, font) }
+        }
+        let wanted = "${s.config.hotkey}|${s.config.hotkeys}"
+        if wanted != keys {
+            keys = move wanted
+            let trouble: str = ""
+            let _ = app.with_window(Win.Panel) { mut sh => trouble = take_keys(mut sh, s.config, more_keys) }
+            more_keys = s.config.hotkeys.len()
+            if !trouble.is_empty() { s.say(trouble, .Bad); changed = true }
+        }
+        let host = app.window_handle(Win.Panel)
+        if s.config.menu_bar != menu_bar && !s.picture { menu_bar = s.config.menu_bar; let _ = Mac.menu_bar(host, if menu_bar { 1 } else { 0 }) }
+        let shortcuts = std.text.join(s.triggers(), "\n")
+        if shortcuts != watched {
+            watched = move shortcuts
+            if Mac.watch(host, std.bytes.of_str(watched).view_of()) == 0 && !watched.is_empty() {
+                s.say("To expand snippets, allow Sanguine under Accessibility in Privacy & Security, then turn this off and on.", .Bad)
+                changed = true
+            }
+        }
+        if s.pill_at is .None && !s.memory.timers.is_empty() && !s.picture {
+            let _ = app.with_window(Win.Panel) { mut sh => s.pill_at = place_pill(sh) }
+            changed = true
+        }
+        let wanted_picture = s.wants_preview()
+        if wanted_picture != asked && !s.picture {
+            asked = move wanted_picture
+            if !asked.is_empty() {
+                let folder = s.paths.at("state/previews")
+                let _ = try std.sys.Fs.make_dir_all(folder)
+                s.jobs.push(Job { tag: .Preview { path: asked.clone(), folder: folder.clone() }, argv: preview_argv(asked, folder), timeout_ms: 5000 })
+            }
+        }
+        while done.try_recv() is .Ok(d) {
+            if s.busy > 0 { s.busy -= 1 }
+            read_clock(mut s)
+            if d.tag is .Preview { path, folder } && path == asked { let _ = app.with_window(Win.Panel) { mut sh => show_preview(mut s, mut sh, path, folder) } }
+            s.take(d.clone())
+            changed = true
+        }
+        let errands = std.mem.take(mut s.errands)
+        for e in errands {
+            changed = true
+            if file_errand(mut s, e) { continue }
+            match e {
+                .Show => {
+                    read_clock(mut s)
+                    let at: Option<ui.app.Point> = .None
+                    let _ = app.with_window(Win.Panel) { mut sh => at = place_panel(sh) }
+                    if at is .Some(_) { s.origin = at }
+                    s.shown = true
+                    s.refresh()
+                }
+                .WriteClipboard(text) => { let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.clipboard_write(text) }; s.clipboard = text.clone() }
+                .WriteSecret(text) => { let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.clipboard_write(text) }; copies = Mac.clip_count() }
+                .Insert { text, erase } => insert(mut s, text, erase)
+                .InsertSnippet { text, .. } | .WriteSnippet(text) => {
+                    let had: str = ""
+                    if text.contains("{clipboard}") { let _ = app.with_window(Win.Panel) { mut sh => had = sh.clipboard_read() ?? "" } }
+                    read_clock(mut s)
+                    let full = Snippet { name: "", text: text.clone() }.fill(s.date, s.time, had)
+                    if e is .WriteSnippet(_) {
+                        let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.clipboard_write(full) }
+                        s.clipboard = move full
+                    } else {
+                        insert(mut s, full, if e is .InsertSnippet { erase, .. } { erase } else { 0 })
+                    }
+                }
+                .PutFiles { paths, paste } => {
+                    let ok = (try ui.desktop.clipboard_write_files(paths.view_of())).is_ok()
+                    finish_put(mut s, ok, paste, "Those files aren't there any more.")
+                }
+                .PutPicture { path, paste } => {
+                    let ok = if (try std.sys.Fs.read(path)).ok() is .Some(png) { (try ui.desktop.clipboard_write_png(png.view_of())).is_ok() } else { false }
+                    finish_put(mut s, ok, paste, "That picture isn't there any more.")
+                }
+                .Login(on) => {
+                    if Mac.login(if on { 1 } else { 0 }) == 1 { s.at_login = on; s.say(if on { "Sanguine will start when you log in." } else { "Sanguine won't start by itself." }, .Good) } else { s.say("macOS didn't allow that. Install Sanguine with install.sh first, or look in Login Items.", .Bad) }
+                    s.refresh()
+                }
+                .Ring => {
+                    read_clock(mut s)
+                    for t in s.ring() { s.jobs.push(Job { tag: .Quiet { what: "The notification" }, argv: notify_argv(if t.label.is_empty() { "Timer" } else { t.label }, "Time is up.") }) }
+                    if file_errand(mut s, .SaveMemory) {}
+                }
+                .ReadClipboard => { let _ = app.with_window(Win.Panel) { mut sh => s.clipboard = sh.clipboard_read() ?? "" }; s.refresh() }
+                .CheckClipboard => {
+                    // Asking for the count is free; the clipboard is only read once it has moved.
+                    let count = Mac.clip_count()
+                    if count == copies { continue }
+                    copies = count
+                    if Mac.clip_private() == 1 { continue }
+                    read_clock(mut s)
+                    let text: str = ""
+                    let _ = app.with_window(Win.Panel) { mut sh => text = sh.clipboard_read() ?? "" }
+                    if keep_copy(mut s, text) { let _ = file_errand(mut s, .SaveClips); if s.mode is .Clips { s.refresh() } }
+                }
+                .Quit => app.request_quit()
+                _ => {}
+            }
+        }
+        let jobs = std.mem.take(mut s.jobs)
+        for j in jobs {
+            s.busy += 1
+            changed = true
+            let _ = if is_slow(j.tag) { slow.try_send(j.clone()) } else { quick.try_send(j.clone()) }
+        }
+        if changed { app.invalidate(Win.Panel); app.wake_now() }
+    }
+    0
+}
+
+/// Pastes into the app behind, or explains why it can't.
+priv fn insert(mut s: State, text: str, erase: u64) needs { Mac } {
+    if Mac.insert(erase.to_i32(), std.bytes.of_str(text).view_of()) == 0 { no_typing(mut s) }
+}
+
+priv fn finish_put(mut s: State, ok: bool, paste: bool, gone: str) needs { Mac } {
+    if !ok { s.errands.push(.Show); s.say(gone, .Bad); return }
+    if paste && Mac.insert(0, std.bytes.of_str("").view_of()) == 0 { no_typing(mut s) }
+}
+
+priv fn no_typing(mut s: State) {
+    s.errands.push(.Show)
+    s.say("To paste for you, Sanguine needs Accessibility. Allow it in Privacy & Security.", .Bad)
+}
+
+/// Adds what was just copied to the history: files first, then a picture, then text.
+priv fn keep_copy(mut s: State, text: str) -> bool needs { ui.desktop.Host, std.sys.Fs } {
+    let files = (try ui.desktop.clipboard_read_files()).ok() ?? []
+    if !files.is_empty() {
+        let names: Vec<str> = []
+        for f in files { names.push(last_part(f)) }
+        let label = if files.len() == 1 { names[0].clone() } else { "${files.len()} files: ${std.text.join(names, ", ")}" }
+        let _ = s.clips.add_media(Clip { text: label, at: s.now, files: move files }, s.config.clip_limit)
+        return true
+    }
+    if !text.is_empty() {
+        s.clipboard = text.clone()
+        return s.clips.add(text, s.now, s.config.clip_limit)
+    }
+    let png = (try ui.desktop.clipboard_read_png()).ok() ?? { return false }
+    let .Some(bytes) = move png else { return false }
+    let size = image.probe(bytes.view_of(), image.Caps {}) ?? { return false }
+    let folder = s.paths.at("state/pictures")
+    let path = std.path.join(folder, "${s.now}-${bytes.len()}.png")
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(_) || (try std.sys.Fs.write(path, bytes)) is .Err(_) { return false }
+    let _ = s.clips.add_media(Clip { text: "Picture, ${size.w} × ${size.h}", at: s.now, picture: path }, s.config.clip_limit)
+    true
+}
+
+/// The name at the end of a path.
+pub fn last_part(path: str) -> str {
+    let parts = path.split("/")
+    parts.retain { p => !p.is_empty() }
+    if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
+}
+
+/// Puts a finished preview beside the list. Quick Look names it after the file.
+priv fn show_preview(mut s: State, mut sh: ui.Window, path: str, folder: str) needs { ui.WindowHost, std.sys.Fs } {
+    if !s.preview.is_none() { sh.release_image(s.preview); s.preview = ui.ImageId.none() }
+    let made = std.path.join(folder, "${last_part(path)}.png")
+    let bytes = (try std.sys.Fs.read(made)).ok() ?? { return }
+    let _ = try std.sys.Fs.remove(made)
+    let pic = (try image.decode(bytes.view_of(), image.Caps {})).ok() ?? { return }
+    s.preview = sh.upload_image(pic.pixels.view_of(), pic.w.to_u64(), pic.h.to_u64())
+    s.preview_w = pic.w.to_f32()
+    s.preview_h = pic.h.to_f32()
+    s.previewed = path.clone()
+}

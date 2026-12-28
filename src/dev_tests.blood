@@ -1,0 +1,233 @@
+namespace sanguine
+
+/// Two in the afternoon and a bit on 28 December 2026 in UTC, on a Mac in Kolkata.
+priv fn dev_facts() -> Facts { Facts { now: 1798466400, zone: 19800 } }
+
+/// The first row's title for what is typed, or a dash.
+priv fn dev_first(typed: str) -> str {
+    let rows = dev_now(typed, dev_facts())
+    if rows.is_empty() { "-" } else { rows[0].title.clone() }
+}
+
+/// What Return copies from the first row.
+priv fn dev_copied(typed: str) -> str {
+    let rows = dev_now(typed, dev_facts())
+    if rows.is_empty() || rows[0].actions.is_empty() { return "-" }
+    match rows[0].actions[0].does { .Copy(t) => t.clone(), _ => "-" }
+}
+
+priv fn dev_titles(typed: str) -> str {
+    let out: Vec<str> = []
+    for row in dev_now(typed, dev_facts()) { out.push(row.title.clone()) }
+    std.text.join(out, " | ")
+}
+
+test "a color is shown every way it can be written" {
+    assert dev_titles("#818cf8") == "#818cf8 | rgb(129, 140, 248) | hsl(234, 89%, 74%) | oklch(68% 0.158 276.9) | cornflowerblue | 2.98 on White, 7.04 on Black"
+    assert dev_now("#818cf8", dev_facts())[0].icon == Icon.Swatch("#818cf8")
+    assert dev_first("#fff") == "#ffffff"
+    assert dev_first("rgb(129, 140, 248)") == "#818cf8"
+    assert dev_first("RGB(129 140 248)") == "#818cf8"
+    assert dev_first("rgb(100%, 0%, 50%)") == "#ff0080"
+    assert dev_first("hsl(234 89% 74%)") == "#828df8"
+    assert dev_first("hsl(0, 100%, 50%)") == "#ff0000"
+    assert dev_first("hsl(120deg 100% 25%)") == "#008000"
+    assert dev_first("hsl(-120, 100%, 50%)") == "#0000ff"
+}
+
+test "a see-through color keeps how solid it is" {
+    assert dev_titles("rgba(255, 0, 0, 0.5)").starts_with("#ff000080 | rgba(255, 0, 0, 0.5) | hsla(0, 100%, 50%, 0.5) | oklch(62.8% 0.258 29.2 / 0.5) | red")
+    assert dev_first("#ff000080") == "#ff000080"
+    assert dev_first("rgb(255 0 0 / 50%)") == "#ff000080"
+    assert dev_now("rgba(255, 0, 0, 0.5)", dev_facts())[0].icon == Icon.Swatch("#ff0000")
+}
+
+test "color names need the word color" {
+    assert dev_first("color tomato") == "#ff6347"
+    assert dev_first("colour light blue") == "#add8e6"
+    assert dev_first("color 818cf8") == "#818cf8"
+    assert dev_now("color cyan", dev_facts())[4].title == "cyan"
+    assert dev_now("color white", dev_facts())[2].title == "hsl(0, 0%, 100%)"
+    assert dev_now("color gray", dev_facts())[3].title == "oklch(60% 0 0)"
+    for typed in ["red", "tomato", "color", "color picker", "color meter", "rgb", "hsl(", "rgb(1,2)", "#12", "#ggg", "#1234567", "rgb(a, b, c)", "#1_2", "rgb(nan, 1, 1)"] {
+        assert dev_now(typed, dev_facts()).is_empty()
+    }
+}
+
+test "every CSS name is read, and is its own nearest name or shares its color" {
+    let n: u64 = 0
+    for one in DEV_COLORS.split(" ") {
+        let at = one.len() - 7
+        let rows = dev_now("color ${one[0..at]}", dev_facts())
+        assert rows[0].title == one[at..one.len()].clone()
+        assert rows[0].subtitle == "This is ${one[0..at]}"
+        n += 1
+    }
+    assert n == 148
+}
+
+test "ids and passwords come from macOS, never from a remembered place" {
+    let ask = dev_now("uuid", dev_facts())
+    assert ask[0].actions[0].does == Do.Enter(.Tool { id: "uuid" })
+    let source = dev_source("uuid", "", dev_facts())
+    assert source is .Some(s) && s.argv[0] == "/bin/sh" && s.argv[2].contains("/usr/bin/uuidgen")
+    let rows = dev_read("uuid", "8A7F2C1E-5B0D-4E1A-9C3F-0D2B6A4E7F10\nuuidgen: something odd\n0F9E8D7C-6B5A-4938-A716-05F4E3D2C1B0\n", dev_facts())
+    assert rows.len() == 2
+    assert rows[0].title == "8a7f2c1e-5b0d-4e1a-9c3f-0d2b6a4e7f10"
+    assert rows[0].actions[2].does == Do.Copy("8A7F2C1E-5B0D-4E1A-9C3F-0D2B6A4E7F10")
+    assert dev_read("uuid", "", dev_facts())[0].kind is .Note
+}
+
+test "a password has the length asked for, within reason" {
+    assert dev_now("password", dev_facts())[0].actions[0].does == Do.Enter(.Tool { id: "password:20" })
+    assert dev_now("password 24", dev_facts())[0].actions[0].does == Do.Enter(.Tool { id: "password:24" })
+    assert dev_now("password 4", dev_facts())[0].actions[0].does == Do.Enter(.Tool { id: "password:8" })
+    assert dev_now("password 9999", dev_facts())[0].actions[0].does == Do.Enter(.Tool { id: "password:128" })
+    for typed in ["passwords", "password manager", "password 99999999999999999999999", "uuid generator"] { assert dev_now(typed, dev_facts()).is_empty() }
+    assert dev_source("password:24", "", dev_facts()) is .Some(s) && s.argv[4] == "24" && s.argv[2].contains("/dev/urandom")
+    assert dev_source("password:x; rm", "", dev_facts()) is .Some(t) && t.argv[4] == "20"
+    let rows = dev_read("password:10", "aB3#xYz9_k\nsh: error here\nQw8*eRt7=p\n", dev_facts())
+    assert rows.len() == 2
+    assert rows[0].title == "aB3#xYz9_k"
+    // The id is remembered by the launcher, so the password must not be in it.
+    assert rows[0].id == "answer:dev-password-0"
+    assert dev_source("port:3000", "", dev_facts()) is .None
+}
+
+test "the time is given as programs write it" {
+    assert dev_titles("timestamp") == "1798466400 | 1798466400000 | 2026-12-28T14:00:00Z | 2026-12-28T19:30:00+05:30"
+    assert dev_titles("now") == dev_titles("timestamp")
+    assert dev_titles("timestamp 1700000000") == "2023-11-15T03:43:20+05:30 | 2023-11-14T22:13:20Z"
+    assert dev_titles("timestamp 1700000000000") == dev_titles("timestamp 1700000000")
+    assert dev_iso(0, -34200) == .Some("1969-12-31T14:30:00-09:30")
+    assert dev_iso(9223372036854775807, 0) is .None
+    for typed in ["timestamp x", "timestamp 12", "epoch 99999999999999999999", "now playing"] { assert dev_first(typed) == "-" || typed == "now playing" }
+}
+
+test "whole numbers change base" {
+    assert dev_first("0xff in decimal") == "255"
+    assert dev_first("255 in hex") == "0xff"
+    assert dev_first("255 to binary") == "0b11111111"
+    assert dev_first("0b1010 to hex") == "0xa"
+    assert dev_first("777 octal to decimal") == "511"
+    assert dev_first("octal 777 to decimal") == "511"
+    assert dev_first("1f to decimal") == "31"
+    assert dev_first("65,536 in hex") == "0x10000"
+    assert dev_first("0 in binary") == "0b0"
+    assert dev_first("18446744073709551615 in hex") == "0xffffffffffffffff"
+    assert dev_copied("1000000 in decimal") == "1000000"
+    assert dev_titles("10 in hex") == "0xa | 10 | 0b1010 | 0o12"
+    for typed in ["18446744073709551616 in hex", "xyz in hex", "12.5 in hex", "-5 in binary", "9 octal to decimal", "10 km in miles", "in hex", "notes in binary", "0x in hex"] {
+        assert dev_first(typed) == "-"
+    }
+}
+
+test "text is encoded and decoded" {
+    assert dev_first("base64 hello world") == "aGVsbG8gd29ybGQ="
+    assert dev_first("decode base64 aGVsbG8=") == "hello"
+    assert dev_first("base64 decode aGVsbG8") == "hello"
+    assert dev_first("Base64 Héllo") == "SMOpbGxv"
+    assert dev_first("decode base64 SMOpbGxv") == "Héllo"
+    assert dev_first("decode base64 !!!") == "That Isn't Base64"
+    assert dev_first("decode base64 //79") == "That Isn't Text"
+    assert dev_first("url encode a b&c") == "a%20b%26c"
+    assert dev_first("url encode नमस्ते") == "%E0%A4%A8%E0%A4%AE%E0%A4%B8%E0%A5%8D%E0%A4%A4%E0%A5%87"
+    assert dev_first("url decode a%20b") == "a b"
+    assert dev_first("url decode a%2") == "That Isn't a Whole Encoded Address"
+    assert dev_first("html escape <b>\"Tom\" & 'Jo'</b>") == "&lt;b&gt;&quot;Tom&quot; &amp; &#39;Jo&#39;&lt;/b&gt;"
+    assert dev_first("html unescape &lt;b&gt; &#39;x&#x27; &nope; &") == "<b> 'x' &nope; &"
+    assert dev_html_plain("&#0; &#xD800; &#1114112; &#99999999999; &;") == "&#0; &#xD800; &#1114112; &#99999999999; &;"
+}
+
+test "hashes match what other tools print" {
+    assert dev_first("md5 hello") == "5d41402abc4b2a76b9719d911017c592"
+    assert dev_first("sha1 hello") == "aaf4c61ddcc5e8a2dabede0f3b482cd9aea9434d"
+    assert dev_first("sha256 hello") == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+    assert dev_copied("sha512 abc").starts_with("ddaf35a193617abacc417349ae204131")
+    assert dev_copied("sha512 abc").len() == 128
+}
+
+test "JSON is tidied, and a mistake is explained" {
+    let rows = dev_now("json {\"b\":[1,2],\"a\":\"é\"}", dev_facts())
+    assert rows[0].detail == "{\n  \"b\": [\n    1,\n    2\n  ],\n  \"a\": \"é\"\n}"
+    assert dev_copied("json {\"b\":[1,2],\"a\":\"é\"}") == rows[0].detail
+    assert dev_first("json {\"b\":") == "This JSON Isn't Finished, or Has a Mistake"
+    assert dev_now("json viewer", dev_facts()).is_empty()
+}
+
+test "letter cases come out as programmers write them" {
+    assert dev_first("upper straße é") == "straße é".upper()
+    assert dev_first("lower ÀB") == "àb"
+    assert dev_first("title case the lord of the rings") == "The Lord of the Rings"
+    assert dev_first("title case NASA and iPhone news") == "NASA and iPhone News"
+    assert dev_first("title case HELLO WORLD") == "Hello World"
+    assert dev_first("camel case hello world") == "helloWorld"
+    assert dev_first("pascal case hello world") == "HelloWorld"
+    assert dev_first("snake case HTTPServer isUp, don't") == "http_server_is_up_dont"
+    assert dev_first("kebab case Hello World") == "hello-world"
+    assert dev_first("constant case max retry-count") == "MAX_RETRY_COUNT"
+    assert dev_first("snake case हिन्दी भाषा") == "हिन्दी_भाषा"
+    assert dev_first("slug Hello, World!") == "hello-world"
+    assert dev_first("slug Crème Brûlée & Straße №5") == "creme-brulee-strasse-№5"
+    assert dev_first("slug !!!") == "-"
+}
+
+test "text is turned round and counted by whole characters" {
+    assert dev_first("reverse abc") == "cba"
+    assert dev_first("reverse né🇮🇳👨‍👩‍👧") == "👨‍👩‍👧🇮🇳én"
+    assert dev_titles("count some text 👨‍👩‍👧") == "11 Characters | 3 Words | 1 Line | 28 Bytes"
+    assert dev_titles("count x") == "1 Character | 1 Word | 1 Line | 1 Byte"
+    assert dev_copied("count some text") == "9"
+}
+
+test "placeholder text has the number of words asked for" {
+    assert dev_copied("lorem 5") == "Lorem ipsum dolor sit amet."
+    assert dev_copied("lorem").split(" ").len() == 50
+    assert dev_copied("lorem ipsum 200 words").split(" ").len() == 200
+    assert dev_copied("lorem 999999").split(" ").len() == 1000
+    assert dev_first("lorem 0") == "-"
+    assert dev_first("lorem x") == "-"
+}
+
+test "ordinary searches never meet these tools" {
+    for typed in ["", "s", "safari", "notes", "3d", "in design", "count", "counter", "slack", "upper", "reverse", "json", "base64", "nowhere", "hex fiend", "color", "terminal", "calendar", "to do", "photos in icloud", "é", "数独"] {
+        assert dev_now(typed, dev_facts()).is_empty()
+    }
+}
+
+test "every command can be found and does something" {
+    for item in dev_commands() {
+        assert item.id.starts_with("command:dev-")
+        assert item.actions.len() == 1
+        if item.actions[0].does is .Enter(.Tool { id }) { assert dev_source(id, "", dev_facts()) is .Some(_) }
+    }
+}
+
+test "no scrap of text can stop these tools" {
+    let parts = ["#", "f", "color ", "rgb(", "hsl(", "255", ",", " ", "%", ")", "/", "-", "deg", "1e999", "0x", " in hex", " to ", "decimal", "octal", "base64 ", "decode ", "url ", "encode ", "html unescape ", "&#", "x1F600;", ";", "json ", "{", "[", "\"", "count ", "reverse ", "slug ", "title case ", "snake case ", "é", "👨‍👩‍👧", "́", "‍", "हि", "HTTP", "timestamp ", "9999999999", "lorem ", "password ", "ß", "İ", "ŉ"]
+    // The hashes only run natively, where a test can't be handed random numbers, so it makes its own.
+    let dice: u64 = 20261228
+    for _round in 0..400 {
+        let text: str = ""
+        dice = (dice * 48271) % 2147483647
+        for _i in 0..dice % 14 {
+            dice = (dice * 48271) % 2147483647
+            text.push(parts[dice % parts.len()])
+        }
+        let _ = dev_now(text, dev_facts())
+        for word in ["base64 decode ", "url decode ", "html unescape ", "json {", "reverse ", "slug ", "camel case ", "title case ", "count ", "md5 "] {
+            let _ = dev_now("$word$text", Facts { now: 9223372036854775807, zone: -9223372036854775807 })
+        }
+        let _ = dev_read("uuid", text, dev_facts())
+        let _ = dev_read("password:$text", text, dev_facts())
+    }
+    assert dev_now("now", Facts { now: 9223372036854775807, zone: 99999999 }).is_empty()
+}
+
+test "very long or deep text is left alone or answered, never stuck" {
+    let deep: str = "json "
+    for _i in 0..3900 { deep.push("[") }
+    assert dev_first(deep) == "This JSON Isn't Finished, or Has a Mistake"
+    deep.push(deep.clone())
+    assert dev_now(deep, dev_facts()).is_empty()
+}

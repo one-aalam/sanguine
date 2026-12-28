@@ -1,0 +1,407 @@
+/// Turns one currency into another as it is typed. The rates arrive now and then from two free
+/// services; everything here only reads them.
+namespace sanguine
+
+/// `code|name|words it goes by`. A final `s` on a word is taken off before looking, so only odd
+/// plurals are listed. Plain words such as `dollar` go to the currency most people mean.
+priv const MONEY_NAMES: [str; 108] = [
+    "usd|US Dollar|$,us$,usd$,dollar,buck,us dollar,american dollar"
+    "eur|Euro|€,euro"
+    "gbp|British Pound|£,pound,quid,sterling,pound sterling,pounds sterling,british pound"
+    "inr|Indian Rupee|₹,rupee,rs,re,rupaye,indian rupee"
+    "jpy|Japanese Yen|¥,￥,yen,japanese yen"
+    "cny|Chinese Yuan|元,cn¥,yuan,rmb,renminbi,chinese yuan"
+    "aud|Australian Dollar|a$,au$,aussie dollar,australian dollar"
+    "cad|Canadian Dollar|c$,ca$,canadian dollar"
+    "chf|Swiss Franc|franc,swiss franc"
+    "hkd|Hong Kong Dollar|hk$,hong kong dollar"
+    "sgd|Singapore Dollar|s$,sg$,singapore dollar"
+    "nzd|New Zealand Dollar|nz$,kiwi dollar,new zealand dollar"
+    "sek|Swedish Krona|kr,krona,kronor,swedish krona,swedish kronor"
+    "nok|Norwegian Krone|norwegian krone,norwegian kroner"
+    "dkk|Danish Krone|krone,kroner,danish krone,danish kroner"
+    "isk|Icelandic Króna|icelandic krona,icelandic kronur"
+    "krw|South Korean Won|₩,won,korean won,south korean won"
+    "twd|New Taiwan Dollar|nt$,taiwan dollar,taiwanese dollar,new taiwan dollar"
+    "mxn|Mexican Peso|mx$,mex$,peso,mexican peso"
+    "brl|Brazilian Real|r$,real,reais,brazilian real,brazilian reais"
+    "ars|Argentine Peso|argentine peso,argentinian peso"
+    "clp|Chilean Peso|chilean peso"
+    "cop|Colombian Peso|colombian peso"
+    "pen|Peruvian Sol|s/,peruvian sol,peruvian sole"
+    "uyu|Uruguayan Peso|uruguayan peso"
+    "bob|Bolivian Boliviano|boliviano"
+    "pyg|Paraguayan Guaraní|₲,guarani"
+    "rub|Russian Ruble|₽,ruble,rouble,russian ruble,russian rouble"
+    "uah|Ukrainian Hryvnia|₴,hryvnia"
+    "pln|Polish Złoty|zł,zloty,zlotych,złoty,polish zloty"
+    "czk|Czech Koruna|kč,koruna,czech koruna,czech crown"
+    "huf|Hungarian Forint|forint,hungarian forint"
+    "ron|Romanian Leu|leu,lei,romanian leu,romanian lei"
+    "bgn|Bulgarian Lev|lev,leva,bulgarian lev"
+    "rsd|Serbian Dinar|serbian dinar"
+    "try|Turkish Lira|₺,lira,turkish lira"
+    "ils|Israeli Shekel|₪,shekel,sheqel,new shekel,israeli shekel"
+    "aed|UAE Dirham|dirham,uae dirham,emirati dirham"
+    "sar|Saudi Riyal|saudi riyal,riyal"
+    "qar|Qatari Riyal|qatari riyal"
+    "kwd|Kuwaiti Dinar|kuwaiti dinar"
+    "bhd|Bahraini Dinar|bahraini dinar"
+    "omr|Omani Rial|omani rial"
+    "jod|Jordanian Dinar|jordanian dinar"
+    "egp|Egyptian Pound|e£,egyptian pound"
+    "mad|Moroccan Dirham|moroccan dirham"
+    "tnd|Tunisian Dinar|tunisian dinar"
+    "dzd|Algerian Dinar|algerian dinar"
+    "zar|South African Rand|rand,south african rand"
+    "ngn|Nigerian Naira|₦,naira,nigerian naira"
+    "ghs|Ghanaian Cedi|₵,cedi,ghanaian cedi"
+    "kes|Kenyan Shilling|ksh,kenyan shilling"
+    "tzs|Tanzanian Shilling|tanzanian shilling"
+    "ugx|Ugandan Shilling|ush,ugandan shilling"
+    "etb|Ethiopian Birr|birr,ethiopian birr"
+    "xof|West African CFA Franc|west african cfa,west african cfa franc"
+    "xaf|Central African CFA Franc|central african cfa,central african cfa franc"
+    "thb|Thai Baht|฿,baht,thai baht"
+    "idr|Indonesian Rupiah|rp,rupiah,indonesian rupiah"
+    "myr|Malaysian Ringgit|rm,ringgit,malaysian ringgit"
+    "php|Philippine Peso|₱,philippine peso,filipino peso"
+    "vnd|Vietnamese Dong|₫,đ,dong,vietnamese dong"
+    "pkr|Pakistani Rupee|₨,pakistani rupee"
+    "bdt|Bangladeshi Taka|৳,taka,bangladeshi taka"
+    "lkr|Sri Lankan Rupee|sri lankan rupee"
+    "npr|Nepalese Rupee|nepali rupee,nepalese rupee"
+    "btn|Bhutanese Ngultrum|ngultrum"
+    "mmk|Myanmar Kyat|kyat"
+    "khr|Cambodian Riel|៛,riel"
+    "lak|Lao Kip|₭,kip"
+    "mnt|Mongolian Tögrög|₮,tugrik,togrog"
+    "kzt|Kazakhstani Tenge|₸,tenge"
+    "uzs|Uzbekistani Som|uzbek som"
+    "gel|Georgian Lari|₾,lari"
+    "amd|Armenian Dram|֏,armenian dram"
+    "azn|Azerbaijani Manat|₼,manat"
+    "irr|Iranian Rial|iranian rial"
+    "iqd|Iraqi Dinar|iraqi dinar"
+    "afn|Afghan Afghani|afghani"
+    "mop|Macanese Pataca|pataca"
+    "bnd|Brunei Dollar|brunei dollar"
+    "fjd|Fijian Dollar|fijian dollar"
+    "jmd|Jamaican Dollar|jamaican dollar"
+    "ttd|Trinidad and Tobago Dollar|trinidad dollar"
+    "crc|Costa Rican Colón|₡,colon,costa rican colon"
+    "dop|Dominican Peso|dominican peso"
+    "gtq|Guatemalan Quetzal|quetzal"
+    "cup|Cuban Peso|cuban peso"
+    "mur|Mauritian Rupee|mauritian rupee"
+    "mvr|Maldivian Rufiyaa|rufiyaa"
+    "btc|Bitcoin|₿,bitcoin"
+    "eth|Ether|Ξ,ξ,ethereum,ether"
+    "sol|Solana|solana"
+    "xrp|XRP|ripple"
+    "bnb|BNB|binance coin"
+    "doge|Dogecoin|dogecoin"
+    "ada|Cardano|cardano"
+    "ltc|Litecoin|litecoin"
+    "usdt|Tether|tether"
+    "usdc|USD Coin|usd coin"
+    "dot|Polkadot|polkadot"
+    "pol|Polygon|matic,polygon"
+    "trx|TRON|tron"
+    "avax|Avalanche|avalanche"
+    "link|Chainlink|chainlink"
+    "bch|Bitcoin Cash|bitcoin cash"
+    "xlm|Stellar|stellar lumen,lumen"
+    "xmr|Monero|monero"
+]
+
+/// The coins asked for, as `code:the name CoinGecko gives it`.
+priv const MONEY_COINS: [str; 18] = [
+    "btc:bitcoin", "eth:ethereum", "sol:solana", "xrp:ripple", "bnb:binancecoin", "doge:dogecoin", "ada:cardano"
+    "ltc:litecoin", "usdt:tether", "usdc:usd-coin", "dot:polkadot", "pol:polygon-ecosystem-token", "trx:tron"
+    "avax:avalanche-2", "link:chainlink", "bch:bitcoin-cash", "xlm:stellar", "xmr:monero"
+]
+
+/// Codes that are also everyday words. Without a number beside them they are left to the search.
+priv const MONEY_WORDS: [str; 24] = [
+    "all", "try", "top", "mad", "cup", "ron", "sos", "gel", "pen", "bam", "lak", "mop", "bob", "sol", "dot", "link"
+    "ada", "pol", "cop", "php", "real", "pound", "won", "re"
+]
+
+/// Codes whose smallest coin is worth so little that decimals only get in the way.
+priv const MONEY_WHOLE: [str; 16] = ["jpy", "krw", "vnd", "idr", "clp", "pyg", "ugx", "tzs", "xof", "xaf", "irr", "iqd", "lak", "mmk", "khr", "uzs"]
+
+/// The two addresses. Neither needs a key; both ask to be named where their numbers are shown.
+priv const MONEY_FIAT_URL: str = "https://open.er-api.com/v6/latest/USD"
+priv const MONEY_COIN_URL: str = "https://api.coingecko.com/api/v3/simple/price"
+/// The line between the two answers.
+priv const MONEY_CUT: str = "\n---8<---\n"
+
+/// The currency someone names, as a lower case code. Any code in the rates counts too.
+priv fn money_code(typed: str, rates: Rates) -> Option<str> {
+    let word = typed.trim()
+    if word.is_empty() || word.len() > 40 { return .None }
+    if word.ends_with(".") { word = word[0..word.len() - 1].clone() }
+    let single = if word.len() > 1 && word.ends_with("s") { word[0..word.len() - 1].clone() } else { word.clone() }
+    for row in MONEY_NAMES {
+        let cut = (try row.find("|")).ok() ?? continue
+        if row[0..cut] == word { return .Some(move word) }
+    }
+    if word.len() >= 3 && word.len() <= 5 && rates.per_dollar.contains(word) { return .Some(move word) }
+    for row in MONEY_NAMES {
+        let cut = (try row.find("|")).ok() ?? continue
+        let names = (try row.find_from("|", cut + 1)).ok() ?? continue
+        let from = names + 1
+        while from < row.len() {
+            let to = (try row.find_from(",", from)).ok() ?? row.len()
+            if row[from..to] == word || row[from..to] == single { return .Some(row[0..cut].clone()) }
+            from = to + 1
+        }
+    }
+    .None
+}
+
+/// `British Pound`, or the code in capitals when that is all there is to say.
+priv fn money_name(code: str) -> str {
+    for row in MONEY_NAMES {
+        if row.starts_with("$code|") {
+            let to = (try row.find_from("|", code.len() + 1)).ok() ?? row.len()
+            return row[code.len() + 1..to].clone()
+        }
+    }
+    code.upper()
+}
+
+priv fn money_is_coin(code: str) -> bool {
+    for coin in MONEY_COINS { if coin.starts_with("$code:") { return true } }
+    false
+}
+
+/// An amount of one currency. `counted` is whether a number was typed.
+priv struct Money { amount: f64, code: str, counted: bool }
+
+/// How many a word after a number stands for, and what is left after it.
+priv fn money_times(tail: str) -> (f64, str) {
+    let words: [(str, f64); 16] = [
+        ("thousand", 1000.0), ("lakhs", 100000.0), ("lakh", 100000.0), ("lacs", 100000.0), ("lac", 100000.0), ("crores", 10000000.0)
+        ("crore", 10000000.0), ("cr", 10000000.0), ("million", 1000000.0), ("billion", 1000000000.0), ("trillion", 1000000000000.0)
+        ("mn", 1000000.0), ("bn", 1000000000.0), ("k", 1000.0), ("m", 1000000.0), ("b", 1000000000.0)
+    ]
+    for (word, times) in words {
+        if !tail.starts_with(word) { continue }
+        let rest: view str = tail[word.len()..tail.len()]
+        if !rest.is_empty() && is_letter(rest.byte(0)) { continue }
+        return (times, rest.trim())
+    }
+    (1.0, tail.clone())
+}
+
+/// Reads `$1.5k`, `2 lakh inr`, `us$ 100` and plain `dollars`.
+priv fn money_amount(text: str, rates: Rates) -> Option<Money> {
+    let first = text.len()
+    let last: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if is_digit(c) || c == '(' || c == ')' || (c == '.' && i + 1 < text.len() && is_digit(text.byte(i + 1))) {
+            if first == text.len() { first = i }
+            last = i + 1
+        }
+    }
+    if last == 0 {
+        return .Some(Money { amount: 1.0, code: money_code(text, rates) ?? { return .None }, counted: false })
+    }
+    let before = text[0..first].trim()
+    let after = text[last..text.len()].trim()
+    let amount = sum_of(text[first..last].clone().replace("×", "*")) ?? { return .None }
+    let code = money_code(after, rates)
+    if code is .None {
+        let (times, rest) = money_times(after)
+        amount = amount * times
+        if !rest.is_empty() {
+            code = money_code(rest, rates)
+            if code is .None { return .None }
+        }
+    }
+    if !before.is_empty() {
+        let named = money_code(before, rates) ?? { return .None }
+        // `$100 cad` means Canadian dollars; any other pair that disagrees is not an amount.
+        if code is .Some(other) { if other != named && before != "$" { return .None } } else { code = .Some(move named) }
+    }
+    if !std.f64.is_finite(amount) || amount <= 0.0 { return .None }
+    .Some(Money { amount, code: code ?? { return .None }, counted: true })
+}
+
+/// Digits enough to be useful and no more: two decimals, none for yen, more for small amounts.
+priv fn money_digits(value: f64, code: str) -> str {
+    if value >= 1.0e15 || (value != 0.0 && value < 1.0e-12) { return number(value) }
+    let places: u64 = 2
+    if value < 1.0 {
+        // Four digits that say something, however small the number is.
+        let small = value
+        places = 4
+        while small > 0.0 && small < 0.1 && places < 16 { small = small * 10.0; places += 1 }
+        return money_trimmed(std.text.fmt_f64_fixed(value, places))
+    }
+    if money_is_coin(code) { return money_trimmed(std.text.fmt_f64_fixed(value, 6)) }
+    if value >= 100.0 { for whole_code in MONEY_WHOLE { if whole_code == code { places = 0 } } }
+    std.text.fmt_f64_fixed(value, places)
+}
+
+/// Without the zeros at the end of a fraction.
+priv fn money_trimmed(digits: str) -> str {
+    if !digits.contains(".") { return digits.clone() }
+    let end = digits.len()
+    while end > 1 && digits.byte(end - 1) == '0' { end -= 1 }
+    if digits.byte(end - 1) == '.' { end -= 1 }
+    digits[0..end].clone()
+}
+
+/// How long ago the rates were true, in words.
+priv fn money_age(rates: Rates, now: i64) -> str {
+    if rates.at <= 0 || now < 0 { return "from some time ago" }
+    if now <= rates.at { return "just now" }
+    let s = now - rates.at
+    if s < 120 { return "just now" }
+    if s < 7200 { return "${s / 60} min ago" }
+    if s <= 172800 { return "${s / 3600} h ago" }
+    "rates are ${s / 86400} days old"
+}
+
+priv fn money_answer(from: Money, to: str, facts: Facts) -> Item {
+    let rates: view Rates = facts.rates
+    let here = rates.per_dollar.get_cloned(from.code) ?? 0.0
+    let there = rates.per_dollar.get_cloned(to) ?? 0.0
+    if rates.per_dollar.is_empty() {
+        return Item.note("money:waiting", "Exchange Rates Haven't Arrived Yet", "They come over the internet, then stay on this Mac", "arrow.triangle.2.circlepath")
+    }
+    if !(here > 0.0) || !(there > 0.0) {
+        let missing = if here > 0.0 { money_name(to) } else { money_name(from.code) }
+        return Item.note("money:missing", "No Rate for $missing Yet", "The other currencies have arrived, this one hasn't", "questionmark.circle")
+    }
+    let one = there / here
+    let digits = money_digits(from.amount * one, to)
+    let unit = if one >= 1.0 { money_trimmed(std.text.fmt_f64_fixed(one, 4)) } else { money_digits(one, to) }
+    if one >= 1.0e15 { unit = number(one) }
+    let item = Item.answer("money:$to", "${grouped(digits)} ${to.upper()}", "1 ${from.code.upper()} = ${grouped(unit)} ${to.upper()}, ${money_age(rates, facts.now)}", "dollarsign.arrow.circlepath", digits)
+    item.detail = "${money_name(from.code)} to ${money_name(to)}"
+    if !money_is_coin(from.code) || !money_is_coin(to) { item = item.also("Rates By Exchange Rate API", "link", .Url("https://www.exchangerate-api.com")) }
+    if money_is_coin(from.code) || money_is_coin(to) { item = item.also("Crypto Prices by CoinGecko", "link", .Url("https://www.coingecko.com")) }
+    item
+}
+
+/// Without a leading `convert` or `how much is`, or a question mark.
+priv fn money_plain(query: str) -> str {
+    let text = query.trim().lower()
+    if text.ends_with("?") { text = text[0..text.len() - 1].trim() }
+    for lead in ["convert ", "exchange ", "how much is ", "what is ", "what's ", "whats "] {
+        if text.starts_with(lead) { return text[lead.len()..text.len()].trim() }
+    }
+    text
+}
+
+/// Answers `$100 in eur`, `2 lakh inr in usd`, `100 usd inr` and `how many rupees in 5 dollars`.
+/// `100 usd in`, with the rest still to come, shows a few currencies at once.
+pub fn money_now(query: str, facts: Facts) -> Vec<Item> {
+    if query.len() < 5 || query.len() > 120 || !query.contains(" ") { return [] }
+    let text = money_plain(query)
+    let rates: view Rates = facts.rates
+    if text.starts_with("how many ") {
+        for word in [" are in ", " is in ", " in ", " is ", " are ", " for "] {
+            let at = (try text.find(word)).ok() ?? continue
+            if at < 9 { continue }
+            let to = money_code(text[9..at], rates) ?? { return [] }
+            let rest = text[at + word.len()..text.len()].trim()
+            for one in ["a ", "an ", "one "] { if rest.starts_with(one) { rest = "1 ${rest[one.len()..rest.len()]}"; break } }
+            let from = money_amount(rest, rates) ?? { return [] }
+            return if from.code == to { [] } else { [money_answer(from, to, facts)] }
+        }
+        return []
+    }
+    for word in [" in", " to"] {
+        if !text.ends_with(word) { continue }
+        let left: view str = text[0..text.len() - word.len()]
+        // Pounds may be a weight until the rest is typed.
+        if left.ends_with(" pounds") || left.ends_with(" pound") { return [] }
+        let from = money_amount(left, rates) ?? { return [] }
+        if !from.counted { return [] }
+        let out: Vec<Item> = []
+        for to in ["usd", "eur", "gbp", "inr", "jpy"] {
+            if to == from.code || (rates.per_dollar.is_empty() && !out.is_empty()) { continue }
+            out.push(money_answer(from, to, facts))
+        }
+        return out
+    }
+    for word in [" in ", " to ", " into ", " as ", " = "] {
+        let at = (try text.find(word)).ok() ?? continue
+        let to_word = text[at + word.len()..text.len()].trim()
+        let to = money_code(to_word, rates) ?? continue
+        let from_word = text[0..at].trim()
+        let from = money_amount(from_word, rates) ?? continue
+        if from.code == to || (!from.counted && (money_is_word(from_word) || money_is_word(to_word))) { return [] }
+        return [money_answer(from, to, facts)]
+    }
+    // `100 usd inr`: the last word is a code, and a number comes first.
+    let at = (try text.rfind(" ")).ok() ?? { return [] }
+    let last = text[at + 1..text.len()].clone()
+    if last.len() < 3 || last.len() > 4 || money_is_word(last) { return [] }
+    let to = money_code(last, rates) ?? { return [] }
+    if to != last { return [] }
+    let from = money_amount(text[0..at], rates) ?? { return [] }
+    if !from.counted || from.code == to { return [] }
+    [money_answer(from, to, facts)]
+}
+
+priv fn money_is_word(typed: str) -> bool {
+    for word in MONEY_WORDS { if word == typed { return true } }
+    false
+}
+
+/// Fetches both lists. No redirects are followed and nothing but https is spoken. It takes 14
+/// seconds at the very most, and fails only when the currencies fail; the coins may be missing.
+pub fn money_argv() -> Vec<str> {
+    let ids: Vec<str> = []
+    for coin in MONEY_COINS {
+        let at = (try coin.find(":")).ok() ?? continue
+        ids.push(coin[at + 1..coin.len()].clone())
+    }
+    let script = """
+/usr/bin/curl -q -sSf --proto '=https' --tlsv1.2 --max-filesize 1000000 --max-time 8 -- "$$1" || exit 1
+printf '\\n---8<---\\n'
+/usr/bin/curl -q -sf --proto '=https' --tlsv1.2 --max-filesize 1000000 --max-time 6 -- "$$2" || true
+"""
+    ["/bin/sh", "-c", script, "rates", MONEY_FIAT_URL, "$MONEY_COIN_URL?ids=${std.text.join(ids, ",")}&vs_currencies=usd"]
+}
+
+@derive(std.Json)
+priv struct MoneyFiat { result: str = "", base_code: str = "", time_last_update_unix: i64 = 0, rates: Map<str, f64> = Map.new<str, f64>() }
+
+@derive(Copy, std.Json)
+priv struct MoneyCoin { usd: Option<f64> = .None }
+
+/// Reads what `money_argv` printed. `.None` when the currencies aren't there, so that the rates
+/// from before are kept. The time is `now`, unless the service itself has fallen behind.
+pub fn money_read(out: str, now: i64) -> Option<Rates> {
+    let cut = (try out.find(MONEY_CUT)).ok() ?? out.len()
+    let fiat = (try std.json.decode<MoneyFiat>(out[0..cut])).ok() ?? { return .None }
+    if fiat.result != "success" || fiat.base_code != "USD" { return .None }
+    let per_dollar: Map<str, f64> = Map.new()
+    for (code, rate) in fiat.rates.entries() {
+        if code.len() == 3 && std.f64.is_finite(rate) && rate > 0.0 { per_dollar.insert(code.lower(), rate) }
+    }
+    if per_dollar.len() < 2 { return .None }
+    per_dollar.insert("usd", 1.0)
+    if cut < out.len() {
+        let coins = (try std.json.decode<Map<str, MoneyCoin>>(out[cut + MONEY_CUT.len()..out.len()])).ok() ?? Map.new<str, MoneyCoin>()
+        for coin in MONEY_COINS {
+            let at = (try coin.find(":")).ok() ?? continue
+            let price = (coins.get_view(coin[at + 1..coin.len()]) ?? continue).usd ?? continue
+            if !std.f64.is_finite(price) || !(price > 0.0) { continue }
+            let rate = 1.0 / price
+            if std.f64.is_finite(rate) && rate > 0.0 { per_dollar.insert(coin[0..at].clone(), rate) }
+        }
+    }
+    let made = fiat.time_last_update_unix
+    // It changes once a day, so being a day behind is as fresh as it gets.
+    let at = if made > 0 && made < now && now - made > 172800 { made } else { now }
+    .Some(Rates { at, per_dollar })
+}

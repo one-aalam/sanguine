@@ -1,0 +1,208 @@
+/// Reads and writes the launcher's folder. A file that can't be understood is reported and left
+/// exactly as it is, never replaced.
+namespace sanguine
+
+/// Where everything is kept.
+@derive(Eq, Show)
+pub struct Paths {
+    pub home: str,
+    pub root: str,
+    /// Another folder for what is worth having on every Mac. Empty keeps everything in `root`.
+    pub shared: str = "",
+}
+
+pub fn Paths.under(home: str) -> Paths { Paths { home: home.clone(), root: std.path.join(home, ".config/sanguine") } }
+pub fn Paths.at(p: Paths, name: str) -> str {
+    let everywhere = name == "config.json" || name == "snippets.json" || name == "themes"
+    std.path.join(if everywhere && !p.shared.is_empty() { p.shared } else { p.root }, name)
+}
+
+/// iCloud Drive's own folder.
+pub fn Paths.icloud(p: Paths) -> str { std.path.join(p.home, "Library/Mobile Documents/com~apple~CloudDocs/Sanguine") }
+
+/// A one-line file that says where the shared folder is, kept on this Mac.
+priv fn Paths.pointer(p: Paths) -> str { std.path.join(p.root, "shared-folder") }
+
+/// Finds the shared folder, if one was chosen and is there.
+pub fn Paths.settle(mut p: Paths) needs { std.sys.Fs } {
+    p.shared = ""
+    let text = std.sys.Fs.read_text(p.pointer()) catch { std.sys.IoError { .. } | std.Malformed { .. } => return }
+    let folder = text.trim()
+    if !folder.is_empty() && ((try std.sys.Fs.exists(folder)).ok() ?? false) { p.shared = folder }
+}
+
+/// Moves to iCloud Drive or back. What is already in iCloud wins, so a second Mac picks up the
+/// first one's settings. Nothing is deleted on either side.
+pub fn Paths.share(mut p: Paths, on: bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let from = p.clone()
+    if on {
+        let drive = std.path.parent(p.icloud()) ?? ""
+        if !std.sys.Fs.exists(drive)? { fail std.sys.IoError { kind: .NotFound, path: drive } }
+        std.sys.Fs.make_dir_all(std.path.join(p.icloud(), "themes"))?
+        p.shared = p.icloud()
+    } else {
+        p.shared = ""
+    }
+    for name in ["config.json", "snippets.json"] {
+        if on && std.sys.Fs.exists(p.at(name))? { continue }
+        if std.sys.Fs.exists(from.at(name))? { std.sys.Fs.write(p.at(name), std.sys.Fs.read(from.at(name))?)? }
+    }
+    let themes = (try std.sys.Fs.list(from.at("themes"))).ok() ?? []
+    if !on { std.sys.Fs.make_dir_all(p.at("themes"))? }
+    for t in themes {
+        let to = std.path.join(p.at("themes"), t.name)
+        if t.kind is .File && !std.sys.Fs.exists(to)? { std.sys.Fs.write(to, std.sys.Fs.read(std.path.join(from.at("themes"), t.name))?)? }
+    }
+    std.sys.Fs.make_dir_all(p.root)?
+    std.sys.Fs.write_atomic(p.pointer(), p.shared)?
+}
+
+/// What was read, and whether it may be written back.
+pub struct Loaded<T> { pub value: T, pub problem: str = "" }
+
+/// Reads JSON at `name`. A missing file gives `fallback` and no problem.
+pub fn load_json<T: std.Json>(paths: Paths, name: str, move fallback: T) -> Loaded<T> needs { std.sys.Fs } {
+    let path = paths.at(name)
+    if !((try std.sys.Fs.exists(path)).ok() ?? false) { return Loaded<T> { value: move fallback } }
+    let text = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return Loaded<T> { value: move fallback, problem: "Couldn't read $name. It hasn't been changed." }
+    }
+    let value = std.json.decode<T>(text) catch {
+        e => return Loaded<T> { value: move fallback, problem: "$name has a mistake in it, so defaults are in use: ${json_mistake(text, e)}. The file hasn't been changed." }
+    }
+    Loaded<T> { value: move value }
+}
+
+/// Writes JSON at `name` in one step, so an interrupted save keeps the old file.
+pub fn save_json<T: std.Json>(paths: Paths, name: str, value: T) -> bool needs { std.sys.Fs } {
+    let path = paths.at(name)
+    let folder = std.path.parent(path) ?? { return false }
+    // Only the person signed in may look inside: copied texts are kept here.
+    if !((try std.sys.Fs.exists(paths.root)).ok() ?? false) {
+        let above = std.path.parent(paths.root) ?? { return false }
+        let _ = try std.sys.Fs.make_dir_all(above)
+        let _ = try std.sys.Fs.create_dir_mode(paths.root, 448)
+    }
+    if (try std.sys.Fs.make_dir_all(folder)) is .Err(_) { return false }
+    let plain = std.json.encode(value)
+    let text = std.json.format_pretty(plain) ?? plain
+    (try std.sys.Fs.write_atomic(path, text)).is_ok()
+}
+
+/// Every app in the usual folders, and one level of folders inside them.
+pub fn find_apps(paths: Paths, more: Vec<str>) -> Vec<Item> needs { std.sys.Fs } {
+    let out: Vec<Item> = []
+    let seen: Set<str> = Set.new()
+    let folders: Vec<str> = ["/Applications", "/System/Applications", std.path.join(paths.home, "Applications")]
+    for f in more { folders.push(expand_home(f, paths.home)) }
+    for folder in folders { add_apps(folder, 0, mut out, mut seen) }
+    let finder = "/System/Library/CoreServices/Finder.app"
+    if (try std.sys.Fs.exists(finder)).ok() ?? false { out.push(app_item(finder, "Finder")) }
+    out
+}
+
+priv fn add_apps(folder: str, depth: u64, mut out: Vec<Item>, mut seen: Set<str>) needs { std.sys.Fs } {
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? { return }
+    for e in entries {
+        if e.name.starts_with(".") { continue }
+        let path = std.path.join(folder, e.name)
+        if e.name.ends_with(".app") {
+            if seen.insert(path.clone()) { out.push(app_item(path, e.name[0..e.name.len() - 4].clone())) }
+        } else if depth == 0 && e.kind is .Dir {
+            add_apps(path, 1, mut out, mut seen)
+        }
+    }
+}
+
+pub fn app_item(path: str, name: str) -> Item {
+    let item = Item.simple("app:$path", name, "", .App, .File(path.clone()), "Open", .Open(path.clone()))
+        .also("Show in Finder", "folder", .Reveal(path.clone()))
+        .also("Quit $name", "xmark.circle", .QuitApp(name.clone()))
+        .also("Copy Path", "doc.on.doc", .Copy(path.clone()))
+    item.keywords = app_words(name)
+    item
+}
+
+pub fn expand_home(path: str, home: str) -> str {
+    if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() }
+}
+
+/// Extensions that can be used, and a line about each that can't.
+pub struct FoundExtensions { pub usable: Vec<Extension> = [], pub problems: Vec<str> = [] }
+
+/// Reads manifests only. No extension runs because of this.
+pub fn find_extensions(paths: Paths) -> FoundExtensions needs { std.sys.Fs } {
+    let out = FoundExtensions {}
+    let folder = paths.at("extensions")
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? { return out }
+    for e in entries {
+        if e.name.starts_with(".") || e.kind is .File { continue }
+        let here = std.path.join(folder, e.name)
+        let text = std.sys.Fs.read_text(std.path.join(here, "extension.json")) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => { out.problems.push("${e.name}: there is no readable extension.json"); continue }
+        }
+        match move (try read_manifest(e.name, here, text)) {
+            .Ok(x) => out.usable.push(move x)
+            .Err(why) => out.problems.push("${e.name}: ${why.advice()}")
+        }
+    }
+    out
+}
+
+/// The built in themes, then the person's own. A file with a built in theme's name replaces it.
+pub fn find_themes(paths: Paths, mut problems: Vec<str>) -> Vec<Theme> needs { std.sys.Fs } {
+    let out = built_in_themes()
+    let folder = paths.at("themes")
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? { return out }
+    for e in entries {
+        if !e.name.ends_with(".json") { continue }
+        let id = e.name[0..e.name.len() - 5].clone()
+        let text = std.sys.Fs.read_text(std.path.join(folder, e.name)) catch {
+            std.sys.IoError { .. } | std.Malformed { .. } => { problems.push("themes/${e.name} can't be read"); continue }
+        }
+        let t = std.json.decode<Theme>(text) catch { why => { problems.push("themes/${e.name}, ${json_mistake(text, why)}"); continue } }
+        if t.palette() is .None { problems.push("themes/${e.name}: colors are written like #1b1214"); continue }
+        t.id = id.clone()
+        out.retain { x => x.id != id }
+        out.push(move t)
+    }
+    out
+}
+
+/// Starts an extension that already works, for someone to change.
+pub fn scaffold_extension(paths: Paths, name: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let folder = std.path.join(paths.at("extensions"), name)
+    if std.sys.Fs.exists(folder)? { fail std.sys.IoError { kind: .Exists, path: folder } }
+    std.sys.Fs.make_dir_all(folder)?
+    let m = Manifest {
+        name: name.clone()
+        description: "Say what it does in one line"
+        version: "0.1.0"
+        icon: "sparkles"
+        run: ["/bin/sh", "./main.sh"]
+        commands: [ExtCommand { id: "hello", title: "Hello from $name", subtitle: "Edit main.sh to change this" }]
+    }
+    std.sys.Fs.write_atomic(std.path.join(folder, "extension.json"), std.json.format_pretty(std.json.encode(m)) ?? "")?
+    std.sys.Fs.write_atomic(std.path.join(folder, "main.sh"), "$STARTER\n")?
+    folder
+}
+
+priv const STARTER: str = """
+#!/bin/sh
+# Sanguine starts this with one argument: a JSON request.
+# Print one JSON reply. Try it by hand:  sh main.sh '{"protocol":1,"command":"hello"}'
+cat <<'JSON'
+{
+  "items": [
+    {
+      "title": "It works",
+      "subtitle": "Press Return to copy a greeting",
+      "icon": "👋",
+      "actions": [
+        { "title": "Copy Greeting", "type": "copy", "value": "Hello!" }
+      ]
+    }
+  ]
+}
+JSON
+"""

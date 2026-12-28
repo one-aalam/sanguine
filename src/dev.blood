@@ -1,0 +1,740 @@
+/// Small tools for people who build things: colors, ids, hashes, encodings and letter cases.
+/// Everything is worked out here except random ids and passwords, which macOS makes.
+namespace sanguine
+
+/// Longer text than this is left alone, so every key stays quick.
+priv const DEV_LONGEST: u64 = 4000
+
+/// Rows that can be found by name. Those that need words put their first word in the search field.
+pub fn dev_commands() -> Vec<Item> {
+    [
+        dev_command("uuid", "New UUIDs", "Fresh random ids to copy", "number.square", "guid identifier random generate", .Enter(.Tool { id: "uuid" }))
+        dev_command("password", "New Password", "Strong and random. Type “password 24” to choose the length", "key", "generate random secret secure", .Enter(.Tool { id: "password:20" }))
+        dev_command("color", "Look Up a Color", "Try “color tomato” or “#818cf8”", "paintpalette", "colour hex rgb hsl oklch contrast css", .Fill("color "))
+        dev_command("timestamp", "Unix Timestamp", "The time now, as programs write it", "clock", "epoch iso 8601 seconds milliseconds date", .Fill("timestamp"))
+        dev_command("lorem", "Placeholder Text", "Try “lorem 50” for fifty words", "text.alignleft", "lorem ipsum filler dummy", .Fill("lorem "))
+        dev_command("base64", "Encode Base64", "Try “base64 hello”, or “decode base64 aGVsbG8=”", "textformat.abc", "decode developer", .Fill("base64 "))
+        dev_command("url", "Encode for a Web Address", "Try “url encode a b&c”, or “url decode a%20b”", "link", "percent escape decode developer", .Fill("url encode "))
+        dev_command("json", "Tidy JSON", "Type “json” and paste it after", "curlybraces", "pretty print format beautify developer", .Fill("json "))
+        dev_command("hash", "Hash Text", "Try “sha256 hello”, “sha1”, “sha512” or “md5”", "number", "checksum digest developer", .Fill("sha256 "))
+        dev_command("case", "Change Letter Case", "Try “title case hello world”, “snake case” or “slug”", "textformat", "upper lower camel kebab constant reverse", .Fill("title case "))
+        dev_command("count", "Count Words and Characters", "Try “count” and paste your text after", "textformat.123", "length lines statistics", .Fill("count "))
+    ]
+}
+
+priv fn dev_command(name: str, title: str, subtitle: str, icon: str, keywords: str, move does: Do) -> Item {
+    let item = Item.simple("command:dev-$name", title, subtitle, .Command, .Symbol(icon.clone()), if does is .Enter(_) { "Open" } else { "Start" }, move does)
+    item.keywords = keywords.clone()
+    item
+}
+
+/// Answers for what is typed, or nothing when it isn't one of these phrases.
+pub fn dev_now(query: str, facts: Facts) -> Vec<Item> {
+    let text = query.trim()
+    if text.len() < 3 || text.len() > DEV_LONGEST { return [] }
+    let low = text.ascii_lower_str()
+    let colors = dev_color_rows(low)
+    if !colors.is_empty() { return colors }
+    let at = (try low.find(" ")).ok() ?? low.len()
+    let rest = text[at..text.len()].trim()
+    match low[0..at].clone() {
+        "uuid" | "guid" | "uuids" => return if rest.is_empty() { [dev_ask("uuid", "New UUIDs", "Press Return for fresh random ids", "number.square")] } else { [] }
+        "password" => return dev_password_now(rest)
+        "lorem" => return dev_lorem(rest.ascii_lower_str())
+        "timestamp" | "now" | "epoch" => return dev_times(if low == "now" { "" } else { rest }, rest.is_empty(), facts)
+        _ => {}
+    }
+    for (phrase, tool) in dev_phrases() {
+        if text.len() > phrase.len() + 1 && low.starts_with(phrase) && low.byte(phrase.len()) == ' ' {
+            return dev_apply(tool, text[phrase.len()..text.len()].trim())
+        }
+    }
+    dev_bases(low)
+}
+
+/// A list macOS makes: random ids and passwords.
+pub fn dev_source(id: str, query: str, facts: Facts) -> Option<Source> {
+    let _ = query
+    let _ = facts
+    if id == "uuid" {
+        return .Some(Source { title: "UUIDs", hint: "Choose one to copy", argv: ["/bin/sh", "-c", "i=0; while [ $$i -lt 8 ]; do /usr/bin/uuidgen || exit 1; i=$$((i+1)); done"] })
+    }
+    if id == "password" || id.starts_with("password:") {
+        return .Some(Source { title: "Passwords", hint: "Choose one to copy", argv: ["/bin/sh", "-c", DEV_PASSWORDS, "password", "${dev_password_length(id)}"] })
+    }
+    .None
+}
+
+/// Five passwords, each with a small letter, a capital, a digit and a sign in it. Letters that
+/// are easy to mix up (0 O 1 l I) are left out, so a password can be read aloud.
+priv const DEV_PASSWORDS: str = """
+export LC_ALL=C
+n=0; tries=0
+while [ $$n -lt 5 ] && [ $$tries -lt 300 ]; do
+  tries=$$((tries+1))
+  p=$$(/usr/bin/tr -dc 'a-km-zA-HJ-NP-Z2-9!@#%^*_=+-' < /dev/urandom | /usr/bin/head -c "$$1")
+  case $$p in *[a-z]*) ;; *) continue ;; esac
+  case $$p in *[A-Z]*) ;; *) continue ;; esac
+  case $$p in *[2-9]*) ;; *) continue ;; esac
+  case $$p in *[!a-zA-Z2-9]*) ;; *) continue ;; esac
+  printf '%s\\n' "$$p"
+  n=$$((n+1))
+done
+"""
+
+/// Reads what `dev_source` printed.
+pub fn dev_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    let _ = facts
+    let rows: Vec<Item> = []
+    if id == "uuid" {
+        for line in out.lines() {
+            let one = line.trim()
+            if !dev_is_uuid(one) { continue }
+            let small = one.lower()
+            rows.push(Item.answer("dev-uuid-${rows.len()}", small, "", "number.square", small).also("Copy in Capitals", "textformat.size.larger", .Copy(one.upper())))
+        }
+        if rows.is_empty() { return [Item.note("dev-none", "No Ids Came Back", "Go back and try once more", "exclamationmark.triangle")] }
+    } else if id == "password" || id.starts_with("password:") {
+        let length = dev_password_length(id)
+        for line in out.lines() {
+            // Anything that isn't a whole password, such as an error, is never offered as one.
+            if line.len() != length || line.contains(" ") { continue }
+            // The row's id is only a number, so the password itself is never remembered.
+            rows.push(Item.answer("dev-password-${rows.len()}", line, "$length characters", "key", line))
+        }
+        if rows.is_empty() { return [Item.note("dev-none", "No Password Came Back", "Go back and try once more", "exclamationmark.triangle")] }
+    }
+    rows
+}
+
+priv fn dev_is_uuid(s: str) -> bool {
+    if s.len() != 36 { return false }
+    for i in 0..36 {
+        let c = s.byte(i)
+        let dash = i == 8 || i == 13 || i == 18 || i == 23
+        let hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+        if dash != (c == '-') || (!dash && !hex) { return false }
+    }
+    true
+}
+
+/// The length asked for in `password:24`, kept between 8 and 128.
+priv fn dev_password_length(id: str) -> u64 {
+    if !id.starts_with("password:") { return 20 }
+    let n = (try id[9..id.len()].parse_u64()).ok() ?? 20
+    if n < 8 { 8 } else if n > 128 { 128 } else { n }
+}
+
+priv fn dev_password_now(rest: str) -> Vec<Item> {
+    let wanted = if rest.is_empty() { 20 } else { (try rest.parse_u64()).ok() ?? { return [] } }
+    let length = dev_password_length("password:$wanted")
+    let about = if wanted < length { "Shorter ones are easy to guess, so this makes 8 characters" } else if wanted > length { "This makes the longest there is, 128 characters" } else { "Strong and random, $length characters. Press Return to see a few" }
+    [dev_ask("password:$length", "New Password", about, "key")]
+}
+
+/// A row that opens one of this file's lists.
+priv fn dev_ask(id: str, title: str, about: str, icon: str) -> Item {
+    Item.simple("dev:ask", title, about, .Answer, .Symbol(icon.clone()), "Open", .Enter(.Tool { id: id.clone() }))
+}
+
+/// A piece of text to copy. Long text is cut in the title and whole in the reading pane.
+priv fn dev_text(id: str, result: str, about: str, icon: str) -> Item {
+    let shown = one_line(result)
+    let item = Item.answer("dev-$id", shown, about, icon, result)
+    if shown != result || result.len() > 60 { item.detail = result.clone() }
+    item
+}
+
+// Phrases that work on the words after them.
+
+/// What people type, and the tool it means. Longer phrases come before their own beginnings.
+priv fn dev_phrases() -> Vec<(str, str)> {
+    [
+        ("base64 decode", "from64"), ("decode base64", "from64"), ("base64 encode", "to64"), ("encode base64", "to64"), ("base64", "to64")
+        ("url encode", "tourl"), ("urlencode", "tourl"), ("encode url", "tourl"), ("url decode", "fromurl"), ("urldecode", "fromurl"), ("decode url", "fromurl")
+        ("html escape", "tohtml"), ("escape html", "tohtml"), ("html unescape", "fromhtml"), ("unescape html", "fromhtml")
+        ("json", "json"), ("md5", "md5"), ("sha1", "sha1"), ("sha256", "sha256"), ("sha512", "sha512")
+        ("upper case", "upper"), ("uppercase", "upper"), ("upper", "upper"), ("lower case", "lower"), ("lowercase", "lower"), ("lower", "lower")
+        ("title case", "title"), ("camel case", "camel"), ("pascal case", "pascal"), ("snake case", "snake"), ("kebab case", "kebab"), ("constant case", "constant")
+        ("slug", "slug"), ("slugify", "slug"), ("reverse", "reverse"), ("count", "count")
+    ]
+}
+
+priv fn dev_apply(tool: str, text: str) -> Vec<Item> {
+    if text.is_empty() { return [] }
+    let bytes: [u8] = text
+    match tool {
+        "to64" => [dev_text("base64", std.enc.base64_str(bytes, .Standard), "Base64", "textformat.abc")]
+        "from64" => dev_from_base64(text)
+        "tourl" => {
+            let out: str = ""
+            std.enc.push_percent(mut out, text, .Component)
+            [dev_text("url", out, "Safe inside a web address", "link")]
+        }
+        "fromurl" => {
+            let out: str = ""
+            if (try std.enc.push_percent_decode(mut out, text)) is .Err(_) { return [dev_mistake("That Isn't a Whole Encoded Address", "Each % needs two digits or letters from a to f after it")] }
+            dev_some(dev_text("url", out, "Decoded", "link"))
+        }
+        "tohtml" => [dev_text("html", dev_html_escape(text), "Safe inside a web page", "chevron.left.forwardslash.chevron.right")]
+        "fromhtml" => [dev_text("html", dev_html_plain(text), "Plain text", "chevron.left.forwardslash.chevron.right")]
+        "json" => dev_json(text)
+        "md5" => [dev_text("md5", std.enc.hex_str(std.crypto.md5(bytes)), "MD5. Fine for checking a file, not for keeping secrets", "number")]
+        "sha1" => [dev_text("sha1", std.enc.hex_str(std.crypto.sha1(bytes)), "SHA-1. Fine for checking a file, not for keeping secrets", "number")]
+        "sha256" => [dev_text("sha256", std.enc.hex_str(std.crypto.sha256(bytes)), "SHA-256", "number")]
+        "sha512" => [dev_text("sha512", std.enc.hex_str(std.crypto.sha512(bytes)), "SHA-512", "number")]
+        "upper" => [dev_text("case", text.upper(), "Upper case", "textformat")]
+        "lower" => [dev_text("case", text.lower(), "Lower case", "textformat")]
+        "title" => [dev_text("case", dev_title_case(text), "Title case", "textformat")]
+        "camel" => dev_some(dev_text("case", dev_camel(text, false), "Camel case", "textformat"))
+        "pascal" => dev_some(dev_text("case", dev_camel(text, true), "Pascal case", "textformat"))
+        "snake" => dev_some(dev_text("case", std.text.join(dev_words(text), "_"), "Snake case", "textformat"))
+        "kebab" => dev_some(dev_text("case", std.text.join(dev_words(text), "-"), "Kebab case", "textformat"))
+        "constant" => dev_some(dev_text("case", std.text.join(dev_words(text), "_").upper(), "Constant case", "textformat"))
+        "slug" => dev_some(dev_text("case", std.text.join(dev_words(dev_unaccented(text)), "-"), "For the end of a web address", "link"))
+        "reverse" => [dev_text("reverse", dev_reversed(text), "Backwards", "arrow.left.arrow.right")]
+        "count" => dev_counts(text)
+        _ => []
+    }
+}
+
+/// Nothing to show is better than an empty row.
+priv fn dev_some(move item: Item) -> Vec<Item> { if item.title.is_empty() { [] } else { [move item] } }
+
+priv fn dev_mistake(title: str, about: str) -> Item { Item.note("dev-mistake", title, about, "exclamationmark.circle") }
+
+priv fn dev_from_base64(text: str) -> Vec<Item> {
+    // The kind used in web addresses, and text broken over lines, are both taken.
+    let plain = std.text.join(text.replace("-", "+").replace("_", "/").split_whitespace(), "")
+    let bytes = (try std.enc.base64_decode_vec_with(plain, .Standard, .Lenient)).ok() ?? { return [dev_mistake("That Isn't Base64", "It uses letters, digits, + and / only")] }
+    let words = (try std.text.from_utf8_slice(bytes)).ok() ?? { return [dev_mistake("That Isn't Text", "It decodes to ${bytes.len()} bytes of something else")] }
+    dev_some(dev_text("base64", words, "Decoded", "textformat.abc"))
+}
+
+priv fn dev_json(text: str) -> Vec<Item> {
+    // `json viewer` is a search; only something that starts like JSON is JSON.
+    if !text.starts_with("{") && !text.starts_with("[") { return [] }
+    let pretty = std.json.format_pretty(text) catch { e => return [dev_mistake("This JSON Isn't Finished, or Has a Mistake", json_mistake(text, e))] }
+    let item = Item.answer("dev-json", one_line(pretty), "Valid JSON. Copies it neatly spaced", "curlybraces", pretty)
+    item.detail = pretty
+    [item]
+}
+
+priv fn dev_html_escape(text: str) -> str {
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+}
+
+/// Turns `&amp;`, `&#39;` and `&#x27;` back into the characters they stand for. Anything it
+/// doesn't know stays as it was.
+pub fn dev_html_plain(text: str) -> str {
+    let out: str = ""
+    let at: u64 = 0
+    while at < text.len() {
+        let amp = (try text.find_from("&", at)).ok() ?? break
+        out.push(text[at..amp])
+        at = amp
+        let end = (try text.find_from(";", amp)).ok() ?? break
+        let c = if end - amp > 10 { 0 } else { dev_entity(text[amp + 1..end]) }
+        if c == 0 {
+            out.push("&")
+            at = amp + 1
+        } else {
+            out.push_scalar(c)
+            at = end + 1
+        }
+    }
+    out.push(text[at..text.len()])
+    out
+}
+
+/// The character an entity's name or number stands for, or 0.
+priv fn dev_entity(name: str) -> u32 {
+    match name {
+        "amp" => return 38
+        "lt" => return 60
+        "gt" => return 62
+        "quot" => return 34
+        "apos" => return 39
+        "nbsp" => return 32
+        "ndash" => return 8211
+        "mdash" => return 8212
+        "lsquo" => return 8216
+        "rsquo" => return 8217
+        "ldquo" => return 8220
+        "rdquo" => return 8221
+        "hellip" => return 8230
+        "copy" => return 169
+        "euro" => return 8364
+        _ => {}
+    }
+    if name.len() < 2 || name.byte(0) != '#' { return 0 }
+    let hex = name.byte(1) == 'x' || name.byte(1) == 'X'
+    let rest = name[if hex { 2 } else { 1 }..name.len()].clone().ascii_lower_str()
+    let n = dev_digits(rest, if hex { 16 } else { 10 }) ?? { return 0 }
+    // Zero, half of a pair and numbers past the end of Unicode aren't characters.
+    if n >= 1114112 || (n >= 55296 && n <= 57343) { 0 } else { n.to_u32() }
+}
+
+/// Splits text into small words at spaces, marks and humps: `HTTPServer isUp` is four words.
+priv fn dev_words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word: str = ""
+    // What came before: 0 is a break, 1 a small letter or digit, 2 a capital.
+    let before: u64 = 0
+    let letters: Vec<std.text.Char> = []
+    for c in text.chars() { letters.push(c) }
+    for i in 0..letters.len() {
+        let c = letters[i]
+        // An apostrophe joins: `don't` is one word.
+        if c == '\'' || c == 8217 { continue }
+        if !dev_in_word(c) {
+            if !word.is_empty() { out.push(word.clone()) }
+            word = ""
+            before = 0
+            continue
+        }
+        let capital = dev_is_capital(c)
+        // The last capital of a run starts the next word when a small letter follows it.
+        let next_small = i + 1 < letters.len() && dev_in_word(letters[i + 1]) && dev_is_small(letters[i + 1])
+        if capital && !word.is_empty() && (before == 1 || (before == 2 && next_small)) {
+            out.push(word.clone())
+            word = ""
+        }
+        word.push_char(c)
+        before = if capital { 2 } else { 1 }
+    }
+    if !word.is_empty() { out.push(word) }
+    out.map({ w => w.lower() })
+}
+
+/// Whether a character belongs to a word. Beyond ASCII only known marks and spaces are left out,
+/// so vowel signs, joiners and emoji stay with the letters they follow.
+priv fn dev_in_word(c: u32) -> bool {
+    if c < 128 { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+    if c == 8204 || c == 8205 { return true }
+    !(c <= 191 && c != 170 && c != 181 && c != 186) && c != 215 && c != 247 && !(c >= 8192 && c <= 8303) && !(c >= 12288 && c <= 12291) && !(c >= 12296 && c <= 12305) && c != 5760 && c != 2404 && c != 65292 && c != 65281 && c != 65311
+}
+
+priv fn dev_one(c: u32) -> str {
+    let s: str = ""
+    s.push_scalar(c)
+    s
+}
+
+priv fn dev_is_capital(c: u32) -> bool {
+    if c < 128 { return c >= 'A' && c <= 'Z' }
+    let s = dev_one(c)
+    s.lower() != s
+}
+
+priv fn dev_is_small(c: u32) -> bool {
+    if c < 128 { return c >= 'a' && c <= 'z' }
+    let s = dev_one(c)
+    s.upper() != s
+}
+
+/// The first whole character in capitals, and the rest as it is.
+priv fn dev_capitalized(word: str) -> str {
+    if word.is_empty() { return "" }
+    let end = std.text.next_grapheme(word, 0)
+    "${word[0..end].upper()}${word[end..word.len()]}"
+}
+
+priv fn dev_camel(text: str, first: bool) -> str {
+    let out: str = ""
+    for w in dev_words(text) { out.push(if out.is_empty() && !first { w.clone() } else { dev_capitalized(w) }) }
+    out
+}
+
+/// Capitals on the words that carry one. `NASA` and `iPhone` keep their own.
+priv fn dev_title_case(text: str) -> str {
+    // Text that is all capitals is being shouted, so it starts again from small letters.
+    let calm = if text.upper() == text { text.lower() } else { text.clone() }
+    let words = calm.split(" ")
+    let last = words.len() - 1
+    let out: Vec<str> = []
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        let small = w.lower()
+        let quiet = i > 0 && i < last && (small is "a" | "an" | "and" | "as" | "at" | "but" | "by" | "for" | "from" | "in" | "into" | "nor" | "of" | "on" | "or" | "the" | "to" | "via" | "vs" | "with")
+        out.push(if quiet { small } else if w != small { w } else { dev_capitalized(w) })
+    }
+    std.text.join(out, " ")
+}
+
+/// Plain letters in place of accented Latin ones; every other script stays as it is.
+priv fn dev_unaccented(text: str) -> str {
+    let out: str = ""
+    for c in text.chars() {
+        // An accent stored apart from its letter.
+        if c >= 768 && c <= 879 { continue }
+        if c < 192 || c > 382 { out.push_char(c); continue }
+        let one = dev_one(c)
+        let found = false
+        for (plain, marked) in [("a", "àáâãäåāăą"), ("c", "çćĉċč"), ("d", "ďđð"), ("e", "èéêëēĕėęě"), ("g", "ĝğġģ"), ("h", "ĥħ"), ("i", "ìíîïĩīĭįı"), ("j", "ĵ"), ("k", "ķ"), ("l", "ĺļľŀł"), ("n", "ñńņňŉ"), ("o", "òóôõöøōŏő"), ("r", "ŕŗř"), ("s", "śŝşš"), ("t", "ţťŧ"), ("u", "ùúûüũūŭůűų"), ("w", "ŵ"), ("y", "ýÿŷ"), ("z", "źżž"), ("ae", "æ"), ("oe", "œ"), ("ss", "ß"), ("th", "þ")] {
+            if marked.contains(one.lower()) { out.push(plain); found = true; break }
+        }
+        if !found { out.push_char(c) }
+    }
+    out
+}
+
+/// Turned round by whole characters, so a flag or an accented letter comes out intact.
+priv fn dev_reversed(text: str) -> str {
+    let out: str = ""
+    let end = text.len()
+    while end > 0 {
+        let from = std.text.prev_grapheme(text, end)
+        if from >= end { break }
+        out.push(text[from..end])
+        end = from
+    }
+    out
+}
+
+priv fn dev_plural(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "${grouped("$n")} ${one}s" } }
+
+priv fn dev_counts(text: str) -> Vec<Item> {
+    let letters = std.text.grapheme_count(text)
+    let words = text.split_whitespace().len()
+    let lines = text.lines().len()
+    let bytes = text.len()
+    [
+        Item.answer("dev-count-letters", dev_plural(letters, "Character"), "${dev_plural(words, "word")}, ${dev_plural(lines, "line")}", "textformat.123", "$letters")
+        Item.answer("dev-count-words", dev_plural(words, "Word"), "", "textformat.123", "$words")
+        Item.answer("dev-count-lines", dev_plural(lines, "Line"), "", "textformat.123", "$lines")
+        Item.answer("dev-count-bytes", dev_plural(bytes, "Byte"), "The space it takes as UTF-8", "textformat.123", "$bytes")
+    ]
+}
+
+priv const DEV_LOREM: str = "Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur. Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum."
+
+priv fn dev_lorem(rest: str) -> Vec<Item> {
+    let asked = rest.replace("ipsum", "").replace("words", "").replace("word", "").trim()
+    let n = if asked.is_empty() { 50 } else { (try asked.parse_u64()).ok() ?? { return [] } }
+    if n == 0 { return [] }
+    if n > 1000 { n = 1000 }
+    let all = DEV_LOREM.split(" ")
+    let out: Vec<str> = []
+    for i in 0..n { out.push(all[i % all.len()].clone()) }
+    let text = std.text.join(out, " ")
+    // It may stop in the middle of a sentence, which still ends like one.
+    if text.ends_with(",") { text = text[0..text.len() - 1].clone() }
+    if !text.ends_with(".") { text.push(".") }
+    [dev_text("lorem", text, "${dev_plural(n, "word")} of placeholder text", "text.alignleft")]
+}
+
+// Times
+
+/// `secs` as ISO 8601 on a clock `zone` seconds from UTC, or `.None` outside the years 1690 to 2250.
+priv fn dev_iso(secs: i64, zone: i64) -> Option<str> {
+    if secs < -8800000000 || secs > 8800000000 || zone < -86400 || zone > 86400 { return .None }
+    let civil = std.time.at_offset(std.time.Timestamp { ns: secs * 1000000000 }, zone)
+    let text = std.time.format_datetime_utc(civil)
+    if zone == 0 { return .Some(text) }
+    let size = (if zone < 0 { -zone } else { zone }) / 60
+    let sign = if zone < 0 { "-" } else { "+" }
+    .Some("${text[0..text.len() - 1]}$sign${dev_two(size / 60)}:${dev_two(size % 60)}")
+}
+
+priv fn dev_two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The time now, or the moment a pasted timestamp stands for.
+priv fn dev_times(rest: str, bare: bool, facts: Facts) -> Vec<Item> {
+    let secs = facts.now
+    if !bare {
+        if !dev_all_digits(rest) || rest.len() < 9 || rest.len() > 13 { return [] }
+        let n = (try rest.parse_i64()).ok() ?? { return [] }
+        // Eleven digits or more are milliseconds; as seconds they would be past the year 5000.
+        secs = if rest.len() >= 11 { n / 1000 } else { n }
+    }
+    let utc = dev_iso(secs, 0) ?? { return [] }
+    let local = dev_iso(secs, facts.zone) ?? utc.clone()
+    let here = Item.answer("dev-time-local", local, "ISO 8601, on this Mac's clock", "clock", local)
+    let there = Item.answer("dev-time-utc", utc, "ISO 8601, in UTC", "globe", utc)
+    if !bare { return [here, there] }
+    [
+        Item.answer("dev-time-seconds", "$secs", "Unix time in seconds", "clock", "$secs")
+        Item.answer("dev-time-millis", "${secs * 1000}", "Unix time in milliseconds, to the nearest second", "clock", "${secs * 1000}")
+        there
+        here
+    ]
+}
+
+priv fn dev_all_digits(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < '0' || s.byte(i) > '9' { return false } }
+    !s.is_empty()
+}
+
+// Number bases
+
+priv fn dev_base_named(name: str) -> u64 {
+    match name {
+        "hex" | "hexadecimal" => 16
+        "decimal" | "dec" => 10
+        "octal" | "oct" => 8
+        "binary" | "bin" => 2
+        _ => 0
+    }
+}
+
+/// Reads whole numbers in any base up to 16. `_` and `,` may group the digits.
+priv fn dev_digits(text: str, base: u64) -> Option<u64> {
+    let value: u64 = 0
+    let any = false
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if (c == '_' || c == ',') && any { continue }
+        let d: u64 = if c >= '0' && c <= '9' { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else { return .None }
+        if d >= base || value > (18446744073709551615 - d) / base { return .None }
+        value = value * base + d
+        any = true
+    }
+    if any { .Some(value) } else { .None }
+}
+
+priv fn dev_in_base(n: u64, base: u64) -> str {
+    if n == 0 { return "0" }
+    let digits = "0123456789abcdef"
+    let out: Vec<str> = []
+    let left = n
+    while left > 0 {
+        let d = left % base
+        out.push(digits[d..d + 1].clone())
+        left = left / base
+    }
+    let text: str = ""
+    for i in 0..out.len() { text.push(out[out.len() - 1 - i]) }
+    text
+}
+
+/// `0xff in decimal`, `255 to binary`, `777 octal to decimal`.
+priv fn dev_bases(low: str) -> Vec<Item> {
+    let cut: u64 = 0
+    let to: u64 = 0
+    for word in [" in ", " to ", " as "] {
+        let at = (try low.rfind(word)).ok() ?? continue
+        to = dev_base_named(low[at + 4..low.len()].trim())
+        if to != 0 { cut = at; break }
+    }
+    if to == 0 { return [] }
+    let parts = low[0..cut].split_whitespace()
+    if parts.is_empty() || parts.len() > 2 { return [] }
+    let from: u64 = 0
+    let digits = parts[0].clone()
+    if parts.len() == 2 {
+        from = dev_base_named(parts[1])
+        if from == 0 { from = dev_base_named(parts[0]); digits = parts[1].clone() }
+        if from == 0 { return [] }
+    }
+    let marks: Vec<(str, u64)> = [("0x", 16), ("0b", 2), ("0o", 8)]
+    for (mark, base) in marks {
+        // `0b1` is also a hexadecimal number, when someone says so.
+        if digits.starts_with(mark) && (from == 0 || from == base) {
+            from = base
+            digits = digits[2..digits.len()].clone()
+            break
+        }
+    }
+    if from == 0 {
+        // Without a word or a mark, digits are decimal and `1f` can only be hexadecimal.
+        if digits.is_empty() || digits.byte(0) < '0' || digits.byte(0) > '9' { return [] }
+        from = if dev_digits(digits, 10) is .Some(_) { 10 } else { 16 }
+    }
+    let n = dev_digits(digits, from) ?? { return [] }
+    let out: Vec<Item> = [dev_base_row(n, to)]
+    for base in [10u64, 16, 2, 8] { if base != to { out.push(dev_base_row(n, base)) } }
+    out
+}
+
+priv fn dev_base_row(n: u64, base: u64) -> Item {
+    let plain = dev_in_base(n, base)
+    match base {
+        16 => Item.answer("dev-base-16", "0x$plain", "Hexadecimal", "number", "0x$plain").also("Copy Without 0x", "doc.on.doc", .Copy(plain))
+        8 => Item.answer("dev-base-8", "0o$plain", "Octal", "number", "0o$plain").also("Copy Without 0o", "doc.on.doc", .Copy(plain))
+        2 => Item.answer("dev-base-2", "0b$plain", "Binary", "number", "0b$plain").also("Copy Without 0b", "doc.on.doc", .Copy(plain))
+        _ => Item.answer("dev-base-10", grouped(plain), "Decimal", "number", plain)
+    }
+}
+
+// Colors
+
+/// A color that was typed. `name` is the CSS name when that is how it was asked for.
+priv struct DevColor { rgb: Rgb, alpha: f64 = 1.0, name: str = "" }
+
+/// The CSS names with their colors, in alphabetical order.
+priv const DEV_COLORS: str = "aliceblue#f0f8ff antiquewhite#faebd7 aqua#00ffff aquamarine#7fffd4 azure#f0ffff beige#f5f5dc bisque#ffe4c4 black#000000 blanchedalmond#ffebcd blue#0000ff blueviolet#8a2be2 brown#a52a2a burlywood#deb887 cadetblue#5f9ea0 chartreuse#7fff00 chocolate#d2691e coral#ff7f50 cornflowerblue#6495ed cornsilk#fff8dc crimson#dc143c cyan#00ffff darkblue#00008b darkcyan#008b8b darkgoldenrod#b8860b darkgray#a9a9a9 darkgreen#006400 darkgrey#a9a9a9 darkkhaki#bdb76b darkmagenta#8b008b darkolivegreen#556b2f darkorange#ff8c00 darkorchid#9932cc darkred#8b0000 darksalmon#e9967a darkseagreen#8fbc8f darkslateblue#483d8b darkslategray#2f4f4f darkslategrey#2f4f4f darkturquoise#00ced1 darkviolet#9400d3 deeppink#ff1493 deepskyblue#00bfff dimgray#696969 dimgrey#696969 dodgerblue#1e90ff firebrick#b22222 floralwhite#fffaf0 forestgreen#228b22 fuchsia#ff00ff gainsboro#dcdcdc ghostwhite#f8f8ff gold#ffd700 goldenrod#daa520 gray#808080 green#008000 greenyellow#adff2f grey#808080 honeydew#f0fff0 hotpink#ff69b4 indianred#cd5c5c indigo#4b0082 ivory#fffff0 khaki#f0e68c lavender#e6e6fa lavenderblush#fff0f5 lawngreen#7cfc00 lemonchiffon#fffacd lightblue#add8e6 lightcoral#f08080 lightcyan#e0ffff lightgoldenrodyellow#fafad2 lightgray#d3d3d3 lightgreen#90ee90 lightgrey#d3d3d3 lightpink#ffb6c1 lightsalmon#ffa07a lightseagreen#20b2aa lightskyblue#87cefa lightslategray#778899 lightslategrey#778899 lightsteelblue#b0c4de lightyellow#ffffe0 lime#00ff00 limegreen#32cd32 linen#faf0e6 magenta#ff00ff maroon#800000 mediumaquamarine#66cdaa mediumblue#0000cd mediumorchid#ba55d3 mediumpurple#9370db mediumseagreen#3cb371 mediumslateblue#7b68ee mediumspringgreen#00fa9a mediumturquoise#48d1cc mediumvioletred#c71585 midnightblue#191970 mintcream#f5fffa mistyrose#ffe4e1 moccasin#ffe4b5 navajowhite#ffdead navy#000080 oldlace#fdf5e6 olive#808000 olivedrab#6b8e23 orange#ffa500 orangered#ff4500 orchid#da70d6 palegoldenrod#eee8aa palegreen#98fb98 paleturquoise#afeeee palevioletred#db7093 papayawhip#ffefd5 peachpuff#ffdab9 peru#cd853f pink#ffc0cb plum#dda0dd powderblue#b0e0e6 purple#800080 rebeccapurple#663399 red#ff0000 rosybrown#bc8f8f royalblue#4169e1 saddlebrown#8b4513 salmon#fa8072 sandybrown#f4a460 seagreen#2e8b57 seashell#fff5ee sienna#a0522d silver#c0c0c0 skyblue#87ceeb slateblue#6a5acd slategray#708090 slategrey#708090 snow#fffafa springgreen#00ff7f steelblue#4682b4 tan#d2b48c teal#008080 thistle#d8bfd8 tomato#ff6347 turquoise#40e0d0 violet#ee82ee wheat#f5deb3 white#ffffff whitesmoke#f5f5f5 yellow#ffff00 yellowgreen#9acd32"
+
+/// Reads a color, or nothing. A name alone never counts, so `red` stays a search.
+priv fn dev_color(low: str) -> Option<DevColor> {
+    let asked = false
+    let text = low.clone()
+    for word in ["color ", "colour "] {
+        if low.starts_with(word) { text = low[word.len()..low.len()].trim(); asked = true }
+    }
+    if text.is_empty() { return .None }
+    if text.byte(0) == '#' { return dev_hex(text) }
+    if text.ends_with(")") {
+        for name in ["rgba(", "rgb(", "hsla(", "hsl("] {
+            if text.starts_with(name) { return dev_color_parts(name.starts_with("hsl"), text[name.len()..text.len() - 1]) }
+        }
+    }
+    if !asked { return .None }
+    // `light blue` is `lightblue`, and the `#` may be left out.
+    let name = text.replace(" ", "")
+    for one in DEV_COLORS.split_views(" ") {
+        let at = one.len() - 7
+        if one[0..at] == name { return .Some(DevColor { rgb: rgb_from(one[at..one.len()]) ?? { return .None }, name }) }
+    }
+    dev_hex("#$name")
+}
+
+/// `#rgb`, `#rrggbb`, and both with a further part for how solid it is.
+priv fn dev_hex(text: str) -> Option<DevColor> {
+    let n = text.len()
+    if n == 4 || n == 7 { return .Some(DevColor { rgb: rgb_from(text) ?? { return .None } }) }
+    if (n != 5 && n != 9) || dev_digits(text[1..n], 16) is .None || text.contains("_") || text.contains(",") { return .None }
+    let cut: u64 = if n == 5 { 4 } else { 7 }
+    let part = dev_digits(text[cut..n], 16) ?? { return .None }
+    .Some(DevColor { rgb: rgb_from(text[0..cut]) ?? { return .None }, alpha: part.to_f64() / (if n == 5 { 15.0 } else { 255.0 }) })
+}
+
+/// The inside of `rgb(...)` and `hsl(...)`, with commas or spaces.
+priv fn dev_color_parts(hsl: bool, inside: str) -> Option<DevColor> {
+    let parts = inside.replace(",", " ").replace("/", " ").split_whitespace()
+    if parts.len() != 3 && parts.len() != 4 { return .None }
+    let v: Vec<f64> = []
+    for i in 0..parts.len() {
+        let p = parts[i].clone()
+        let percent = p.ends_with("%")
+        if percent { p = p[0..p.len() - 1].clone() }
+        if i == 0 && hsl && p.ends_with("deg") { p = p[0..p.len() - 3].clone() }
+        let n = (try std.num.parse_f64(p)).ok() ?? { return .None }
+        if !std.f64.is_finite(n) { return .None }
+        if i == 3 {
+            v.push(std.f64.clamp(if percent { n / 100.0 } else { n }, 0.0, 1.0))
+        } else if hsl {
+            v.push(if i == 0 { std.f64.rem_euclid(n, 360.0) } else { std.f64.clamp(n / 100.0, 0.0, 1.0) })
+        } else {
+            v.push(std.f64.clamp(if percent { n / 100.0 } else { n / 255.0 }, 0.0, 1.0))
+        }
+    }
+    let rgb = if hsl { dev_from_hsl(v[0], v[1], v[2]) } else { Rgb { r: v[0], g: v[1], b: v[2] } }
+    .Some(DevColor { rgb, alpha: if v.len() == 4 { v[3] } else { 1.0 } })
+}
+
+priv fn dev_from_hsl(h: f64, s: f64, l: f64) -> Rgb {
+    let a = s * std.f64.min(l, 1.0 - l)
+    Rgb { r: dev_hsl_part(0.0, h, a, l), g: dev_hsl_part(8.0, h, a, l), b: dev_hsl_part(4.0, h, a, l) }
+}
+
+/// One channel, by the formula in CSS Color 4. `n` says which: 0 is red, 8 green, 4 blue.
+priv fn dev_hsl_part(n: f64, h: f64, a: f64, l: f64) -> f64 {
+    let k = std.f64.rem_euclid(n + h / 30.0, 12.0)
+    std.f64.clamp(l - a * std.f64.max(-1.0, std.f64.min(std.f64.min(k - 3.0, 9.0 - k), 1.0)), 0.0, 1.0)
+}
+
+/// Hue in degrees, then saturation and lightness from 0 to 1.
+priv fn dev_to_hsl(c: Rgb) -> (f64, f64, f64) {
+    let high = std.f64.max(c.r, std.f64.max(c.g, c.b))
+    let low = std.f64.min(c.r, std.f64.min(c.g, c.b))
+    let gap = high - low
+    let l = (high + low) / 2.0
+    if gap < 0.000001 { return (0.0, 0.0, l) }
+    let s = gap / (1.0 - std.f64.abs(2.0 * l - 1.0))
+    let h = if high == c.r { (c.g - c.b) / gap } else if high == c.g { (c.b - c.r) / gap + 2.0 } else { (c.r - c.g) / gap + 4.0 }
+    (std.f64.rem_euclid(h * 60.0, 360.0), s, l)
+}
+
+/// Oklab, where equal distances look about equally far apart.
+priv fn dev_to_oklab(c: Rgb) -> (f64, f64, f64) {
+    let r = channel(c.r)
+    let g = channel(c.g)
+    let b = channel(c.b)
+    let l = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let m = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let s = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+}
+
+priv fn dev_round(x: f64, scale: f64) -> str { number(whole(x * scale + 0.5) / scale) }
+
+priv fn dev_byte(x: f64) -> u64 { whole(std.f64.clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u64() }
+
+priv fn dev_pair(n: u64) -> str {
+    let s = dev_in_base(n, 16)
+    if s.len() < 2 { "0$s" } else { s }
+}
+
+priv fn dev_hex_of(c: Rgb) -> str { "#${dev_pair(dev_byte(c.r))}${dev_pair(dev_byte(c.g))}${dev_pair(dev_byte(c.b))}" }
+
+priv fn dev_oklch(c: Rgb, tail: str) -> str {
+    let (l, a, b) = dev_to_oklab(c)
+    let chroma = std.f64.sqrt(a * a + b * b)
+    // Greys have no hue; without this, rounding would invent one.
+    let hue = if chroma < 0.0005 { 0.0 } else { std.f64.rem_euclid(std.f64.atan2(b, a) * 180.0 / 3.141592653589793, 360.0) }
+    "oklch(${dev_round(l * 100.0, 10.0)}% ${dev_round(if chroma < 0.0005 { 0.0 } else { chroma }, 1000.0)} ${dev_round(hue, 10.0)}$tail)"
+}
+
+/// The closest CSS name and its color.
+priv fn dev_nearest(c: Rgb) -> (str, str) {
+    let (l, a, b) = dev_to_oklab(c)
+    let best: f64 = 1000.0
+    let name: str = ""
+    let hex: str = ""
+    for one in DEV_COLORS.split_views(" ") {
+        let at = one.len() - 7
+        let (l2, a2, b2) = dev_to_oklab(rgb_from(one[at..one.len()]) ?? continue)
+        let far = (l - l2) * (l - l2) + (a - a2) * (a - a2) + (b - b2) * (b - b2)
+        if far < best {
+            best = far
+            name = one[0..at].clone()
+            hex = one[at..one.len()].clone()
+        }
+    }
+    (name, hex)
+}
+
+/// A contrast to two places, cut rather than rounded, so 4.499 never claims to be 4.5.
+priv fn dev_contrast(a: Rgb, b: Rgb) -> str { number(whole(contrast(a, b) * 100.0 + 0.0001) / 100.0) }
+
+priv fn dev_color_rows(low: str) -> Vec<Item> {
+    let first = low.byte(0)
+    if first != '#' && first != 'r' && first != 'h' && first != 'c' { return [] }
+    let .Some(c) = dev_color(low) else { return [] }
+    let solid = dev_hex_of(c.rgb)
+    let clear = c.alpha < 1.0
+    let share = dev_round(c.alpha, 100.0)
+    let hex = if clear { "$solid${dev_pair(dev_byte(c.alpha))}" } else { solid.clone() }
+    let r = dev_byte(c.rgb.r)
+    let g = dev_byte(c.rgb.g)
+    let b = dev_byte(c.rgb.b)
+    let rgb = if clear { "rgba($r, $g, $b, $share)" } else { "rgb($r, $g, $b)" }
+    let (h, s, l) = dev_to_hsl(c.rgb)
+    let turns = number(std.f64.rem_euclid(whole(h + 0.5), 360.0))
+    let hsl = if clear { "hsla($turns, ${dev_round(s * 100.0, 1.0)}%, ${dev_round(l * 100.0, 1.0)}%, $share)" } else { "hsl($turns, ${dev_round(s * 100.0, 1.0)}%, ${dev_round(l * 100.0, 1.0)}%)" }
+    let (near, near_hex) = dev_nearest(c.rgb)
+    let name = if c.name.is_empty() { near } else { c.name.clone() }
+    let exact = near_hex == solid
+    let white = Rgb { r: 1.0, g: 1.0, b: 1.0 }
+    let black = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+    let on_white = dev_contrast(c.rgb, white)
+    let on_black = dev_contrast(c.rgb, black)
+    let clear_white = contrast(c.rgb, white) >= 4.5
+    let reads = if clear_white && contrast(c.rgb, black) >= 4.5 { "Words in it can be read on both" } else if clear_white { "Words in it can be read on white, not on black" } else { "Words in it can be read on black, not on white" }
+    let out: Vec<Item> = [
+        dev_swatch("hex", hex, if exact { "This is $name" } else { "Close to $name" }, solid, hex)
+        dev_swatch("rgb", rgb, "RGB", solid, rgb)
+        dev_swatch("hsl", hsl, "Hue, saturation, lightness", solid, hsl)
+        dev_swatch("oklch", dev_oklch(c.rgb, if clear { " / $share" } else { "" }), "Lightness, chroma, hue", solid, dev_oklch(c.rgb, if clear { " / $share" } else { "" }))
+        dev_swatch("name", name, if exact { "Its CSS name" } else { "The nearest CSS name, $near_hex" }, near_hex, name)
+        dev_swatch("contrast", "$on_white on White, $on_black on Black", "Contrast. $reads", solid, "$on_white:1 on white, $on_black:1 on black")
+    ]
+    out
+}
+
+priv fn dev_swatch(id: str, shown: str, about: str, solid: str, plain: str) -> Item {
+    let item = Item.answer("dev-color-$id", shown, about, "paintpalette", plain)
+    item.icon = .Swatch(solid.clone())
+    item
+}

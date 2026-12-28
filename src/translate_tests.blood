@@ -1,0 +1,152 @@
+namespace sanguine
+
+/// What would be asked for, as `from>to:words`, or a dash for an ordinary search.
+priv fn translate_said(typed: str) -> str {
+    match translate_asked(typed) { .Some(a) => "${a.from}>${a.to}:${a.words}", .None => "-" }
+}
+
+priv fn translate_titles(id: str, out: str) -> str {
+    let names: Vec<str> = []
+    for row in translate_read(id, out, Facts {}) { names.push(row.title.clone()) }
+    std.text.join(names, " | ")
+}
+
+/// A real reply, captured from the service.
+priv const TRANSLATE_REPLY: str = "{\"responseData\":{\"translatedText\":\"Hello\",\"match\":0.85,\"detectedLanguage\":\"fr\"},\"quotaFinished\":false,\"mtLangSupported\":null,\"responseDetails\":\"\",\"responseStatus\":200,\"responderId\":null,\"exception_code\":null,\"matches\":[{\"id\":0,\"segment\":\"bonjour\",\"translation\":\"Hello\",\"source\":false,\"target\":\"en-GB\",\"quality\":70,\"reference\":\"Machine Translation.\",\"usage-count\":2,\"subject\":false,\"created-by\":\"MT!\",\"match\":0.85,\"penalty\":null,\"model\":\"neural\"}]}"
+
+test "people can ask in the ways they talk" {
+    assert translate_said("hello in italian") == ">it:hello"
+    assert translate_said("Hello There in Italian") == ">it:Hello There"
+    assert translate_said("translate good morning to japanese") == ">ja:good morning"
+    assert translate_said("translate good morning into Brazilian Portuguese") == ">pt-BR:good morning"
+    assert translate_said("how do you say thank you in hindi?") == ">hi:thank you"
+    assert translate_said("how to say “good night” in korean") == ">ko:good night"
+    assert translate_said("what's bread in french") == ">fr:bread"
+    assert translate_said("say hello in farsi") == ">fa:hello"
+    assert translate_said("bonjour in english") == ">en:bonjour"
+    assert translate_said("translate bonjour") == ">en:bonjour"
+    assert translate_said("translate pain from french") == "fr>en:pain"
+    assert translate_said("translate pain from french to german") == "fr>de:pain"
+    assert translate_said("translate a letter from home") == ">en:a letter from home"
+    assert translate_said("translate i live in paris to spanish") == ">es:i live in paris"
+    assert translate_said("one cat in a hat in mandarin") == ">zh-CN:one cat in a hat"
+    assert translate_said("नमस्ते in english") == ">en:नमस्ते"
+}
+
+test "ordinary searches, sums and times are left alone" {
+    for typed in ["", "in", "safari", "translate", "translate ", "in design", "notes in icloud", "10 km in miles", "time in tokyo", "100 usd in eur", "$100 in euro", "5 in polish", "time in hindi", "72f in c", "sign in", "log in it", "hello in it", "hello in no", "hello in ital", "how do you say hello", "what is love", "say hello", "in italian", " in italian", "\"\" in", "€5 in greek", "polish", "255 in hex"] {
+        assert translate_said(typed) == "-"
+        assert translate_now(typed, Facts {}).is_empty()
+    }
+}
+
+test "nothing is sent until Return, and the row says where it goes" {
+    let rows = translate_now("hello in italian", Facts {})
+    assert rows.len() == 1
+    assert rows[0].title == "Translate “hello” into Italian"
+    assert rows[0].subtitle.contains("MyMemory")
+    assert rows[0].actions.len() == 1
+    assert rows[0].actions[0].does == Do.Enter(.Tool { id: "translate:it:hello" })
+    // The launcher remembers ids, so the words must not be in this one.
+    assert rows[0].id == "translate:ask"
+}
+
+test "the words travel as one argument over https" {
+    let source = translate_source("translate:it:@/etc/passwd: \"$$(x)\" & more", "", Facts {}) ?? { assert false; return }
+    assert source.title == "Into Italian"
+    assert !source.live
+    assert source.argv[0] == "/usr/bin/curl"
+    assert source.argv[1] == "-q"
+    // With `q=` in front, curl never reads an `@` as a file.
+    assert source.argv.contains("q=@/etc/passwd: \"$$(x)\" & more")
+    assert source.argv.contains("langpair=Autodetect|it")
+    assert source.argv[source.argv.len() - 1] == "https://api.mymemory.translated.net/get"
+    assert translate_source("translate:fr|en:pain", "", Facts {}) is .Some(s) && s.argv.contains("langpair=fr|en")
+    for id in ["translate", "translate:", "translate:it", "translate:it:", "translate:xx:hello", "translate:x|it:hello", "translate:it&de=me:hello", "uuid"] { assert translate_source(id, "", Facts {}) is .None }
+}
+
+test "text over the limit is refused before anything is sent" {
+    let long: str = ""
+    for _i in 0..63 { long.push("letters ") }
+    let row = translate_now("translate $long to italian", Facts {})
+    assert row[0].title == "That's Too Long to Translate at Once"
+    assert row[0].actions.is_empty()
+    assert translate_source("translate:it:$long", "", Facts {}) is .Some(s) && s.argv.is_empty()
+    // 200 letters of Hindi are 600 bytes.
+    let hindi: str = ""
+    for _i in 0..200 { hindi.push("क") }
+    assert translate_now("$hindi in english", Facts {})[0].kind is .Note
+}
+
+test "a reply becomes a translation and a link to check it" {
+    let rows = translate_read("translate:en:bonjour", TRANSLATE_REPLY, Facts {})
+    assert rows.len() == 2
+    assert rows[0].title == "Hello"
+    assert rows[0].subtitle == "English, from French"
+    assert rows[0].actions[0].does == Do.Copy("Hello")
+    assert rows[0].actions[1].does == Do.Paste("Hello")
+    assert rows[0].actions[2].title == "Say It"
+    assert rows[0].actions[2].does is .Run { argv, .. } && argv[0] == "/bin/sh" && argv[4] == "en" && argv[5] == "Hello"
+    assert rows[1].actions[0].does == Do.Url("https://translate.google.com/?sl=auto&tl=en&text=bonjour&op=translate")
+}
+
+test "other translations are shown once each, and only for the same words" {
+    let out = "{\"responseData\":{\"translatedText\":\"L&#39;amico\"},\"responseStatus\":\"200\",\"matches\":[{\"segment\":\"The friend\",\"translation\":\"l'amico\"},{\"segment\":\"the friend\",\"translation\":\"Il compagno\"},{\"segment\":\"the friend\",\"translation\":\"il compagno\"},{\"segment\":\"the friend of mine\",\"translation\":\"Il mio amico\"},{\"segment\":\"the friend\",\"translation\":\"\"},{\"translation\":7},null,\"x\"]}"
+    assert translate_titles("translate:it:the friend", out) == "L'amico | Il compagno | Open in Google Translate"
+}
+
+test "each way it can fail is told kindly" {
+    let same = "{\"responseData\":{\"translatedText\":\"PLEASE SELECT TWO DISTINCT LANGUAGES\"},\"quotaFinished\":null,\"responseDetails\":\"PLEASE SELECT TWO DISTINCT LANGUAGES\",\"responseStatus\":\"403\",\"matches\":\"\"}"
+    assert translate_titles("translate:en:hello", same) == "That Is Already in English | Open in Google Translate"
+    let spent = "{\"responseData\":{\"translatedText\":\"MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY. NEXT AVAILABLE IN  10 HOURS 21 MINUTES 04 SECONDS VISIT HTTPS://MYMEMORY.TRANSLATED.NET/DOC/USAGELIMITS.PHP TO TRANSLATE MORE\"},\"quotaFinished\":true,\"responseStatus\":429}"
+    assert translate_titles("translate:it:hello", spent) == "That's All for Today | Open in Google Translate"
+    let pair = "{\"responseData\":{\"translatedText\":\"'HMN' IS AN INVALID TARGET LANGUAGE . EXAMPLE: LANGPAIR=EN|IT USING 2 LETTER ISO OR RFC3066 LIKE ZH-CN. ALMOST ALL LANGUAGES SUPPORTED BUT SOME MAY HAVE NO CONTENT\"},\"responseStatus\":\"403\"}"
+    assert translate_titles("translate:hmn:hello", pair) == "MyMemory Can't Translate This Pair | Open in Google Translate"
+    assert translate_titles("translate:it:hello", "") == "Couldn't Reach MyMemory | Open in Google Translate"
+    for odd in ["<html>502</html>", "{", "[]", "{}", "null", "{\"responseData\":null,\"responseStatus\":200}"] { assert translate_titles("translate:it:hello", odd).ends_with(" | Open in Google Translate") }
+    assert translate_titles("translate:it:hello", "{\"responseStatus\":500}") == "MyMemory Couldn't Translate That | Open in Google Translate"
+}
+
+test "the language table is whole, and every name finds its own code" {
+    let n: u64 = 0
+    let codes: Vec<str> = []
+    for line in TRANSLATE_LANGUAGES.split(";") {
+        let eq = (try line.find("=")).ok() ?? { assert false; return }
+        let code = line[0..eq].clone()
+        assert !codes.contains(code)
+        for name in line[eq + 1..line.len()].clone().split(",") {
+            assert translate_code(name) == .Some(code.clone())
+            assert name.len() > 2
+        }
+        assert !translate_name(code).is_empty()
+        codes.push(code)
+        n += 1
+    }
+    assert n > 100
+    assert translate_name("en-GB") == "English"
+    assert translate_name("zz") == ""
+}
+
+test "long words are cut between characters in the title and kept whole in the request" {
+    let row = translate_now("translate क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय क्षत्रिय to english", Facts {})
+    assert row[0].title.contains("…”")
+    assert translate_commands()[0].actions[0].does == Do.Fill("translate ")
+}
+
+test "nothing typed or received can stop it" {
+    let parts = ["translate ", " in ", " to ", " from ", "italian", "english", "french", "“", "”", "\"", "'", "?", "é", "ß", "हि", "👨‍👩‍👧", " ", "how do you say ", ":", "|", "{", "}", "\"responseData\":", "\"translatedText\":", "&#", ";", "null", ",", "[", "]", "1"]
+    // This only runs natively, where a test can't be handed random numbers, so it makes its own.
+    let dice: u64 = 20261229
+    for _round in 0..600 {
+        let text: str = ""
+        dice = (dice * 48271) % 2147483647
+        for _i in 0..dice % 16 {
+            dice = (dice * 48271) % 2147483647
+            text.push(parts[dice % parts.len()])
+        }
+        let _ = translate_now(text, Facts {})
+        let _ = translate_source("translate:$text", "", Facts {})
+        assert !translate_read("translate:it:x$text", text, Facts {}).is_empty()
+        let _ = translate_read("translate:it:hi", "{\"responseData\":{\"translatedText\":\"&#1;$text", Facts {})
+    }
+}

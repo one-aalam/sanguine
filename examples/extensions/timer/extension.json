@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "name": "Timer",
+  "description": "A notification after a few minutes",
+  "author": "Sanguine contributors",
+  "version": "0.1.0",
+  "icon": "timer",
+  "run": ["/bin/sh", "./main.sh"],
+  "commands": [
+    { "id": "start", "title": "Start a Timer", "subtitle": "Tells you when time is up", "keywords": "remind tea pomodoro alarm" }
+  ]
+}

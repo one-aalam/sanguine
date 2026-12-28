@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Monsoon",
+  "author": "Sanguine contributors",
+  "dark": false,
+  "background": "#eef3f1",
+  "text": "#14231f",
+  "muted": "#50655f",
+  "accent": "#0f766e",
+  "selection": "#cfe4de",
+  "border": "#cdd9d5",
+  "radius": 16,
+  "glass": 0.1
+}

@@ -1,0 +1,226 @@
+/// Extensions: a folder with `extension.json` and a program in any language.
+///
+/// The launcher starts the program with one argument, a JSON request, and reads one JSON reply
+/// from what it prints. Nothing stays running, so an extension that isn't in use costs nothing.
+/// `docs/EXTENSIONS.md` is the guide for authors; this file is what it describes.
+namespace sanguine
+
+/// The version of the request and reply. It only changes when old extensions would break.
+pub const PROTOCOL: u64 = 1
+
+/// `extension.json`.
+@derive(std.Json, Eq, Show)
+pub struct Manifest {
+    pub protocol: u64 = 1,
+    pub name: str,
+    pub description: str = "",
+    pub author: str = "",
+    pub version: str = "",
+    pub icon: str = "puzzlepiece.extension",
+    /// The program and its first arguments. A program starting with `./` is in the folder.
+    pub run: Vec<str>,
+    pub commands: Vec<ExtCommand>,
+}
+
+/// How a command is used.
+@derive(std.Json, Copy, Eq, Show)
+pub enum View {
+    /// Runs once when opened; the launcher filters what it lists.
+    list,
+    /// Runs again as the person types, for things that must be looked up.
+    search,
+    /// Runs and shows nothing but a short message.
+    action,
+}
+
+pub fn default_view() -> View { .list }
+
+@derive(std.Json, Eq, Show)
+pub struct ExtCommand {
+    pub id: str,
+    pub title: str,
+    pub subtitle: str = "",
+    pub icon: str = "",
+    pub keywords: str = "",
+    pub view: View = default_view(),
+    pub timeout_ms: u64 = 5000,
+}
+
+/// An extension found on disk. `id` is its folder's name.
+@derive(Eq, Show)
+pub struct Extension { pub id: str, pub folder: str, pub manifest: Manifest }
+
+/// Why a folder can't be used, for its author.
+@derive(Eq, Show)
+pub enum ExtError { BadManifest { why: str }, TooNew { protocol: u64 }, BadReply { why: str }, Said { message: str } }
+
+pub fn ExtError.advice(e: ExtError) -> str {
+    match e {
+        .BadManifest { why } => "extension.json can't be used: $why"
+        .TooNew { protocol } => "It needs protocol $protocol. This launcher speaks $PROTOCOL, so update Sanguine first."
+        .BadReply { why } => "It answered with something that isn't a reply: $why"
+        .Said { message } => message.clone()
+    }
+}
+
+/// Reads and checks a manifest, so mistakes show up when it loads rather than when it is used.
+pub fn read_manifest(id: str, folder: str, text: str) -> Extension fails { ExtError } {
+    let m = std.json.decode<Manifest>(text) catch { e => fail .BadManifest { why: json_mistake(text, e) } }
+    if m.protocol > PROTOCOL { fail .TooNew { protocol: m.protocol } }
+    if !is_plain_name(id) { fail .BadManifest { why: "the folder's name may only have letters, digits, - and _" } }
+    if m.name.trim().is_empty() { fail .BadManifest { why: "name is empty" } }
+    if m.run.is_empty() || m.run[0].is_empty() { fail .BadManifest { why: "run is empty" } }
+    if m.commands.is_empty() { fail .BadManifest { why: "there are no commands" } }
+    for i in 0..m.commands.len() {
+        if !is_plain_name(m.commands[i].id) { fail .BadManifest { why: "command ids may only have letters, digits, - and _" } }
+        for j in 0..i {
+            if m.commands[j].id == m.commands[i].id { fail .BadManifest { why: "two commands are called ${m.commands[i].id}" } }
+        }
+    }
+    Extension { id: id.clone(), folder: folder.clone(), manifest: move m }
+}
+
+/// Where a JSON mistake is, in words someone can act on.
+pub fn json_mistake(text: str, e: std.json.Bad) -> str {
+    let row: u64 = 1
+    for i in 0..std.num.min(e.at, text.len()) { if text.byte(i) == '\n' { row += 1 } }
+    let what = if e.field is .Some(f) { " for “$f”" } else { "" }
+    "line $row: expected ${e.expected}$what"
+}
+
+/// Names become part of ids and paths, so they stay plain.
+pub fn is_plain_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn Extension.command(e: Extension, id: str) -> Option<ExtCommand> {
+    for c in e.manifest.commands { if c.id == id { return .Some(c.clone()) } }
+    .None
+}
+
+/// What the program is started with.
+@derive(std.Json, Eq, Show)
+pub struct Request {
+    pub protocol: u64 = 1,
+    pub command: str,
+    /// What has been typed, for `search` commands.
+    pub query: str = "",
+    /// The value of the `run` action that was chosen, if one was.
+    pub action: str = "",
+}
+
+/// The program and its arguments, ready to start.
+pub fn Extension.argv(e: Extension, request: Request) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..e.manifest.run.len() {
+        let part: view str = e.manifest.run[i]
+        out.push(if part.starts_with("./") { std.path.join(e.folder, part[2..part.len()].clone()) } else { part.to_owned() })
+    }
+    out.push(std.json.encode(request))
+    out
+}
+
+/// What the program prints.
+@derive(std.Json, Eq, Show)
+pub struct Reply {
+    pub items: Vec<ExtItem> = [],
+    /// A short message shown at the foot of the panel.
+    pub message: str = "",
+    /// Something went wrong, in words for the person using it.
+    pub error: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ExtItem {
+    pub title: str,
+    pub id: str = "",
+    pub subtitle: str = "",
+    pub icon: str = "",
+    pub accessory: str = "",
+    pub keywords: str = "",
+    pub detail: str = "",
+    pub actions: Vec<ExtAction> = [],
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ExtAction {
+    pub title: str,
+    /// `open`, `url`, `copy`, `paste`, `reveal` or `run`.
+    @std.Json(rename: "type") pub does: str,
+    pub value: str = "",
+}
+
+/// The most rows taken from one reply.
+pub const MAX_ROWS: u64 = 500
+
+pub fn read_reply(text: str) -> Reply fails { ExtError } {
+    // An action with nothing to say may print nothing.
+    if text.trim().is_empty() { return Reply {} }
+    let r = std.json.decode<Reply>(text) catch { e => fail .BadReply { why: json_mistake(text, e) } }
+    if !r.error.is_empty() { fail .Said { message: r.error.clone() } }
+    r
+}
+
+/// A symbol name, or an emoji when it isn't plain letters.
+pub fn icon_from(name: str, fallback: str) -> Icon {
+    if name.is_empty() { return .Symbol(fallback.clone()) }
+    if name.byte(0) >= 128 { .Emoji(name.clone()) } else { .Symbol(name.clone()) }
+}
+
+/// Turns a reply's rows into items of `ext`'s `command`.
+pub fn Reply.to_items(r: Reply, ext: str, command: str, fallback_icon: str) -> Vec<Item> {
+    let out: Vec<Item> = []
+    for i in 0..std.num.min(r.items.len(), MAX_ROWS) {
+        let row: view ExtItem = r.items[i]
+        let actions: Vec<Action> = []
+        for a in row.actions {
+            if a.to_do(ext, command) is .Some(d) {
+                actions.push(Action { title: a.title.clone(), icon: action_icon(a.does), does: d.clone() })
+            }
+        }
+        let key = if row.id.is_empty() { row.title.clone() } else { row.id.clone() }
+        out.push(Item {
+            id: "ext:$ext/$command/$key"
+            title: row.title.clone()
+            subtitle: row.subtitle.clone()
+            kind: .Extension
+            icon: icon_from(row.icon, fallback_icon)
+            keywords: row.keywords.clone()
+            accessory: row.accessory.clone()
+            detail: row.detail.clone()
+            actions
+        })
+    }
+    out
+}
+
+/// Unknown kinds of action are left out, so a newer extension still mostly works.
+priv fn ExtAction.to_do(a: ExtAction, ext: str, command: str) -> Option<Do> {
+    let value = a.value.clone()
+    match a.does {
+        "open" => .Some(.Open(value))
+        "url" => .Some(.Url(value))
+        "copy" => .Some(.Copy(value))
+        "paste" => .Some(.Paste(value))
+        "reveal" => .Some(.Reveal(value))
+        "run" => .Some(.RunExt { ext: ext.clone(), command: command.clone(), value })
+        _ => .None
+    }
+}
+
+priv fn action_icon(does: str) -> str {
+    match does {
+        "copy" => "doc.on.doc"
+        "paste" => "doc.on.clipboard"
+        "url" => "safari"
+        "reveal" => "folder"
+        "run" => "play"
+        _ => "arrow.up.right"
+    }
+}

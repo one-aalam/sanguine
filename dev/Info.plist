@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>dev.alamaftab.sanguine</string>
+  <key>CFBundleName</key><string>Sanguine</string>
+  <key>CFBundleExecutable</key><string>sanguine</string>
+  <key>CFBundleIconFile</key><string>icon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>LSMinimumSystemVersion</key><string>15.0</string>
+  <key>LSUIElement</key><true/>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSAppleEventsUsageDescription</key><string>Sanguine asks other apps to do what you choose, such as locking the screen or moving a window.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>Sanguine shows what is next in your calendar when you ask. Nothing leaves your Mac.</string>
+  <key>NSCalendarsUsageDescription</key><string>Sanguine shows what is next in your calendar when you ask. Nothing leaves your Mac.</string>
+  <key>NSRemindersFullAccessUsageDescription</key><string>Sanguine adds the reminders you type.</string>
+</dict></plist>

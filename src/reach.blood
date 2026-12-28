@@ -1,0 +1,626 @@
+/// Things that are already open or saved elsewhere: browser tabs, windows, menu items, bookmarks
+/// and browsing history. Each list is made by one script that prints a line of JSON per row, so a
+/// page title can hold anything at all without being mistaken for something else.
+namespace sanguine
+
+/// The most rows kept from one list.
+priv const REACH_ROWS: u64 = 3000
+
+pub fn reach_commands() -> Vec<Item> {
+    [
+        entry("search-tabs", "Search Open Tabs", "In the browsers that are open", "square.on.square", "browser tab website page switch safari chrome arc brave edge vivaldi", .Enter(.Tool { id: "tabs" }))
+        entry("switch-window", "Switch Window", "Every open window, by its title", "macwindow.on.rectangle", "windows open bring front focus", .Enter(.Tool { id: "windows" }))
+        entry("search-menus", "Search Menu Items", "Everything the app in front can do", "filemenu.and.selection", "menu bar frontmost shortcuts keyboard actions current app", .Enter(.Tool { id: "menus" }))
+        entry("search-bookmarks", "Search Bookmarks", "From the browsers on this Mac", "bookmark", "bookmark favorites favourites saved website reading list", .Enter(.Tool { id: "bookmarks" }))
+        entry("search-history", "Search Browser History", "Reads your history on this Mac only", "clock.arrow.circlepath", "visited website page recent browsing", .Enter(.Tool { id: "history" }))
+    ]
+}
+
+/// Nothing here can be answered without asking another program.
+pub fn reach_now(_query: str, _facts: Facts) -> Vec<Item> { [] }
+
+/// The first request to a browser waits while macOS asks for permission, so that list may take long.
+pub fn reach_source(id: str, _query: str, facts: Facts) -> Option<Source> {
+    match id {
+        "tabs" => .Some(Source { title: "Open Tabs", hint: "Search open tabs", argv: reach_script("$REACH_COMMON$REACH_BROWSERS$REACH_TABS", []), timeout_ms: 30_000 })
+        "windows" => .Some(Source { title: "Windows", hint: "Search open windows", argv: reach_script("$REACH_COMMON$REACH_WINDOWS", []), timeout_ms: 20_000 })
+        "menus" => .Some(Source { title: "Menu Items", hint: "Search the menus of the app in front", argv: reach_script("$REACH_COMMON$REACH_MENUS", []), timeout_ms: 20_000 })
+        "bookmarks" => .Some(Source { title: "Bookmarks", hint: "Search bookmarks", argv: if facts.home.is_empty() { [] } else { reach_script("$REACH_COMMON$REACH_BOOKMARKS", [facts.home.clone()]) } })
+        "history" => .Some(Source { title: "Browser History", hint: "Search the last 90 days", argv: if facts.home.is_empty() { [] } else { ["/bin/sh", "-c", REACH_HISTORY, "history", facts.home.clone()] }, timeout_ms: 15_000 })
+        _ => .None
+    }
+}
+
+pub fn reach_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    match id {
+        "tabs" => reach_tabs(out)
+        "windows" => reach_windows(out)
+        "menus" => reach_menus(out)
+        "bookmarks" => reach_pages(out, "bookmark", facts.now)
+        "history" => reach_pages(out, "history", facts.now)
+        _ => []
+    }
+}
+
+/// A script in JavaScript with its arguments kept apart from it.
+priv fn reach_script(script: str, args: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = ["/usr/bin/osascript", "-l", "JavaScript", "-e", script.clone()]
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
+/// One line from any of the scripts. Each fills in what it knows.
+@derive(std.Json)
+priv struct ReachRow {
+    title: str = "",
+    url: str = "",
+    app: str = "",
+    /// Set instead of everything else when a program wouldn't answer.
+    problem: str = "",
+    window: str = "",
+    tab: u64 = 0,
+    /// Where the app is, for its icon.
+    bundle: str = "",
+    /// The menu's name, then each item's on the way down.
+    levels: Vec<str> = [],
+    pid: i64 = 0,
+    at: i64 = 0,
+    minimized: bool = false,
+    folder: str = "",
+    key: str = "",
+    mods: i64 = 0,
+    glyph: i64 = 0,
+}
+
+/// Lines that can't be read are left out, so one bad row never loses the others.
+priv fn reach_rows(out: str) -> Vec<ReachRow> {
+    let rows: Vec<ReachRow> = []
+    for line in out.lines() {
+        if line.trim().is_empty() { continue }
+        let row = std.json.decode<ReachRow>(line) catch { std.json.Bad { .. } => continue }
+        rows.push(move row)
+        if rows.len() >= REACH_ROWS { break }
+    }
+    rows
+}
+
+priv fn reach_tabs(out: str) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let seen: Map<str, u64> = Map.new()
+    for r in reach_rows(out) {
+        if !r.problem.is_empty() { items.push(reach_note(r.problem, r.app)); continue }
+        if r.app.is_empty() || r.window.is_empty() { continue }
+        let host = reach_host(r.url)
+        let title = reach_line(r.title, 200)
+        if title.is_empty() { title = if host.is_empty() { "New Tab" } else { host.clone() } }
+        let place: Vec<str> = [r.app.clone(), r.window.clone(), "${r.tab}", r.url.clone()]
+        let item = Item {
+            id: reach_id("tab", "${r.app} ${if r.url.is_empty() { title.clone() } else { r.url.clone() }}", mut seen)
+            title
+            subtitle: host.clone()
+            kind: .Link
+            icon: .Symbol("globe")
+            keywords: "${reach_words(r.url)} ${r.app}"
+            accessory: r.app.clone()
+            actions: [Action { title: "Switch to Tab", icon: "arrow.right.square", does: .Run { argv: reach_tab_do("show", place), said: "", again: false } }]
+        }
+        // Without its address a tab can't be told from its neighbours, so it isn't closed from here.
+        if !r.url.is_empty() {
+            item.actions.push(Action { title: "Copy Address", icon: "doc.on.doc", does: .Copy(r.url.clone()) })
+            item.actions.push(Action { title: "Close Tab", icon: "xmark", does: .Run { argv: reach_tab_do("close", place), said: "Tab closed", again: true } })
+        }
+        items.push(move item)
+    }
+    items
+}
+
+priv fn reach_tab_do(what: str, place: Vec<str>) -> Vec<str> {
+    let args: Vec<str> = [what.clone()]
+    for p in place { args.push(p.clone()) }
+    reach_script("$REACH_COMMON$REACH_BROWSERS$REACH_TAB_DO", args)
+}
+
+priv fn reach_windows(out: str) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let seen: Map<str, u64> = Map.new()
+    for r in reach_rows(out) {
+        if !r.problem.is_empty() { items.push(reach_note(r.problem, "System Events")); continue }
+        if r.app.is_empty() || r.pid <= 0 { continue }
+        let title = reach_line(r.title, 200)
+        let place: Vec<str> = ["${r.pid}", "${r.at}", r.title.clone()]
+        items.push(Item {
+            id: reach_id("window", "${r.app} ${r.title}", mut seen)
+            title: if title.is_empty() { r.app.clone() } else { title }
+            subtitle: r.app.clone()
+            kind: .App
+            icon: if r.bundle.starts_with("/") { .File(r.bundle.clone()) } else { .Symbol("macwindow") }
+            keywords: "${r.app} window"
+            accessory: if r.minimized { "Minimized" } else { "Window" }
+            actions: [
+                Action { title: "Bring to Front", icon: "macwindow", does: .Run { argv: reach_window_do("show", place), said: "", again: false } }
+                Action { title: "Minimize", icon: "minus", does: .Run { argv: reach_window_do("minimize", place), said: "Window minimized", again: true } }
+                // The app may ask about unsaved work, so the panel gets out of the way.
+                Action { title: "Close Window", icon: "xmark", does: .Run { argv: reach_window_do("close", place), said: "", again: false } }
+            ]
+        })
+    }
+    items
+}
+
+priv fn reach_window_do(what: str, place: Vec<str>) -> Vec<str> {
+    let args: Vec<str> = [what.clone()]
+    for p in place { args.push(p.clone()) }
+    reach_script("$REACH_COMMON$REACH_WINDOW_DO", args)
+}
+
+priv fn reach_menus(out: str) -> Vec<Item> {
+    let items: Vec<Item> = []
+    let seen: Set<str> = Set.new()
+    for r in reach_rows(out) {
+        if !r.problem.is_empty() { items.push(reach_note(r.problem, "System Events")); continue }
+        if r.levels.len() < 2 || r.pid <= 0 { continue }
+        let path: str = ""
+        let words: str = ""
+        for i in 0..r.levels.len() {
+            let name = reach_line(r.levels[i], 120)
+            if i > 0 { path.push(" › ") }
+            path.push(name)
+            words.push(name)
+            words.push(" ")
+        }
+        let title = reach_line(r.levels[r.levels.len() - 1], 200)
+        // Two items with the same path can't be told apart when one is chosen.
+        if title.is_empty() || !seen.insert(path.clone()) { continue }
+        let args: Vec<str> = ["${r.pid}"]
+        for l in r.levels { args.push(l.clone()) }
+        items.push(Item {
+            id: "reach:menu:${std.hash.fnv1a("${r.app} $path")}"
+            title
+            subtitle: path
+            kind: .Command
+            icon: .Symbol("filemenu.and.selection")
+            keywords: words
+            accessory: reach_shortcut(r.key, r.mods, r.glyph)
+            actions: [Action { title: "Choose", icon: "return", does: .Run { argv: reach_script("$REACH_COMMON$REACH_MENU_DO", args), said: "", again: false } }]
+        })
+    }
+    items
+}
+
+/// Bookmarks and pages visited. An address found twice is listed once, where it was seen last.
+priv fn reach_pages(out: str, what: str, now: i64) -> Vec<Item> {
+    let rows = reach_rows(out)
+    let visited = what == "history"
+    if visited { rows.sort_by { (a: ReachRow, b: ReachRow) -> Ordering => b.at.cmp(a.at) } }
+    let items: Vec<Item> = []
+    let seen: Set<str> = Set.new()
+    for r in rows {
+        if !reach_is_web(r.url) || !seen.insert(r.url.clone()) { continue }
+        let host = reach_host(r.url)
+        let title = reach_line(r.title, 200)
+        let folder = reach_line(r.folder, 80)
+        items.push(Item {
+            id: "reach:$what:${std.hash.fnv1a(r.url)}"
+            title: if title.is_empty() { host.clone() } else { title }
+            subtitle: if folder.is_empty() { host.clone() } else { "$host in $folder" }
+            kind: .Link
+            icon: .Symbol(if visited { "clock" } else { "bookmark" })
+            keywords: "${reach_words(r.url)} $folder ${r.app}"
+            accessory: if visited && r.at > 0 && now > 0 { ago(r.at, now) } else { r.app.clone() }
+            actions: [
+                Action { title: "Open", icon: "safari", does: .Url(r.url.clone()) }
+                Action { title: "Copy Address", icon: "doc.on.doc", does: .Copy(r.url.clone()) }
+            ]
+        })
+    }
+    items
+}
+
+/// Says why a list is short, and opens the page where that can be put right.
+priv fn reach_note(problem: str, app: str) -> Item {
+    let name = reach_line(app, 60)
+    let pane = match problem {
+        "automation" => "Privacy_Automation"
+        "access" => "Privacy_Accessibility"
+        _ => return Item.note("reach:note:$name", "$name didn't answer", "It may be busy, so try again in a moment", "hourglass")
+    }
+    let (title, about) = if problem == "access" {
+        ("Sanguine needs Accessibility access", "Press Return to open Privacy & Security, then turn it on")
+    } else {
+        ("$name isn't shared with Sanguine", "Press Return to open Automation in Privacy & Security, then turn it on")
+    }
+    Item.simple("reach:note:$name", title, about, .Note, .Symbol("hand.raised"), "Open Settings", .Url("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?$pane"))
+}
+
+/// A short id that stays the same between runs. It is a number, so the file that remembers what
+/// was used never holds an address. Rows that look the same are counted.
+priv fn reach_id(what: str, about: str, mut seen: Map<str, u64>) -> str {
+    let id = "reach:$what:${std.hash.fnv1a(about)}"
+    let before = seen.lookup(id) ?? 0
+    seen.insert(id.clone(), before + 1)
+    if before == 0 { id } else { "$id:${before + 1}" }
+}
+
+/// Text from outside on one line: no control characters, nothing that turns the direction of
+/// what follows, and no more than `most` bytes.
+priv fn reach_line(text: str, most: u64) -> str {
+    let out: str = ""
+    let gap = false
+    for c in text.chars() {
+        let n: u32 = c
+        if n <= 32 || (n >= 127 && n <= 160) || n == 0x2028 || n == 0x2029 { gap = !out.is_empty(); continue }
+        if (n >= 0x200B && n <= 0x200C) || n == 0x200E || n == 0x200F || (n >= 0x202A && n <= 0x202E) || (n >= 0x2066 && n <= 0x2069) || n == 0xFEFF { continue }
+        if gap { out.push(" "); gap = false }
+        out.push_char(c)
+        if out.len() >= most { out.push("…"); break }
+    }
+    out
+}
+
+priv fn reach_is_web(url: str) -> bool {
+    let start = url[0..url.floor_char_boundary(8)].lower()
+    start.starts_with("https://") || start.starts_with("http://")
+}
+
+/// The site an address belongs to, without a sign-in name that could pose as one.
+priv fn reach_host(url: str) -> str {
+    let from = (try url.find("://")).ok() ?? { return "" }
+    let start = from + 3
+    let end = start
+    while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#' || url.byte(end) == '\\') { end += 1 }
+    let host = url[start..end].clone()
+    if (try host.rfind("@")).ok() is .Some(at) { host = host[at + 1..host.len()].clone() }
+    if host.starts_with("www.") { host = host[4..host.len()].clone() }
+    reach_line(host, 80)
+}
+
+/// The site and path of an address as separate words to search by. What follows a `?` is left out.
+priv fn reach_words(url: str) -> str {
+    let end = (try url.find("?")).ok() ?? url.len()
+    let from = match (try url.find("://")).ok() { .Some(i) => if i + 3 <= end { i + 3 } else { 0 }, .None => 0 }
+    let out: str = ""
+    for c in url[from..end].chars() {
+        let n: u32 = c
+        if n <= 32 || c == '/' || c == '.' || c == '-' || c == '_' || c == ':' || c == '#' { out.push(" ") } else { out.push_char(c) }
+        if out.len() >= 160 { break }
+    }
+    out
+}
+
+/// A menu item's keys as symbols. The first three bits add Shift, Option and Control, and the
+/// fourth takes Command away. Anything else isn't documented, so nothing is shown for it.
+pub fn reach_shortcut(key: str, mods: i64, glyph: i64) -> str {
+    if mods < 0 || mods > 15 { return "" }
+    let shown = reach_glyph(glyph)
+    if shown.is_empty() { shown = reach_key(key) }
+    if shown.is_empty() { return "" }
+    let out: str = ""
+    if mods & 4 != 0 { out.push("⌃") }
+    if mods & 2 != 0 { out.push("⌥") }
+    if mods & 1 != 0 { out.push("⇧") }
+    if mods & 8 == 0 { out.push("⌘") }
+    out.push(shown)
+    out
+}
+
+/// Keys that have a picture rather than a letter, by the number menus use for them.
+priv fn reach_glyph(n: i64) -> str {
+    if n >= 111 && n <= 122 { return "F${n - 110}" }
+    match n {
+        2 => "⇥"
+        3 => "⇤"
+        4 => "⌤"
+        9 => "Space"
+        10 => "⌦"
+        11 => "↩"
+        23 => "⌫"
+        27 => "⎋"
+        28 => "⌧"
+        98 => "⇞"
+        100 => "←"
+        101 => "→"
+        102 => "↖"
+        104 => "↑"
+        105 => "↘"
+        106 => "↓"
+        107 => "⇟"
+        _ => ""
+    }
+}
+
+priv fn reach_key(key: str) -> str {
+    for c in key.chars() {
+        return match c {
+            3 => "⌤"
+            8 | 127 => "⌫"
+            9 => "⇥"
+            13 => "↩"
+            27 => "⎋"
+            32 => "Space"
+            0xF700 => "↑"
+            0xF701 => "↓"
+            0xF702 => "←"
+            0xF703 => "→"
+            0xF728 => "⌦"
+            0xF729 => "↖"
+            0xF72B => "↘"
+            0xF72C => "⇞"
+            0xF72D => "⇟"
+            n => if n < 32 || (n >= 128 && n < 160) || (n >= 0xE000 && n <= 0xF8FF) { "" } else { key.upper() }
+        }
+    }
+    ""
+}
+
+/// What every script starts with. Names are cut to one line and lines stop before they are too much
+/// to read. A refusal is told apart from a program that is only busy.
+priv const REACH_COMMON: str = """
+ObjC.import("AppKit");
+const clean = (s, most) => (s === null || s === undefined ? "" : String(s)).slice(0, most || 300).replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029]+/g, " ").replace(/[\\ud800-\\udfff]/gu, "");
+const address = u => u && String(u).length <= 4000 ? clean(u, 4000) : "";
+const attempt = (f, other) => { try { return f(); } catch (e) { return other; } };
+const problem = e => e && e.errorNumber === -1743 ? "automation" : e && (e.errorNumber === -25211 || /assistive/i.test(String(e.message))) ? "access" : "other";
+const lines = rows => { let room = 1200000; return rows.map(r => JSON.stringify(r)).filter(l => (room -= l.length + 1) > 0).join("\\n"); };
+"""
+
+/// The browsers that can list their tabs. Asking whether one is open never opens it.
+priv const REACH_BROWSERS: str = """
+const BROWSERS = { "Safari": "com.apple.Safari", "Google Chrome": "com.google.Chrome", "Arc": "company.thebrowser.Browser", "Brave Browser": "com.brave.Browser", "Microsoft Edge": "com.microsoft.edgemac", "Vivaldi": "com.vivaldi.Vivaldi" };
+const isOpen = name => $$.NSRunningApplication.runningApplicationsWithBundleIdentifier(BROWSERS[name]).js.length > 0;
+"""
+
+/// Each browser is asked by itself, so one that refuses doesn't lose the others. Private windows stay private.
+priv const REACH_TABS: str = """
+function tabsOf(app, name) {
+  const rows = [];
+  app.windows.id().forEach((id, w) => {
+    try {
+      const win = app.windows[w];
+      if (name !== "Safari" && attempt(() => win.mode(), "") === "incognito") return;
+      const urls = win.tabs.url();
+      const titles = name === "Safari" ? win.tabs.name() : win.tabs.title();
+      urls.forEach((u, i) => rows.push({ title: clean(titles[i]), url: address(u), app: name, window: String(id), tab: i }));
+    } catch (e) {
+      if (problem(e) !== "other") throw e;
+    }
+  });
+  return rows;
+}
+function run() {
+  let rows = [];
+  for (const name of Object.keys(BROWSERS)) {
+    try {
+      if (isOpen(name)) rows = rows.concat(tabsOf(Application(BROWSERS[name]), name));
+    } catch (e) {
+      rows.push({ app: name, problem: problem(e) });
+    }
+  }
+  return lines(rows);
+}
+"""
+
+/// Finds the tab again by its address first, since tabs move. Only the very same address is ever closed.
+priv const REACH_TAB_DO: str = """
+function findTab(app, id, at, url, exact) {
+  const ids = app.windows.id().map(String);
+  const urls = w => attempt(() => app.windows[w].tabs.url().map(address), []);
+  const here = ids.indexOf(id);
+  const mine = here < 0 ? [] : urls(here);
+  if (at < mine.length && mine[at] === url) return [here, at];
+  if (url) {
+    const order = [here].concat(ids.map((_, w) => w).filter(w => w !== here)).filter(w => w >= 0);
+    for (const w of order) {
+      const i = (w === here ? mine : urls(w)).indexOf(url);
+      if (i >= 0) return [w, i];
+    }
+  }
+  if (!exact && at < mine.length) return [here, at];
+  throw new Error("That tab has moved on or closed");
+}
+function run(a) {
+  const [what, name, id, at, url] = a;
+  if (!BROWSERS[name] || !isOpen(name)) throw new Error(name + " isn't open any more");
+  const app = Application(BROWSERS[name]);
+  const [w, t] = findTab(app, id, Number(at), url, what === "close");
+  const win = app.windows[w];
+  if (what === "close") { win.tabs[t].close(); return; }
+  if (name === "Safari") win.currentTab = win.tabs[t];
+  else if (name === "Arc") win.tabs[t].select();
+  else win.activeTabIndex = t + 1;
+  attempt(() => { if (name === "Safari") win.miniaturized = false; else win.minimized = false; });
+  attempt(() => { win.index = 1; });
+  app.activate();
+}
+"""
+
+/// Windows of the apps that have a Dock icon, and nothing after six seconds.
+priv const REACH_WINDOWS: str = """
+function windowsOf(p, app) {
+  const names = p.windows.name();
+  if (!names.length) return [];
+  const kinds = attempt(() => p.windows.subrole(), []);
+  const small = attempt(() => p.windows.attributes.byName("AXMinimized").value(), []);
+  return names.map((n, i) => ({ title: clean(n), app: app.name, bundle: app.path, pid: app.pid, at: i, minimized: small[i] === true, kind: kinds[i] || "AXStandardWindow" }))
+    .filter(r => r.kind === "AXStandardWindow" || r.kind === "AXDialog");
+}
+function run() {
+  const until = Date.now() + 6000;
+  let rows = [];
+  try {
+    const processes = Application("System Events").processes;
+    const pids = processes.unixId();
+    for (const a of $$.NSWorkspace.sharedWorkspace.runningApplications.js) {
+      if (Date.now() > until) break;
+      if (Number(a.activationPolicy) !== 0) continue;
+      const app = { pid: Number(a.processIdentifier), name: clean(a.localizedName.js), path: clean(attempt(() => a.bundleURL.path.js, ""), 1000) };
+      const i = pids.indexOf(app.pid);
+      if (i < 0) continue;
+      try {
+        rows = rows.concat(windowsOf(processes[i], app));
+      } catch (e) {
+        if (problem(e) !== "other") throw e;
+      }
+    }
+  } catch (e) {
+    rows.push({ problem: problem(e) });
+  }
+  return lines(rows);
+}
+"""
+
+/// Shows, minimizes or closes a window, found again by its app and title.
+priv const REACH_WINDOW_DO: str = """
+function run(a) {
+  const [what, pid, at, title] = a;
+  const p = Application("System Events").processes.whose({ unixId: Number(pid) })[0];
+  const names = attempt(() => p.windows.name().map(n => clean(n)), []);
+  const i = names[Number(at)] === title ? Number(at) : names.indexOf(title);
+  if (i < 0) throw new Error("That window has changed or closed");
+  const w = p.windows[i];
+  if (what === "close") { w.buttons.whose({ subrole: "AXCloseButton" })[0].click(); return; }
+  const small = w.attributes.byName("AXMinimized");
+  if (what === "minimize") { small.value = true; return; }
+  attempt(() => { if (small.value()) small.value = false; });
+  w.actions.byName("AXRaise").perform();
+  p.frontmost = true;
+}
+"""
+
+/// Reads whole menus with each question, because asking about items one at a time takes far too long.
+/// Goes three levels down, leaves out the Apple menu, and stops after five seconds with what it has.
+priv const REACH_MENUS: str = """
+const each = (tree, depth, path, f) => (tree || []).forEach((x, i) => depth === 1 ? f(path.concat(i), x) : each((x || [])[0], depth - 1, path.concat(i), f));
+const pick = (tree, path) => path.reduce((t, i, k) => t === undefined || t === null ? undefined : k === 0 ? t[i] : (t[0] || [])[i], tree);
+function readMenu(menu, top, late) {
+  const levels = [], parents = new Set(), rows = [];
+  let items = menu.menuItems;
+  for (let depth = 1; depth <= 3 && !late(); depth++) {
+    const names = attempt(() => items.name(), null);
+    if (!names || (levels[0] && names.length !== levels[0].names.length)) break;
+    let some = false;
+    each(names, depth, [], (path, n) => { if (n) { some = true; if (depth > 1) parents.add(path.slice(0, -1).join()); } });
+    if (!some) break;
+    const about = f => late() ? [] : attempt(f, []);
+    const attribute = n => about(() => items.attributes.byName(n).value());
+    levels.push({ names, on: about(() => items.enabled()), key: attribute("AXMenuItemCmdChar"), mods: attribute("AXMenuItemCmdModifiers"), glyph: attribute("AXMenuItemCmdGlyph") });
+    items = items.menus.menuItems;
+  }
+  levels.forEach((l, k) => each(l.names, k + 1, [], (path, n) => {
+    if (!n || parents.has(path.join())) return;
+    const above = path.map((_, d) => path.slice(0, d + 1));
+    if (above.some((q, d) => pick(levels[d].on, q) === false)) return;
+    const key = pick(l.key, path);
+    rows.push({ order: path, levels: [top].concat(above.map((q, d) => clean(pick(levels[d].names, q)))), key: key ? String(key).slice(0, 4) : "", mods: Number(pick(l.mods, path)) | 0, glyph: Number(pick(l.glyph, path)) | 0 });
+  }));
+  const before = (a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; };
+  return rows.sort((a, b) => before(a.order, b.order)).map(({ order, ...r }) => r);
+}
+function run() {
+  const until = Date.now() + 5000, late = () => Date.now() > until;
+  let rows = [];
+  try {
+    const processes = Application("System Events").processes;
+    const p = processes[processes.frontmost().indexOf(true)];
+    const app = clean(p.name()), pid = p.unixId();
+    const tops = p.menuBars[0].menuBarItems;
+    const names = tops.name();
+    for (let i = 1; i < names.length && rows.length < 2000 && !late(); i++) {
+      rows = rows.concat(attempt(() => readMenu(tops[i].menus[0], clean(names[i]), late), []));
+    }
+    rows = rows.slice(0, 2000).map(r => Object.assign({ app, pid }, r));
+  } catch (e) {
+    rows.push({ problem: problem(e) });
+  }
+  return lines(rows);
+}
+"""
+
+/// Chooses a menu item by the names on the way to it.
+priv const REACH_MENU_DO: str = """
+function run(a) {
+  const p = Application("System Events").processes.whose({ unixId: Number(a[0]) })[0];
+  const named = (list, name) => {
+    const i = list.name().findIndex(n => clean(n) === name);
+    if (i < 0) throw new Error("That menu item isn't there any more");
+    return list[i];
+  };
+  let item = named(p.menuBars[0].menuBarItems, a[1]);
+  for (const name of a.slice(2)) item = named(item.menus[0].menuItems, name);
+  delay(0.08);
+  item.click();
+}
+"""
+
+/// Reads the files browsers keep bookmarks in. Files that are missing or private are passed over.
+priv const REACH_BOOKMARKS: str = """
+const isWeb = u => /^https?:\\/\\//i.test(u);
+function chromium(text, app, put) {
+  const walk = (n, folder, depth) => {
+    if (!n || depth > 40) return;
+    if (n.type === "url") put(n.name, n.url, app, folder);
+    else for (const c of n.children || []) walk(c, depth ? n.name : "", depth + 1);
+  };
+  const roots = JSON.parse(text).roots || {};
+  for (const k of Object.keys(roots)) if (roots[k] && typeof roots[k] === "object") walk(roots[k], "", 0);
+}
+function safari(tree, put) {
+  const walk = (n, folder, depth) => {
+    if (!n || depth > 40) return;
+    if (n.URLString) put((n.URIDictionary || {}).title, n.URLString, "Safari", folder);
+    const name = { "com.apple.ReadingList": "Reading List", "BookmarksBar": "", "BookmarksMenu": "" }[n.Title];
+    for (const c of n.Children || []) walk(c, name === undefined ? n.Title || "" : name, depth + 1);
+  };
+  walk(tree, "", 0);
+}
+function run(a) {
+  const home = a[0], rows = [], seen = new Set();
+  const put = (title, url, app, folder) => {
+    const u = address(url);
+    if (!isWeb(u) || seen.has(u) || rows.length >= 3000) return;
+    seen.add(u);
+    rows.push({ title: clean(title), url: u, app, folder: clean(folder, 80) });
+  };
+  attempt(() => safari(ObjC.deepUnwrap($$.NSDictionary.dictionaryWithContentsOfFile(home + "/Library/Safari/Bookmarks.plist")), put));
+  const places = { "Google Chrome": "Google/Chrome", "Arc": "Arc/User Data", "Brave Browser": "BraveSoftware/Brave-Browser", "Microsoft Edge": "Microsoft Edge", "Vivaldi": "Vivaldi" };
+  for (const app of Object.keys(places)) {
+    const base = home + "/Library/Application Support/" + places[app];
+    const inside = attempt(() => $$.NSFileManager.defaultManager.contentsOfDirectoryAtPathError(base, null).js.map(x => x.js), []);
+    for (const profile of inside.filter(n => n === "Default" || /^Profile \\d+$$/.test(n)).sort()) {
+      for (const file of ["Bookmarks", "AccountBookmarks"]) {
+        attempt(() => chromium($$.NSString.stringWithContentsOfFileEncodingError(base + "/" + profile + "/" + file, 4, null).js, app, put));
+      }
+    }
+  }
+  return lines(rows);
+}
+"""
+
+/// A browser locks its history while it runs, so each file is copied to a private folder, read there
+/// and removed at once. The most visited and most recent pages of the last 90 days are kept.
+priv const REACH_HISTORY: str = """
+umask 077
+d=$$(/usr/bin/mktemp -d "$${TMPDIR:-/tmp}/sanguine.XXXXXXXX") || exit 1
+trap '/bin/rm -rf "$$d"' EXIT
+trap 'exit 1' HUP INT TERM
+ask() {
+  [ -r "$$1" ] || return 0
+  for end in "" -wal -journal; do
+    if [ -f "$$1$$end" ]; then /bin/cp -c "$$1$$end" "$$d/h$$end" 2>/dev/null || /bin/cp "$$1$$end" "$$d/h$$end" 2>/dev/null; fi
+  done
+  [ -f "$$d/h" ] && /usr/bin/sqlite3 -batch -init /dev/null "$$d/h" "$$2" 2>/dev/null
+  /bin/rm -f "$$d"/h*
+}
+chromium() {
+  for p in "$$2/Default" "$$2/Profile "*; do
+    ask "$$p/History" "with p as (select title, url, visit_count as n, last_visit_time / 1000000 - 11644473600 as at, cast(strftime('%s', 'now') as integer) as now from urls where hidden = 0 and (url like 'http://%' or url like 'https://%') and length(url) < 2000) select json_object('title', substr(coalesce(title, ''), 1, 300), 'url', url, 'app', '$$1', 'at', at) from p where at > now - 7776000 order by n / (1.0 + max(now - at, 0) / 86400.0) desc limit 500;"
+  done
+}
+s="$$1/Library/Application Support"
+ask "$$1/Library/Safari/History.db" "with p as (select v.title as title, i.url as url, i.visit_count as n, cast(max(v.visit_time) as integer) + 978307200 as at, cast(strftime('%s', 'now') as integer) as now from history_items i join history_visits v on v.history_item = i.id where (i.url like 'http://%' or i.url like 'https://%') and length(i.url) < 2000 group by i.id) select json_object('title', substr(coalesce(title, ''), 1, 300), 'url', url, 'app', 'Safari', 'at', at) from p where at > now - 7776000 order by n / (1.0 + max(now - at, 0) / 86400.0) desc limit 500;"
+chromium "Google Chrome" "$$s/Google/Chrome"
+chromium "Arc" "$$s/Arc/User Data"
+chromium "Brave Browser" "$$s/BraveSoftware/Brave-Browser"
+chromium "Microsoft Edge" "$$s/Microsoft Edge"
+chromium "Vivaldi" "$$s/Vivaldi"
+exit 0
+"""

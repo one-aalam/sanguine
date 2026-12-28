@@ -1,0 +1,37 @@
+/// Times what happens on each key, with no extensions and with two hundred.
+///
+///   blood run --release sanguine.speed.main
+namespace sanguine.speed
+
+priv fn state_with(extensions: u64) -> sanguine.State {
+    let s = sanguine.State { paths: sanguine.Paths.under("/Users/you"), now: 1_798_459_200 }
+    let first = ["Super", "Open", "Visual", "Adobe", "Final", "Smart", "Micro", "Google", "Little", "Deep"]
+    let second = ["Editor", "Player", "Studio", "Notes", "Mail", "Chat", "Draw", "Sync", "Board", "Reader"]
+    for i in 0..300 { let name = "${first[i % 10]} ${second[(i / 10) % 10]} ${i / 100 + 1}"; s.apps.push(sanguine.app_item("/Applications/$name.app", name)) }
+    for i in 0..extensions {
+        let commands: Vec<sanguine.ExtCommand> = []
+        for j in 0..5u64 { commands.push(sanguine.ExtCommand { id: "c$j", title: "${second[(i + j) % 10]} Tool $i ${first[(i * j) % 10]}", keywords: "alpha beta gamma" }) }
+        s.extensions.push(sanguine.Extension { id: "e$i", folder: "/x", manifest: sanguine.Manifest { name: "Extension $i", run: ["./x"], commands } })
+    }
+    s.rebuild()
+    s.reset()
+    s
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    for extensions in [0u64, 200] {
+        let s = state_with(extensions)
+        let times: Vec<u64> = []
+        for _round in 0..40 {
+            for typed in ["s", "st", "stu", "stud", "studio", "vis stu", "note", "12*3", "xyzzy", ""] {
+                let cmds = ui.Cmds.new<sanguine.Msg>()
+                let from = std.sys.Clock.now()
+                sanguine.on(mut s, .Typed(typed.clone()), mut cmds)
+                times.push(std.sys.Clock.now() - from)
+            }
+        }
+        times.sort()
+        std.sys.Stdio.write_out("$extensions extensions, ${s.catalog.len()} things to search: half of keys under ${times[times.len() / 2] / 1000} µs, 99 in 100 under ${times[times.len() * 99 / 100] / 1000} µs\n")?
+    }
+    0
+}

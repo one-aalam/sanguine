@@ -1,0 +1,31 @@
+/// Sanguine: a calm, quick launcher for the Mac.
+Package {
+    name: "sanguine"
+    version: "0.2.0"
+    toolchain: "0.0.25"
+    src: "src"
+    entry: "sanguine.main"
+    // The program itself asks for these in `main`; tests start small programs of their own.
+    test_caps: [.Env, .Fs, .Process, .Stdio]
+    deps: [
+        // `ui` draws through native code. The callback redraws while a window is being resized.
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "fuzzy", source: .Blood }
+        Dep { name: "image", source: .Blood }
+    ]
+    // Sanguine's own native half: see native/sanguine_mac.m.
+    ffi: Ffi {
+        symbols: ["sg_*"]
+        common: Link { include_dirs: ["native"] }
+        macos: Link {
+            c_sources: ["native/sanguine_mac.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "ApplicationServices", "ServiceManagement"]
+        }
+        linux: Link { c_sources: ["native/sanguine_stub.c"] }
+    }
+}

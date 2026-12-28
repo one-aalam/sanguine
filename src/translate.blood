@@ -1,0 +1,289 @@
+/// Translation by MyMemory (mymemory.translated.net), a free service that needs no account.
+/// Words are sent only when someone presses Return on the row that says so.
+namespace sanguine
+
+/// MyMemory refuses longer requests. It counts bytes: a letter is one in English, three in Hindi.
+priv const TRANSLATE_LIMIT: u64 = 500
+
+/// Rows that can be found by name.
+pub fn translate_commands() -> Vec<Item> {
+    let item = Item.simple("command:translate", "Translate", "Try “hello in italian”, or “translate good morning to japanese”", .Command, .Symbol("translate"), "Start", .Fill("translate "))
+    item.keywords = "language translation dictionary words meaning"
+    [item]
+}
+
+/// Words to translate, as `translate:it:hello` carries them. An empty `from` lets MyMemory
+/// recognize the language; otherwise the id reads `translate:fr|it:bonjour`.
+@derive(Eq, Show)
+priv struct TranslateAsk { from: str = "", to: str, words: str }
+
+/// One row that offers the translation. Nothing goes online here.
+pub fn translate_now(query: str, facts: Facts) -> Vec<Item> {
+    let _ = facts
+    if query.len() < 6 || query.len() > 6000 { return [] }
+    let ask = translate_asked(query) ?? { return [] }
+    let into = translate_name(ask.to)
+    if ask.words.len() > TRANSLATE_LIMIT {
+        return [Item.note("translate:long", "That's Too Long to Translate at Once", "MyMemory takes about 500 letters, or about 160 in scripts such as Hindi or Japanese. Try a part of it", "translate")]
+    }
+    let pair = if ask.from.is_empty() { ask.to.clone() } else { "${ask.from}|${ask.to}" }
+    [Item.simple("translate:ask", "Translate “${translate_short(ask.words)}” into $into", "Return sends these words to MyMemory, a translation website", .Answer, .Symbol("translate"), "Translate", .Enter(.Tool { id: "translate:$pair:${ask.words}" }))]
+}
+
+/// Asks MyMemory. The words travel as one argument, and only over https.
+pub fn translate_source(id: str, query: str, facts: Facts) -> Option<Source> {
+    let _ = query
+    let _ = facts
+    let ask = translate_from_id(id) ?? { return .None }
+    let source = Source { title: "Into ${translate_name(ask.to)}", hint: "Choose one to copy", timeout_ms: 10000 }
+    if ask.words.len() > TRANSLATE_LIMIT { return .Some(source) }
+    let from = if ask.from.is_empty() { "Autodetect" } else { ask.from.clone() }
+    // `-q` comes first so a personal curl settings file can't change where this goes.
+    source.argv = ["/usr/bin/curl", "-q", "-sS", "--proto", "=https", "--max-time", "8", "-G", "--data-urlencode", "q=${ask.words}", "--data-urlencode", "langpair=$from|${ask.to}", "https://api.mymemory.translated.net/get"]
+    .Some(source)
+}
+
+/// Reads MyMemory's reply: the translation, a few others people have used, and a way to check it.
+pub fn translate_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    let _ = facts
+    let ask = translate_from_id(id) ?? { return [] }
+    let link = translate_link(ask)
+    if out.trim().is_empty() { return [translate_problem("Couldn't Reach MyMemory", "Check that this Mac is online, then try again"), link] }
+    let reply = (try std.json.Value.parse(out)).ok() ?? { return [translate_problem("MyMemory Sent Something Unexpected", "It may be busy. Try again in a minute"), link] }
+    let data = (try reply.get("responseData")).ok() ?? std.json.Value.Null
+    let words = dev_html_plain(translate_field(data, "translatedText")).trim()
+    let status = translate_field(reply, "responseStatus")
+    let shout = words.upper()
+    // Failures arrive as words in capitals, sometimes in the place of the translation.
+    let failed = (!status.is_empty() && status != "200") || shout.starts_with("MYMEMORY WARNING") || translate_true(reply, "quotaFinished")
+    if failed {
+        let details = translate_field(reply, "responseDetails").upper()
+        let (title, about) = translate_failure("$shout $details", status, ask)
+        return [translate_problem(title, about), link]
+    }
+    if words.is_empty() { return [translate_problem("No Translation Came Back", "Try fewer words, or other ones"), link] }
+    let found = if ask.from.is_empty() { translate_field(data, "detectedLanguage") } else { ask.from.clone() }
+    let into = translate_name(ask.to)
+    let from = translate_name(found)
+    let rows: Vec<Item> = [translate_row(0, words, if from.is_empty() { into.clone() } else { "$into, from $from" }, ask.to)]
+    let seen: Vec<str> = [words.lower()]
+    if (try reply.get("matches")).ok() is .Some(.List { items }) {
+        for i in 0..items.len() {
+            if rows.len() >= 5 { break }
+            let one = items.get(i)
+            // Matches for other sentences are left out: they translate something nobody asked.
+            if dev_html_plain(translate_field(one, "segment")).trim().lower() != ask.words.lower() { continue }
+            let other = dev_html_plain(translate_field(one, "translation")).trim()
+            if other.is_empty() || seen.contains(other.lower()) { continue }
+            seen.push(other.lower())
+            rows.push(translate_row(rows.len(), other, "Another way to say it", ask.to))
+        }
+    }
+    rows.push(link)
+    rows
+}
+
+/// A string or a number as text. MyMemory writes its status both ways.
+priv fn translate_field(v: std.json.Value, key: str) -> str {
+    match (try v.get(key)).ok() {
+        .Some(.Str { value }) => value.clone()
+        .Some(.Number { value }) => value.text.clone()
+        _ => ""
+    }
+}
+
+priv fn translate_true(v: std.json.Value, key: str) -> bool { (try v.get(key)).ok() is .Some(.Bool { value }) && value }
+
+priv fn translate_failure(said: str, status: str, ask: TranslateAsk) -> (str, str) {
+    let into = translate_name(ask.to)
+    if said.contains("DISTINCT LANGUAGES") { return ("That Is Already in $into", "Name another language, such as “${translate_short(ask.words)} in ${if ask.to == "en" { "french" } else { "english" }}”") }
+    if said.contains("ALL AVAILABLE FREE") || said.contains("QUOTA") || status == "429" { return ("That's All for Today", "MyMemory allows about 5,000 free letters a day. It starts again tomorrow") }
+    if said.contains("LENGTH LIMIT") { return ("That's Too Long to Translate at Once", "Try a part of it") }
+    if said.contains("INVALID") && said.contains("LANGUAGE") { return ("MyMemory Can't Translate This Pair", "It doesn't offer $into for these words") }
+    ("MyMemory Couldn't Translate That", "Try again in a minute, or use other words")
+}
+
+priv fn translate_problem(title: str, about: str) -> Item { Item.note("translate:problem", title, about, "exclamationmark.triangle") }
+
+/// Finds a voice for the language and reads the words from its input, so they can't be taken for
+/// an option. The same region is best (`pt-BR`, or `fr-FR` when none is named), then any voice for
+/// the language. English asks for Britain because the joke voices, such as Bad News, are American.
+/// Voices with a bracket in their name are the playful ones, so they come last.
+priv const TRANSLATE_SAY: str = """
+v=$$(/usr/bin/say -v '?' | /usr/bin/awk -v want="$$1" '
+  BEGIN { lang = want; sub(/-.*/, "", lang); if (lang == want) want = (lang == "en") ? "en-GB" : lang "-" toupper(lang) }
+  match($$0, / [a-z][a-z][a-z]?[_-][A-Za-z0-9]+ +#/) {
+    code = substr($$0, RSTART + 1); sub(/ .*/, "", code); sub(/_/, "-", code)
+    short = code; sub(/-.*/, "", short)
+    if (short != lang) next
+    name = substr($$0, 1, RSTART); sub(/ +$$/, "", name)
+    if (name ~ /[(]/) { if (playful == "") playful = name }
+    else if (code == want) { if (same == "") same = name }
+    else if (near == "") near = name
+  }
+  END { print (same != "" ? same : near != "" ? near : playful) }')
+if [ -n "$$v" ]; then printf '%s' "$$2" | /usr/bin/say -v "$$v" -f -
+else printf '%s' "$$2" | /usr/bin/say -f -; fi
+"""
+
+priv fn translate_row(n: u64, words: str, about: str, to: str) -> Item {
+    let shown = one_line(words)
+    let item = Item.answer("translate-$n", shown, about, "translate", words)
+        .also("Say It", "speaker.wave.2", .Run { argv: ["/bin/sh", "-c", TRANSLATE_SAY, "say", to.clone(), words.clone()], said: "", again: false })
+    if words.len() > 60 { item.detail = words.clone() }
+    item
+}
+
+/// Opens the same words in Google Translate, for a second opinion. Choosing it sends them there.
+priv fn translate_link(ask: TranslateAsk) -> Item {
+    let text: str = ""
+    std.enc.push_percent(mut text, ask.words, .Component)
+    let from = if ask.from.is_empty() { "auto" } else { translate_google(ask.from) }
+    Item.simple("translate:google", "Open in Google Translate", "Sends these words to Google, in your browser", .Link, .Symbol("safari"), "Open", .Url("https://translate.google.com/?sl=$from&tl=${translate_google(ask.to)}&text=$text&op=translate"))
+}
+
+/// Google writes a few languages its own way.
+priv fn translate_google(code: str) -> str {
+    match code {
+        "he" => "iw"
+        "jv" => "jw"
+        "nb" => "no"
+        "fil" => "tl"
+        "gaz" => "om"
+        "ayr" => "ay"
+        "kmr" => "ku"
+        "zh-HK" => "zh-TW"
+        "zh-CN" | "zh-TW" | "fr-CA" => code.clone()
+        _ => translate_primary(code)
+    }
+}
+
+/// `pt` for `pt-BR`.
+priv fn translate_primary(code: str) -> str { code[0..(try code.find("-")).ok() ?? code.len()].clone() }
+
+/// Words short enough for a title, never cut through a character.
+priv fn translate_short(words: str) -> str {
+    let line = one_line(words)
+    let at: u64 = 0
+    let n: u64 = 0
+    while at < line.len() {
+        if n == 40 { return "${line[0..at].trim()}…" }
+        at = std.text.next_grapheme(line, at)
+        n += 1
+    }
+    // `one_line` stops early too.
+    if line.len() > 120 && words.len() > line.len() { "$line…" } else { line }
+}
+
+priv fn translate_from_id(id: str) -> Option<TranslateAsk> {
+    if !id.starts_with("translate:") { return .None }
+    let cut = (try id.find_from(":", 10)).ok() ?? { return .None }
+    let pair = id[10..cut].clone()
+    let words = id[cut + 1..id.len()].trim()
+    let bar = (try pair.find("|")).ok()
+    let from = if bar is .Some(b) { pair[0..b].clone() } else { "" }
+    let to = if bar is .Some(b) { pair[b + 1..pair.len()].clone() } else { pair.clone() }
+    // Only languages from the table below are ever put in a request.
+    if words.is_empty() || translate_name(to).is_empty() || (bar is .Some(_) && translate_name(from).is_empty()) { return .None }
+    .Some(TranslateAsk { from, to, words })
+}
+
+// Reading the phrase
+
+/// Works out what should be translated and into what, or nothing for an ordinary search.
+priv fn translate_asked(query: str) -> Option<TranslateAsk> {
+    let text = query.trim()
+    let low = text.ascii_lower_str()
+    if low.starts_with("translate ") { return translate_command(text[10..text.len()].trim()) }
+    for start in ["how do you say ", "how do i say ", "how to say ", "how would you say ", "what is ", "what's ", "what’s ", "say "] {
+        if low.starts_with(start) {
+            // Without a language these are ordinary words, such as `say hello`.
+            return translate_split(text[start.len()..text.len()].trim(), [" in ", " into "])
+        }
+    }
+    let ask = translate_split(text, [" in "]) ?? { return .None }
+    if translate_not_words(ask.words.ascii_lower_str()) { return .None }
+    .Some(ask)
+}
+
+/// What follows the word `translate`. Without a language it is into English.
+priv fn translate_command(text: str) -> Option<TranslateAsk> {
+    if text.is_empty() { return .None }
+    // `pain from french to english` says both, and `pain from french` only the first.
+    let whole = translate_split(text, [" to ", " into ", " in "])
+    let to = "en"
+    let rest = text.clone()
+    if whole is .Some(w) { to = w.to.clone(); rest = w.words.clone() }
+    let low = rest.ascii_lower_str()
+    if (try low.rfind(" from ")).ok() is .Some(at) && at > 0 {
+        if translate_code(low[at + 6..low.len()].trim()) is .Some(from) {
+            if from != to { return .Some(TranslateAsk { from, to, words: translate_unquoted(rest[0..at]) }) }
+        }
+    }
+    let words = translate_unquoted(rest)
+    if words.is_empty() { .None } else { .Some(TranslateAsk { to, words }) }
+}
+
+/// Cuts at the last of `marks` that has exactly a language's name after it.
+priv fn translate_split(text: str, marks: [str]) -> Option<TranslateAsk> {
+    let low = text.ascii_lower_str()
+    for mark in marks {
+        let at = (try low.rfind(mark)).ok() ?? continue
+        let name = low[at + mark.len()..low.len()].trim()
+        while name.ends_with("?") || name.ends_with(".") || name.ends_with("!") { name = name[0..name.len() - 1].trim() }
+        let to = translate_code(name) ?? continue
+        let words = translate_unquoted(text[0..at])
+        if words.is_empty() { return .None }
+        return .Some(TranslateAsk { to, words })
+    }
+    .None
+}
+
+/// Takes one pair of quotation marks from around the words.
+priv fn translate_unquoted(text: str) -> str {
+    let t = text.trim()
+    for (open, close) in [("\"", "\""), ("“", "”"), ("'", "'"), ("‘", "’"), ("«", "»")] {
+        if t.len() > open.len() + close.len() && t.starts_with(open) && t.ends_with(close) { return t[open.len()..t.len() - close.len()].trim() }
+    }
+    t
+}
+
+/// Sums, prices, amounts and times belong to other answers.
+priv fn translate_not_words(low: str) -> bool {
+    let c = low.byte(0)
+    if (c >= '0' && c <= '9') || c == '$' || c == '-' || c == '+' || c == '.' || c == '(' || c == '#' || low.starts_with("€") || low.starts_with("£") || low.starts_with("₹") || low.starts_with("¥") { return true }
+    low is "time" | "the time" | "current time" | "time now" | "date" | "the date" | "today" | "now" | "weather" | "the weather"
+}
+
+// Languages
+
+/// Every language as `code=Name`, with other names people type after it. The first name is shown.
+/// The codes are the ones MyMemory takes.
+priv const TRANSLATE_LANGUAGES: str = "en=English;es=Spanish,espanol,español,castilian;es-MX=Mexican Spanish;fr=French,francais,français;fr-CA=Canadian French;de=German,deutsch;de-CH=Swiss German;it=Italian,italiano;pt=Portuguese,portugues,português;pt-BR=Brazilian Portuguese,brazilian;nl=Dutch;nl-BE=Flemish;ru=Russian;uk=Ukrainian;be=Belarusian;pl=Polish;cs=Czech;sk=Slovak;sl=Slovenian,slovene;hr=Croatian;sr-Latn-RS=Serbian (Latin),latin serbian;sr-Cyrl-RS=Serbian,cyrillic serbian,serbian cyrillic;bs=Bosnian;mk=Macedonian;bg=Bulgarian;ro=Romanian,moldovan;hu=Hungarian;el=Greek;grc=Ancient Greek,classical greek;la=Latin;sq=Albanian;tr=Turkish;az=Azerbaijani,azeri;hy=Armenian;ka=Georgian;he=Hebrew;yi=Yiddish;ar=Arabic;ar-EG=Egyptian Arabic;ar-MA=Moroccan Arabic,darija;fa=Persian,farsi;prs=Dari;ps=Pashto,pushto;kmr=Kurdish,northern kurdish,kurmanji;ckb=Sorani,central kurdish;hi=Hindi;ur=Urdu;bn=Bengali,bangla;pa=Punjabi,panjabi;gu=Gujarati;mr=Marathi;ta=Tamil;te=Telugu;kn=Kannada;ml=Malayalam;or=Odia,oriya;as=Assamese;ne=Nepali;si=Sinhala,sinhalese;sa=Sanskrit;sd=Sindhi;ks=Kashmiri;kok=Konkani;mai=Maithili;bho=Bhojpuri;awa=Awadhi;mag=Magahi;hne=Chhattisgarhi;mni=Manipuri,meitei;sat=Santali;lus=Mizo;dv=Maldivian,dhivehi,divehi;dz=Dzongkha;bo=Tibetan;zh-CN=Chinese,mandarin,simplified chinese,chinese simplified,mandarin chinese;zh-TW=Traditional Chinese,chinese traditional,taiwanese mandarin;zh-HK=Hong Kong Chinese;ja=Japanese;ko=Korean;vi=Vietnamese;th=Thai;lo=Lao,laotian;km=Khmer,cambodian;my=Burmese;id=Indonesian,bahasa indonesia;ms=Malay,bahasa melayu;jv=Javanese;su=Sundanese;ban=Balinese;min=Minangkabau;ace=Acehnese;tl=Tagalog;fil=Filipino;ceb=Cebuano;ilo=Ilocano;hil=Hiligaynon;war=Waray;mn=Mongolian;kk=Kazakh;ky=Kyrgyz,kirghiz;uz=Uzbek;tg=Tajik;tk=Turkmen;tt=Tatar;ba=Bashkir;ug=Uyghur,uighur;sv=Swedish;nb=Norwegian,norwegian bokmål,norwegian bokmal,bokmål,bokmal;nn=Norwegian Nynorsk,nynorsk;da=Danish;fi=Finnish;is=Icelandic;fo=Faroese;et=Estonian;lv=Latvian;ltg=Latgalian;lt=Lithuanian;ga=Irish,gaeilge;gd=Scottish Gaelic,scots gaelic;gv=Manx;cy=Welsh;br=Breton;eu=Basque;ca=Catalan;gl=Galician;ast=Asturian;an=Aragonese;oc=Occitan;sc=Sardinian;scn=Sicilian;vec=Venetian;lmo=Lombard;lij=Ligurian;fur=Friulian;roh=Romansh;lb=Luxembourgish;li=Limburgish;szl=Silesian;mt=Maltese;eo=Esperanto;af=Afrikaans;sw=Swahili,kiswahili;am=Amharic;ti=Tigrinya;gaz=Oromo;so=Somali;ha=Hausa;yo=Yoruba;ig=Igbo;zu=Zulu,isizulu;xh=Xhosa,isixhosa;st=Sesotho,southern sotho;tn=Tswana,setswana;ts=Tsonga;ss=Swati;sn=Shona;ny=Chichewa,nyanja,chewa;rw=Kinyarwanda;rn=Kirundi;lg=Luganda;ln=Lingala;kg=Kongo;bm=Bambara;wo=Wolof;ee=Ewe;tw=Twi;ak=Akan;mg=Malagasy;mfe=Mauritian Creole,morisyen;kea=Cape Verdean Creole,kabuverdianu;ht=Haitian Creole,haitian;jam=Jamaican Patois,jamaican creole,patois;pap=Papiamento,papiamentu;qu=Quechua;ayr=Aymara;gn=Guarani;chr=Cherokee;haw=Hawaiian;mi=Maori,māori;sm=Samoan;to=Tongan;ty=Tahitian;fj=Fijian;tpi=Tok Pisin;bi=Bislama;hmn=Hmong"
+
+/// The code for a language's name, written in small letters. Codes themselves don't count:
+/// `in it` and `in no` are ordinary words.
+priv fn translate_code(name: str) -> Option<str> {
+    if name.len() < 2 || name.len() > 30 { return .None }
+    for line in TRANSLATE_LANGUAGES.split_views(";") {
+        let eq = (try line.find("=")).ok() ?? continue
+        for one in line[eq + 1..line.len()].clone().split(",") {
+            if one.eq_ignore_ascii_case(name) { return .Some(line[0..eq].clone()) }
+        }
+    }
+    .None
+}
+
+/// The name to show for a code, also when it carries a region this table doesn't list.
+priv fn translate_name(code: str) -> str {
+    if code.is_empty() { return "" }
+    let short = translate_primary(code)
+    let near: str = ""
+    for line in TRANSLATE_LANGUAGES.split_views(";") {
+        let eq = (try line.find("=")).ok() ?? continue
+        let end = (try line.find(",")).ok() ?? line.len()
+        if line[0..eq].eq_ignore_ascii_case(code) { return line[eq + 1..end].clone() }
+        if near.is_empty() && line[0..eq] == short { near = line[eq + 1..end].clone() }
+    }
+    near
+}

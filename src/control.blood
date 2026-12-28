@@ -1,0 +1,1206 @@
+/// Sound, brightness, windows in plain words, facts about this Mac, Shortcuts and what comes next.
+namespace sanguine
+
+// ---- scripts -------------------------------------------------------------------------------
+
+/// Puts windows where they were asked for. The first argument says how to read the rest:
+///
+///     place NAME X Y W H ...     an empty name is the window in front
+///     split WORD WORD ...        two app names with no clear end; open apps decide where to cut
+///     next NAME                  the next display, keeping the window's share of the screen
+priv const CONTROL_WINDOWS: str = """
+ObjC.import("AppKit");
+ObjC.import("stdlib");
+function plain(s) { return String(s || "").toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim(); }
+function score(name, typed) {
+  if (!name || !typed) return 0;
+  if (name === typed) return 5;
+  if (name.startsWith(typed)) return 4;
+  if ((" " + name).includes(" " + typed)) return 3;
+  if (name.includes(typed)) return 2;
+  return name.replace(/ /g, "").includes(typed.replace(/ /g, "")) ? 1 : 0;
+}
+function find(apps, typed) {
+  const want = plain(typed);
+  let best = { at: -1, score: 0 };
+  apps.forEach((a, at) => { for (const n of a.names) { const s = score(n, want); if (s > best.score) best = { at, score: s }; } });
+  return best;
+}
+function cut(apps, words) {
+  let best = null;
+  for (let i = 1; i < words.length; i++) {
+    const a = find(apps, words.slice(0, i).join(" ")), b = find(apps, words.slice(i).join(" "));
+    if (a.at < 0 || b.at < 0 || a.at === b.at) continue;
+    if (!best || a.score + b.score > best.score) best = { score: a.score + b.score, names: [words.slice(0, i).join(" "), words.slice(i).join(" ")] };
+  }
+  return best && best.names;
+}
+function screenAt(areas, cx, cy) {
+  const i = areas.findIndex(r => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h);
+  return i < 0 ? 0 : i;
+}
+function share(r, x, y, w, h) { return { at: [Math.round(r.x + r.w * x), Math.round(r.y + r.h * y)], size: [Math.round(r.w * w), Math.round(r.h * h)] }; }
+function moved(from, to, x, y, w, h) {
+  const fw = Math.min(1, w / from.w), fh = Math.min(1, h / from.h);
+  const fx = Math.min(1 - fw, Math.max(0, (x - from.x) / from.w)), fy = Math.min(1 - fh, Math.max(0, (y - from.y) / from.h));
+  return share(to, fx, fy, fw, fh);
+}
+function stop(text) {
+  $.NSFileHandle.fileHandleWithStandardError.writeData($$(text + "\\n").dataUsingEncoding(4));
+  $.exit(1);
+}
+function openApps() {
+  return $.NSWorkspace.sharedWorkspace.runningApplications.js.filter(a => a.activationPolicy == 0).map(a => {
+    const url = a.bundleURL, file = url.isNil() ? "" : String(url.lastPathComponent.js).replace(/\\.app$/, "");
+    return { pid: a.processIdentifier, names: [plain(a.localizedName.js), plain(file)] };
+  });
+}
+function run(a) {
+  const events = Application("System Events");
+  const all = $.NSScreen.screens.js, top = all[0].frame.size.height;
+  const areas = all.map(s => { const v = s.visibleFrame; return { x: v.origin.x, y: top - v.origin.y - v.size.height, w: v.size.width, h: v.size.height }; });
+  const apps = a.slice(1).some(x => x !== "") ? openApps() : [];
+  const windowOf = name => {
+    let p;
+    if (name === "") p = events.processes.whose({ frontmost: true })[0];
+    else {
+      const hit = find(apps, name);
+      if (hit.at < 0) stop("No open app is called " + name);
+      p = events.processes.whose({ unixId: apps[hit.at].pid })[0];
+      if (!p.visible()) p.visible = true;
+    }
+    const list = p.windows();
+    if (!list.length) stop((name || "The app in front") + " has no open window");
+    const w = list.find(x => { try { return x.subrole() === "AXStandardWindow"; } catch (e) { return false; } }) || list[0];
+    try { const m = w.attributes.byName("AXMinimized"); if (m.value()) m.value = false; } catch (e) {}
+    return { p, w, named: name !== "" };
+  };
+  const put = (w, r) => { w.position = r.at; w.size = r.size; w.position = r.at; };
+  const screenOf = w => { const [x, y] = w.position(), [ww, wh] = w.size(); return screenAt(areas, x + ww / 2, y + wh / 2); };
+  if (a[0] === "next") {
+    if (areas.length < 2) stop("There is only one display");
+    const t = windowOf(a[1]), from = screenOf(t.w), [x, y] = t.w.position(), [w, h] = t.w.size();
+    put(t.w, moved(areas[from], areas[(from + 1) % areas.length], x, y, w, h));
+    if (t.named) t.p.frontmost = true;
+    return "";
+  }
+  let asked = [];
+  if (a[0] === "split") {
+    const names = cut(apps, a.slice(1));
+    if (!names) stop("Those aren't two open apps");
+    asked = [[names[0], 0, 0, 0.5, 1], [names[1], 0.5, 0, 0.5, 1]];
+  } else for (let i = 1; i + 4 < a.length; i += 5) asked.push([a[i], ...a.slice(i + 1, i + 5).map(Number)]);
+  const found = asked.map(x => windowOf(x[0]));
+  const area = areas[screenOf(found[0].w)];
+  found.forEach((t, i) => put(t.w, share(area, ...asked[i].slice(1))));
+  for (const t of found.reverse()) if (t.named) t.p.frontmost = true;
+  return "";
+}
+"""
+
+/// Makes a reminder. A time on the clock was worked out with today's offset from UTC, so it is put
+/// right here when the clocks change before then.
+priv const CONTROL_REMIND: str = """
+function due(at, zone) {
+  if (at === "none") return null;
+  const d = new Date(Number(at) * 1000);
+  if (zone === "") return d;
+  const drift = -d.getTimezoneOffset() * 60 - Number(zone);
+  return new Date((Number(at) - drift) * 1000);
+}
+function run(a) {
+  const app = Application("Reminders"), props = { name: a[2] }, when = due(a[0], a[1]);
+  if (when) { props.dueDate = when; props.remindMeDate = when; }
+  app.defaultList.reminders.push(app.Reminder(props));
+  return "";
+}
+"""
+
+/// Prints the events of today and tomorrow as JSON. When someone has said no to calendar access,
+/// that is the answer: Calendar is only asked when macOS could not put the question at all.
+priv const CONTROL_TODAY: str = """
+ObjC.import("EventKit");
+ObjC.import("Foundation");
+function text(v) { try { const s = v.js; return typeof s === "string" ? s.slice(0, 6000) : ""; } catch (e) { return ""; } }
+function ordered(list) { return list.sort((a, b) => a.start - b.start || (a.all_day ? 1 : 0) - (b.all_day ? 1 : 0)); }
+function range(now) { return [now, new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2)]; }
+function status() { return Number($.EKEventStore.authorizationStatusForEntityType(0)); }
+function ask() {
+  let answered = false;
+  const store = $.EKEventStore.alloc.init;
+  store.requestFullAccessToEventsWithCompletion((ok, err) => { answered = true; });
+  for (let i = 0; i < 400 && !answered && status() === 0; i++) $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
+}
+function fromStore(from, to) {
+  const store = $.EKEventStore.alloc.init, date = d => $.NSDate.dateWithTimeIntervalSince1970(d.getTime() / 1000);
+  const found = store.eventsMatchingPredicate(store.predicateForEventsWithStartDateEndDateCalendars(date(from), date(to), $$()));
+  return (found.js || []).filter(e => Number(e.status) !== 3).map(e => ({
+    title: text(e.title), start: Math.floor(e.startDate.timeIntervalSince1970), end: Math.floor(e.endDate.timeIntervalSince1970),
+    all_day: !!e.allDay, calendar: text(e.calendar.title), place: text(e.location), notes: text(e.notes),
+    url: e.URL.isNil() ? "" : text(e.URL.absoluteString)
+  }));
+}
+function fromCalendar(from, to) {
+  const midnight = new Date(from.getFullYear(), from.getMonth(), from.getDate()), out = [];
+  for (const c of Application("Calendar").calendars()) {
+    const name = c.name();
+    for (const e of c.events.whose({ _and: [{ startDate: { _greaterThan: midnight } }, { startDate: { _lessThan: to } }] })()) {
+      const p = e.properties();
+      out.push({ title: p.summary || "", start: Math.floor(p.startDate / 1000), end: Math.floor(p.endDate / 1000), all_day: !!p.alldayEvent, calendar: name, place: p.location || "", notes: (p.description || "").slice(0, 6000), url: p.url || "" });
+    }
+  }
+  return out;
+}
+function run() {
+  const [from, to] = range(new Date());
+  if (status() === 0) { try { ask(); } catch (e) {} }
+  const s = status();
+  if (s === 3) return JSON.stringify({ access: "full", events: ordered(fromStore(from, to)) });
+  if (s !== 0) return JSON.stringify({ access: "denied", events: [] });
+  return JSON.stringify({ access: "partial", events: ordered(fromCalendar(from, to)) });
+}
+"""
+
+/// Raw facts under headings, all from programs that answer at once. One word narrows it to one.
+priv const CONTROL_ABOUT: str = """
+exec 2>/dev/null
+only=$$1
+want() { [ -z "$$only" ] || [ "$$only" = "$$1" ]; }
+if want battery; then echo "== battery"; /usr/bin/pmset -g batt; fi
+if want storage; then echo "== storage"; /bin/df -k /System/Volumes/Data; fi
+if want memory; then echo "== memory"; /usr/sbin/sysctl -n hw.memsize; /usr/bin/vm_stat; fi
+if want address; then
+  echo "== ports"; /usr/sbin/networksetup -listallhardwareports
+  echo "== interfaces"; /sbin/ifconfig
+  echo "== route"; /sbin/route -n get default
+fi
+if want wifi; then
+  echo "== wifi"
+  port=$$(/usr/sbin/networksetup -listallhardwareports | /usr/bin/awk '/^Hardware Port: Wi-Fi/ { getline; print $$2; exit }')
+  [ -n "$$port" ] && /usr/sbin/ipconfig getsummary "$$port" | /usr/bin/sed -n 's/^ *SSID : //p'
+fi
+if want uptime; then echo "== uptime"; /usr/sbin/sysctl -n kern.boottime; fi
+if want macos; then echo "== macos"; /usr/bin/sw_vers; fi
+exit 0
+"""
+
+/// Hands the minutes to a Shortcut as a small text file, which is the documented way in.
+priv const CONTROL_FOCUS: str = """
+d=$$(/usr/bin/mktemp -d) || exit 1
+printf '%s' "$$1" > "$$d/minutes.txt"
+/usr/bin/shortcuts run "$$2" --input-path "$$d/minutes.txt"
+s=$$?
+/bin/rm -rf "$$d"
+exit $$s
+"""
+
+/// The Shortcut someone makes to have Focus turned on; macOS offers programs no other way.
+priv const CONTROL_FOCUS_NAME: str = "Sanguine Focus"
+
+priv const CONTROL_VOLUME: str = "on run argv\nset n to (item 1 of argv) as integer\nset volume output volume n\nif n > 0 then set volume output muted false\nend run"
+priv const CONTROL_INPUT: str = "on run argv\nset volume input volume ((item 1 of argv) as integer)\nend run"
+priv const CONTROL_BRIGHTNESS: str = "on run argv\ntell application \"System Events\"\nrepeat 16 times\nkey code 145\nend repeat\nrepeat ((item 1 of argv) as integer) times\nkey code 144\nend repeat\nend tell\nend run"
+
+/// Only the wakefulness Sanguine asked for is ended, never one another program is holding.
+priv const CONTROL_LET_SLEEP: str = "/usr/bin/pkill -f '^(/usr/bin/)?caffeinate -d( -)?t [0-9]+$$' || true"
+
+priv fn control_script(script: str) -> Vec<str> { ["/usr/bin/osascript", "-l", "JavaScript", "-e", script.clone()] }
+priv fn control_shell(script: str, name: str) -> Vec<str> { ["/bin/sh", "-c", script.clone(), name.clone()] }
+
+// ---- words ---------------------------------------------------------------------------------
+
+/// One typed word in lower case, and where it stood. `2h` and `5pm` are read as two.
+@derive(Eq, Show)
+priv struct ControlWord { text: str, from: u64, to: u64 }
+
+priv fn control_letter(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }
+
+priv fn control_words(typed: str) -> Vec<ControlWord> {
+    let out: Vec<ControlWord> = []
+    let i: u64 = 0
+    while i < typed.len() {
+        if typed.byte(i) == ' ' || typed.byte(i) == '\t' { i += 1; continue }
+        let from = i
+        let digits = is_digit(typed.byte(i))
+        while i < typed.len() && typed.byte(i) != ' ' && typed.byte(i) != '\t' {
+            if digits && i > from && control_letter(typed.byte(i)) && is_digit(typed.byte(i - 1)) { break }
+            // `1h30m`: a unit ends where the next number starts, but `mp3` stays whole.
+            if !digits && i > from && from > 0 && is_digit(typed.byte(from - 1)) && is_digit(typed.byte(i)) { break }
+            i += 1
+        }
+        out.push(ControlWord { text: typed[from..i].lower(), from, to: i })
+    }
+    out
+}
+
+priv fn control_at(words: Vec<ControlWord>, i: u64) -> str { if i < words.len() { words[i].text.clone() } else { "" } }
+
+priv fn control_is(word: str, any: str) -> bool {
+    if word.is_empty() { return false }
+    for one in any.split(" ") { if one == word { return true } }
+    false
+}
+
+/// A whole number from 0 to 9999.
+priv fn control_count(text: str) -> Option<i64> {
+    if text.is_empty() || text.len() > 4 { return .None }
+    let n: i64 = 0
+    for i in 0..text.len() {
+        if !is_digit(text.byte(i)) { return .None }
+        n = n * 10 + (text.byte(i) - '0').to_i64()
+    }
+    .Some(n)
+}
+
+/// `50`, `50%`, `max`, `half` or `min` as a share of a hundred.
+priv fn control_percent(word: str) -> Option<i64> {
+    if control_is(word, "max full maximum") { return .Some(100) }
+    if word == "half" { return .Some(50) }
+    if control_is(word, "min minimum") { return .Some(0) }
+    let digits = if word.ends_with("%") { word[0..word.len() - 1].clone() } else { word.clone() }
+    let n = control_count(digits) ?? { return .None }
+    if n > 100 { return .None }
+    .Some(n)
+}
+
+/// How long `words` say from `at` on, in seconds, and where they stop: `1 hour 30 min`, `half an hour`.
+priv fn control_span(words: Vec<ControlWord>, at: u64) -> Option<(i64, u64)> {
+    let total: f64 = 0.0
+    let i = at
+    let end = at
+    loop {
+        if end > at && control_at(words, i) == "and" { i += 1 }
+        let word = control_at(words, i)
+        let amount: f64 = 0.0
+        if word == "half" {
+            amount = 0.5
+            i += 1
+            if control_is(control_at(words, i), "a an") { i += 1 }
+        } else if control_is(word, "a an one") {
+            amount = 1.0
+            i += 1
+        } else {
+            if word.is_empty() || word.len() > 6 || !is_digit(word.byte(0)) || !is_digit(word.byte(word.len() - 1)) { break }
+            amount = std.num.parse_f64(word) catch { std.Malformed { .. } => break }
+            i += 1
+        }
+        let unit = control_at(words, i)
+        let size: f64 = if control_is(unit, "s sec secs second seconds") { 1.0 }
+            else if control_is(unit, "m min mins minute minutes") { 60.0 }
+            else if control_is(unit, "h hr hrs hour hours") { 3600.0 }
+            else if control_is(unit, "d day days") { 86400.0 }
+            else if control_is(unit, "w wk week weeks") { 604800.0 }
+            else { break }
+        total += amount * size
+        i += 1
+        end = i
+    }
+    // Five years is further than anyone means.
+    if end == at || !(total >= 1.0) || total > 157680000.0 { return .None }
+    .Some((total.to_i64(), end))
+}
+
+/// `7200` as `2 Hours`, or `2 hours` in running text.
+priv fn control_long(seconds: i64, title: bool) -> str {
+    let out: str = ""
+    let left = seconds
+    for (size, one, many) in [(86400i64, "Day", "Days"), (3600, "Hour", "Hours"), (60, "Minute", "Minutes"), (1, "Second", "Seconds")] {
+        let n = left / size
+        if n == 0 { continue }
+        left = left % size
+        if !out.is_empty() { out.push(" ") }
+        out.push("$n ${if n == 1 { one } else { many }}")
+    }
+    if title { out } else { out.lower() }
+}
+
+// ---- typed phrases -------------------------------------------------------------------------
+
+/// What typed words ask of this Mac. Empty for ordinary searches.
+pub fn control_now(query: str, facts: Facts) -> Vec<Item> {
+    if query.len() < 2 || query.len() > 200 { return [] }
+    let words = control_words(query)
+    if words.is_empty() { return [] }
+    if control_reminder(query, words, facts) is .Some(item) { return [item] }
+    if control_level(words) is .Some(item) { return [item] }
+    if control_awake(words) is .Some(item) { return [item] }
+    if control_focus(words) is .Some(item) { return [item] }
+    if control_fact(words) is .Some(item) { return [item] }
+    if control_window(query) is .Some(item) { return [item] }
+    []
+}
+
+/// Volume, microphone and brightness.
+priv fn control_level(words: Vec<ControlWord>) -> Option<Item> {
+    let kept: Vec<str> = []
+    for w in words { if !control_is(w.text, "set to the turn change") { kept.push(w.text.clone()) } }
+    if kept.is_empty() || kept.len() > 3 { return .None }
+    let first = kept[0].clone()
+    let mic = control_is(kept[kept.len() - 1], "mic microphone")
+    if first == "mute" && kept.len() == 1 {
+        return .Some(Item.running("control:mute", "Mute", "Turns the sound off", "speaker.slash", "Mute", osascript("set volume output muted true"), "Muted"))
+    }
+    if first == "unmute" && kept.len() == 1 {
+        return .Some(Item.running("control:unmute", "Unmute", "Turns the sound back on", "speaker.wave.2", "Unmute", osascript("set volume output muted false"), "Sound is on"))
+    }
+    if first == "mute" && kept.len() == 2 && mic { return .Some(control_input(0)) }
+    if kept.len() == 3 {
+        if first != "input" || kept[1] != "volume" { return .None }
+        return match control_percent(kept[2]) { .Some(n) => .Some(control_input(n)), .None => .None }
+    }
+    if kept.len() != 2 { return .None }
+    let (name, value) = if control_is(first, "max full") { (kept[1].clone(), first.clone()) } else { (first.clone(), kept[1].clone()) }
+    let n = control_percent(value) ?? { return .None }
+    if control_is(name, "volume vol sound") {
+        let argv = osascript(CONTROL_VOLUME)
+        argv.push("$n")
+        return .Some(Item.running("control:volume", "Set Volume to $n%", "", if n == 0 { "speaker" } else { "speaker.wave.2" }, "Set Volume", argv, "Volume is $n%"))
+    }
+    if control_is(name, "mic microphone") { return .Some(control_input(n)) }
+    if name == "brightness" {
+        // The lowest step still shows something; none at all is a black screen.
+        let steps = (n * 16 + 50) / 100
+        if steps < 1 { steps = 1 }
+        let near = (steps * 100 + 8) / 16
+        let argv = osascript(CONTROL_BRIGHTNESS)
+        argv.push("$steps")
+        return .Some(Item.running("control:brightness", "Set Brightness to About $near%", "Moves in 16 steps, dimming first, like the keys do", "sun.max", "Set Brightness", argv, ""))
+    }
+    .None
+}
+
+priv fn control_input(n: i64) -> Item {
+    let argv = osascript(CONTROL_INPUT)
+    argv.push("$n")
+    if n == 0 { return Item.running("control:input", "Mute Microphone", "Sets its volume to 0%", "mic.slash", "Mute", argv, "The microphone is muted") }
+    Item.running("control:input", "Set Microphone to $n%", "How loud this Mac hears you", "mic", "Set Volume", argv, "Microphone is $n%")
+}
+
+/// `awake 2 hours`, `keep awake for 45 min`, `caffeinate 1h`.
+priv fn control_awake(words: Vec<ControlWord>) -> Option<Item> {
+    let i: u64 = 0
+    if control_is(control_at(words, 0), "stay keep") && control_at(words, 1) == "awake" { i = 2 }
+    else if control_is(control_at(words, 0), "awake caffeinate caffeine") { i = 1 }
+    else { return .None }
+    if control_at(words, i) == "for" { i += 1 }
+    let (seconds, end) = control_span(words, i) ?? { return .None }
+    if end != words.len() || seconds > 604800 { return .None }
+    let argv = control_shell("/usr/bin/caffeinate -d -t \"$$1\" >/dev/null 2>&1 &", "awake")
+    argv.push("$seconds")
+    .Some(Item.running("control:awake", "Keep Awake for ${control_long(seconds, true)}", "The screen stays on too", "cup.and.saucer", "Keep Awake", argv, "Staying awake for ${control_long(seconds, false)}").also("Let This Mac Sleep Again", "moon.zzz", control_let_sleep()))
+}
+
+priv fn control_let_sleep() -> Do { .Run { argv: control_shell(CONTROL_LET_SLEEP, "sleep"), said: "This Mac can sleep again", again: false } }
+
+/// `dnd`, `do not disturb for 2 hours`, `focus 45 min`.
+priv fn control_focus(words: Vec<ControlWord>) -> Option<Item> {
+    let i: u64 = 0
+    if control_at(words, 0) == "dnd" { i = 1 }
+    else if control_at(words, 0) == "do" && control_at(words, 1) == "not" && control_at(words, 2) == "disturb" { i = 3 }
+    else if control_at(words, 0) == "focus" && words.len() > 1 { i = 1 }
+    else { return .None }
+    let seconds: i64 = 3600
+    if i < words.len() {
+        if control_at(words, i) == "for" { i += 1 }
+        let (s, end) = control_span(words, i) ?? { return .None }
+        if end != words.len() || s < 60 || s > 604800 { return .None }
+        seconds = s
+    }
+    let minutes = seconds / 60
+    let argv = control_shell(CONTROL_FOCUS, "focus")
+    argv.push("$minutes")
+    argv.push(CONTROL_FOCUS_NAME.clone())
+    let item = Item.running("control:focus", "Do Not Disturb for ${control_long(minutes * 60, true)}", "Needs a Shortcut you make, named “$CONTROL_FOCUS_NAME”", "moon", "Turn On", argv, "Your Shortcut has run")
+        .also("Open Shortcuts", "square.stack.3d.up", .Open("/System/Applications/Shortcuts.app"))
+    item.detail = "macOS lets no other app turn on a Focus, but a Shortcut can. Make one named “$CONTROL_FOCUS_NAME” that takes text as input. Add “Get Numbers from Input”, then “Adjust Date” to add that many minutes to the current date, then “Set Focus” to turn on Do Not Disturb until that date."
+    .Some(move item)
+}
+
+// ---- facts by name -------------------------------------------------------------------------
+
+/// A fact that can be asked for: its section, its name, its icon, and the phrases that mean it.
+priv struct ControlFact { id: str, title: str, icon: str, asked: str }
+
+priv fn control_facts() -> [ControlFact; 8] {
+    [
+        ControlFact { id: "battery", title: "Battery", icon: "battery.100", asked: "battery|battery level|battery left|battery life" }
+        ControlFact { id: "storage", title: "Disk Space", icon: "internaldrive", asked: "disk space|storage|storage left|storage space|free space|disk space left|space left" }
+        ControlFact { id: "memory", title: "Memory", icon: "memorychip", asked: "memory|ram|memory usage|ram usage|free memory|free ram" }
+        ControlFact { id: "address", title: "IP Address", icon: "network", asked: "ip|ip address|local ip|router|router ip" }
+        ControlFact { id: "public-address", title: "Public IP Address", icon: "globe", asked: "public ip|public ip address|external ip|public address" }
+        ControlFact { id: "wifi", title: "Wi-Fi Name", icon: "wifi", asked: "wifi name|wi-fi name|ssid|network name|what wifi" }
+        ControlFact { id: "uptime", title: "Uptime", icon: "clock.arrow.circlepath", asked: "uptime|up time" }
+        ControlFact { id: "macos", title: "macOS Version", icon: "apple.logo", asked: "macos version|macos|os version|mac version" }
+    ]
+}
+
+priv fn control_fact(words: Vec<ControlWord>) -> Option<Item> {
+    if words.len() > 6 { return .None }
+    let said: str = ""
+    for w in words {
+        if said.is_empty() && control_is(w.text, "my show what what's whats is the how much") && w.text != "what" { continue }
+        if !said.is_empty() { said.push(" ") }
+        said.push(if w.text.ends_with("?") { w.text[0..w.text.len() - 1].clone() } else { w.text.clone() })
+    }
+    if said.starts_with("what is my ") { said = said[11..said.len()].clone() }
+    for f in control_facts() {
+        for one in f.asked.split("|") {
+            if one == said {
+                let about = if f.id == "public-address" { "Asks ipify.org, which sees your address" } else { "About this Mac" }
+                return .Some(Item.simple("control:about:${f.id}", f.title, about, .Command, .Symbol(f.icon.clone()), "Show", .Enter(.Tool { id: "about:${f.id}" })))
+            }
+        }
+    }
+    .None
+}
+
+// ---- windows -------------------------------------------------------------------------------
+
+/// A place on the screen by the words for it, longest phrases first. `tile` names the built in
+/// tile that does the same, so the two share an id.
+priv struct ControlSpot { asked: str, title: str, icon: str, tile: str, x: f64, y: f64, w: f64, h: f64 }
+
+priv fn control_spots() -> [ControlSpot; 17] {
+    [
+        ControlSpot { asked: "left two thirds|first two thirds|left 2/3", title: "Left Two Thirds", icon: "rectangle.lefthalf.filled", tile: "", x: 0.0, y: 0.0, w: 0.6667, h: 1.0 }
+        ControlSpot { asked: "right two thirds|last two thirds|right 2/3", title: "Right Two Thirds", icon: "rectangle.righthalf.filled", tile: "", x: 0.3333, y: 0.0, w: 0.6667, h: 1.0 }
+        ControlSpot { asked: "middle two thirds|center two thirds", title: "Middle Two Thirds", icon: "rectangle.center.inset.filled", tile: "", x: 0.1667, y: 0.0, w: 0.6666, h: 1.0 }
+        ControlSpot { asked: "almost maximize|almost maximise|nearly full", title: "Almost Maximize", icon: "rectangle.inset.filled", tile: "", x: 0.04, y: 0.04, w: 0.92, h: 0.92 }
+        ControlSpot { asked: "top left quarter|top left corner|top left", title: "Top Left Quarter", icon: "rectangle.inset.topleft.filled", tile: "top-left", x: 0.0, y: 0.0, w: 0.5, h: 0.5 }
+        ControlSpot { asked: "top right quarter|top right corner|top right", title: "Top Right Quarter", icon: "rectangle.inset.topright.filled", tile: "top-right", x: 0.5, y: 0.0, w: 0.5, h: 0.5 }
+        ControlSpot { asked: "bottom left quarter|bottom left corner|bottom left", title: "Bottom Left Quarter", icon: "rectangle.inset.bottomleft.filled", tile: "bottom-left", x: 0.0, y: 0.5, w: 0.5, h: 0.5 }
+        ControlSpot { asked: "bottom right quarter|bottom right corner|bottom right", title: "Bottom Right Quarter", icon: "rectangle.inset.bottomright.filled", tile: "bottom-right", x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
+        ControlSpot { asked: "left third|first third|left 1/3", title: "Left Third", icon: "rectangle.leftthird.inset.filled", tile: "left-third", x: 0.0, y: 0.0, w: 0.3333, h: 1.0 }
+        ControlSpot { asked: "middle third|center third|centre third", title: "Middle Third", icon: "rectangle.split.3x1", tile: "middle-third", x: 0.3333, y: 0.0, w: 0.3334, h: 1.0 }
+        ControlSpot { asked: "right third|last third|right 1/3", title: "Right Third", icon: "rectangle.rightthird.inset.filled", tile: "right-third", x: 0.6667, y: 0.0, w: 0.3333, h: 1.0 }
+        ControlSpot { asked: "left half|left side", title: "Left Half", icon: "rectangle.lefthalf.filled", tile: "left-half", x: 0.0, y: 0.0, w: 0.5, h: 1.0 }
+        ControlSpot { asked: "right half|right side", title: "Right Half", icon: "rectangle.righthalf.filled", tile: "right-half", x: 0.5, y: 0.0, w: 0.5, h: 1.0 }
+        ControlSpot { asked: "top half", title: "Top Half", icon: "rectangle.tophalf.filled", tile: "top-half", x: 0.0, y: 0.0, w: 1.0, h: 0.5 }
+        ControlSpot { asked: "bottom half", title: "Bottom Half", icon: "rectangle.bottomhalf.filled", tile: "bottom-half", x: 0.0, y: 0.5, w: 1.0, h: 0.5 }
+        ControlSpot { asked: "maximize|maximise", title: "Maximize", icon: "rectangle.fill", tile: "maximize", x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+        // Bare sides only count when two apps are named, as in `safari left xcode right`.
+        ControlSpot { asked: "", title: "", icon: "", tile: "", x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    ]
+}
+
+priv fn control_side(word: str) -> Option<ControlSpot> {
+    let wanted = match word { "left" => "left-half", "right" => "right-half", "top" => "top-half", "bottom" => "bottom-half", _ => { return .None } }
+    for s in control_spots() { if s.tile == wanted { return .Some(s.clone()) } }
+    .None
+}
+
+priv fn control_joined(words: [str], from: u64, to: u64) -> str {
+    let out: str = ""
+    for i in from..to { if i > from { out.push(" ") }; out.push(words[i]) }
+    out
+}
+
+/// The place named by words ending just before `to`, and where its phrase starts.
+priv fn control_spot_ending(low: Vec<str>, to: u64, sides: bool) -> Option<(ControlSpot, u64)> {
+    for size in [3u64, 2, 1] {
+        if size > to { continue }
+        let phrase = control_joined(low, to - size, to)
+        for s in control_spots() {
+            for one in s.asked.split("|") { if !one.is_empty() && one == phrase { return .Some((s.clone(), to - size)) } }
+        }
+        if size == 1 && sides && control_side(phrase) is .Some(s) { return .Some((s, to - 1)) }
+    }
+    .None
+}
+
+/// An app's name from words `from..to`, without the small words around it.
+priv fn control_name(words: Vec<str>, low: Vec<str>, from: u64, to: u64) -> str {
+    let a = from
+    let b = to
+    while a < b && control_is(low[a], "and , with move put snap") { a += 1 }
+    while b > a && control_is(low[b - 1], "on in to the at window window's and ,") { b -= 1 }
+    let name = control_joined(words, a, b)
+    if name.ends_with(",") { name = name[0..name.len() - 1].clone() }
+    let letters = false
+    for i in 0..name.len() { if control_letter(name.byte(i)) || name.byte(i) >= 128 { letters = true } }
+    if letters && name.len() <= 60 { name } else { "" }
+}
+
+priv fn control_place(argv_from: Vec<str>, title: str, icon: str) -> Item {
+    let argv = control_script(CONTROL_WINDOWS)
+    for a in argv_from { argv.push(a.clone()) }
+    Item.running("control:window", title, "Moves windows that are open", icon, "Move", argv, "")
+}
+
+priv fn ControlSpot.shares(s: ControlSpot, name: str) -> Vec<str> { [name.clone(), "${s.x}", "${s.y}", "${s.w}", "${s.h}"] }
+
+priv fn control_window(query: str) -> Option<Item> {
+    let words: Vec<str> = []
+    let low: Vec<str> = []
+    for w in query.replace(",", " , ").split(" ") { if !w.is_empty() { words.push(w.clone()); low.push(w.lower()) } }
+    let n = words.len()
+    if n < 2 || n > 14 { return .None }
+    let beside = n > 4 && low[n - 1] == "side" && low[n - 2] == "by" && low[n - 3] == "side"
+    if low[0] == "split" || beside {
+        return control_split(words, low, if low[0] == "split" { 1 } else { 0 }, if beside { n - 3 } else { n })
+    }
+    // Another display.
+    if n >= 2 && control_is(low[n - 1], "screen display monitor") && control_is(low[n - 2], "next other") {
+        let name = control_name(words, low, 0, n - 2)
+        if name.is_empty() && !(n == 2 || (n == 3 && low[0] == "the")) && !control_is(low[0], "move put snap") { return .None }
+        if control_is(name.lower(), "it this") || name.lower() == "this window" { name = "" }
+        let title = if name.is_empty() { "Move to the Next Display" } else { "Move $name to the Next Display" }
+        return .Some(control_place(["next", name], title, "display.2"))
+    }
+    if low[0] == "maximize" || low[0] == "maximise" {
+        let name = control_name(words, low, 1, n)
+        for s in control_spots() {
+            if s.tile == "maximize" && !name.is_empty() {
+                let argv: Vec<str> = ["place"]
+                for a in s.shares(name) { argv.push(a.clone()) }
+                return .Some(control_place(argv, "Maximize $name", s.icon))
+            }
+        }
+        return .None
+    }
+    let (last, start) = control_spot_ending(low, n, true) ?? { return .None }
+    // Two apps, each with a place.
+    for cut in 2..start {
+        let (first, begin) = control_spot_ending(low, cut, true) ?? continue
+        if begin == 0 { continue }
+        let one = control_name(words, low, 0, begin)
+        let two = control_name(words, low, cut, start)
+        let apart = first.x + first.w <= last.x + 0.001 || last.x + last.w <= first.x + 0.001 || first.y + first.h <= last.y + 0.001 || last.y + last.h <= first.y + 0.001
+        // After a bare `left`, the rest of `left two thirds` may still be to come.
+        if one.is_empty() || two.is_empty() || !apart || control_is(low[cut], "half side third two") { continue }
+        let argv: Vec<str> = ["place"]
+        for a in first.shares(one) { argv.push(a.clone()) }
+        for a in last.shares(two) { argv.push(a.clone()) }
+        return .Some(control_place(argv, "$one ${first.title}, $two ${last.title}", "rectangle.split.2x1"))
+    }
+    // A bare side after a name is an ordinary search, such as `turn left`.
+    if start + 1 == n && control_side(low[n - 1]) is .Some(_) { return .None }
+    let name = control_name(words, low, 0, start)
+    if control_is(name.lower(), "it this") || name.lower() == "this window" { name = "" }
+    if name.is_empty() {
+        for i in 0..start { if !control_is(low[i], "move put snap it this window to the on in at") { return .None } }
+        if !last.tile.is_empty() {
+            // The same row as the built in tile, by the same id, so it need only be shown once.
+            return .Some(Item { id: "tile:${last.tile}", title: last.title.clone(), subtitle: "Move this window", kind: .Command, icon: .Symbol(last.icon.clone()), keywords: "window tile snap resize move", actions: [Action { title: "Move Window", does: .Tile(last.tile.clone()), icon: "macwindow" }] })
+        }
+        return .Some(control_spot_item(last))
+    }
+    let argv: Vec<str> = ["place"]
+    for a in last.shares(name) { argv.push(a.clone()) }
+    .Some(control_place(argv, "$name ${last.title}", last.icon))
+}
+
+/// A place the built in tiles don't have, for the window in front.
+priv fn control_spot_item(s: ControlSpot) -> Item {
+    let argv: Vec<str> = ["place"]
+    for a in s.shares("") { argv.push(a.clone()) }
+    let item = control_place(argv, s.title, s.icon)
+    item.id = "control:window:${s.title.lower().replace(" ", "-")}"
+    item.subtitle = "Move this window"
+    item.keywords = "window tile snap resize move"
+    item
+}
+
+priv fn control_split(words: Vec<str>, low: Vec<str>, from: u64, to: u64) -> Option<Item> {
+    if to < from + 2 { return .None }
+    let two = "rectangle.split.2x1"
+    let at = to
+    let joins: u64 = 0
+    for i in from + 1..to { if control_is(low[i], "and with & , |") { joins += 1; at = i } }
+    if joins == 1 || to == from + 2 {
+        let one = control_name(words, low, from, if joins == 1 { at } else { from + 1 })
+        let other = control_name(words, low, if joins == 1 { at + 1 } else { from + 1 }, to)
+        if one.is_empty() || other.is_empty() { return .None }
+        return .Some(control_place(["place", one.clone(), "0", "0", "0.5", "1", other.clone(), "0.5", "0", "0.5", "1"], "Split $one and $other", two))
+    }
+    if joins > 1 { return .None }
+    let argv: Vec<str> = ["split"]
+    for i in from..to { argv.push(words[i].clone()) }
+    .Some(control_place(argv, "Split ${control_joined(words, from, to)}", two))
+}
+
+// ---- reminders -----------------------------------------------------------------------------
+
+/// When something is due, as far as the words said. Days count from 1970, clocks in minutes.
+@derive(Eq, Show)
+priv struct ControlWhen {
+    day: Option<i64> = .None,
+    clock: Option<i64> = .None,
+    /// `at 5` may be morning or afternoon.
+    loose: bool = false,
+    /// The clock time `morning` or `tonight` stands for.
+    part: Option<i64> = .None,
+    after: Option<i64> = .None,
+}
+
+priv fn control_is_part(word: str) -> Option<i64> {
+    match word { "morning" => .Some(540), "afternoon" => .Some(900), "evening" => .Some(1080), "night" => .Some(1200), _ => .None }
+}
+
+/// 0 is Sunday.
+priv fn control_weekday(word: str, short: bool) -> Option<i64> {
+    let i: i64 = 0
+    for name in ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] {
+        if word == name || (short && word.len() >= 3 && word.len() < 6 && name.starts_with(word)) { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// 1 is January.
+priv fn control_month(word: str) -> Option<i64> {
+    let i: i64 = 1
+    for name in ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"] {
+        if word == name || word == name[0..3] || word == "sept" && i == 9 { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+/// Days since 1970 of a date.
+priv fn control_days(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year }
+    let era = y / 400
+    let yoe = y - era * 400
+    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+/// Year, month and day of a day since 1970.
+priv fn control_date(days: i64) -> (i64, i64, i64) {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = yoe + era * 400
+    (if month <= 2 { year + 1 } else { year }, month, doy - (153 * mp + 2) / 5 + 1)
+}
+
+/// Reads a time on the clock at `at`: minutes, whether morning or afternoon was left open, and the end.
+priv fn control_clock(words: Vec<ControlWord>, at: u64, bare: bool) -> Option<(i64, bool, u64)> {
+    let word = control_at(words, at)
+    if word == "noon" || word == "midday" { return .Some((720, false, at + 1)) }
+    if word == "midnight" { return .Some((0, false, at + 1)) }
+    let colon = (try word.find(":")).ok()
+    let hour = control_count(if colon is .Some(c) { word[0..c].clone() } else { word.clone() }) ?? { return .None }
+    let minute: i64 = 0
+    if colon is .Some(c) {
+        if word.len() - c != 3 { return .None }
+        minute = control_count(word[c + 1..word.len()].clone()) ?? { return .None }
+    }
+    if hour > 23 || minute > 59 { return .None }
+    let next = control_at(words, at + 1)
+    let pm = control_is(next, "pm p.m. p")
+    if pm || control_is(next, "am a.m.") {
+        if hour < 1 || hour > 12 { return .None }
+        return .Some((hour % 12 * 60 + (if pm { 720 } else { 0 }) + minute, false, at + 2))
+    }
+    if colon is .None && !bare { return .None }
+    let end = if control_is(next, "o'clock oclock") { at + 2 } else { at + 1 }
+    .Some((hour * 60 + minute, hour >= 1 && hour <= 12 && !word.starts_with("0"), end))
+}
+
+/// Reads one piece of a time at `at` into `w` and says where it ends; `at` itself when there is none.
+priv fn control_piece(words: Vec<ControlWord>, at: u64, mut w: ControlWhen, today: i64) -> u64 {
+    let word = control_at(words, at)
+    if word.is_empty() { return at }
+    if word == "in" && w.after is .None && control_span(words, at + 1) is .Some((seconds, end)) {
+        w.after = .Some(seconds)
+        return end
+    }
+    if w.clock is .None {
+        let led = control_is(word, "at by @ around before")
+        if control_clock(words, if led { at + 1 } else { at }, led) is .Some((minutes, loose, end)) {
+            w.clock = .Some(minutes)
+            w.loose = loose
+            return end
+        }
+    }
+    if w.part is .None {
+        let from = if word == "this" { at + 1 } else if word == "in" && control_at(words, at + 1) == "the" { at + 2 } else { at }
+        if from > at && control_is_part(control_at(words, from)) is .Some(m) {
+            w.part = .Some(m)
+            if word == "this" && w.day is .None { w.day = .Some(today) }
+            return from + 1
+        }
+    }
+    if w.day is .Some(_) { return at }
+    if word == "today" { w.day = .Some(today); return at + 1 }
+    if word == "tonight" { w.day = .Some(today); w.part = .Some(1200); return at + 1 }
+    let led = control_is(word, "on by next this before")
+    let from = if led { at + 1 } else { at }
+    let named = control_at(words, from)
+    let end = from + 1
+    if control_is(named, "tomorrow tmrw tmr") {
+        w.day = .Some(today + 1)
+    } else if control_weekday(named, led) is .Some(d) {
+        let ahead = (d - (today + 4) % 7 + 7) % 7
+        w.day = .Some(today + (if ahead == 0 { 7 } else { ahead }))
+    } else {
+        // `5 jan`, `5th of january` or `jan 5`.
+        let number_first = control_count(named) is .Some(_)
+        let i = from
+        let day: Option<i64> = .None
+        let month: Option<i64> = .None
+        if number_first {
+            day = control_count(named)
+            i += 1
+            if control_is(control_at(words, i), "st nd rd th") { i += 1 }
+            if control_at(words, i) == "of" { i += 1 }
+            month = control_month(control_at(words, i))
+            i += 1
+        } else {
+            month = control_month(named)
+            i += 1
+            day = control_count(control_at(words, i))
+            i += 1
+            if control_is(control_at(words, i), "st nd rd th") { i += 1 }
+        }
+        let d = day ?? { return at }
+        let m = month ?? { return at }
+        if d < 1 { return at }
+        let (year, _, _) = control_date(today)
+        let found = control_days(year, m, d)
+        if found < today { found = control_days(year + 1, m, d); year += 1 }
+        // The 31st of June would quietly become the 1st of July.
+        let (_, back_month, _) = control_date(found)
+        if d > 31 || back_month != m { return at }
+        w.day = .Some(found)
+        end = i
+    }
+    if w.part is .None && control_is_part(control_at(words, end)) is .Some(m) { w.part = .Some(m); end += 1 }
+    end
+}
+
+/// Where the words of a time that starts at `at` end.
+priv fn control_pieces(words: Vec<ControlWord>, at: u64, mut w: ControlWhen, today: i64) -> u64 {
+    let i = at
+    loop {
+        let next = control_piece(words, i, mut w, today)
+        if next == i { return i }
+        i = next
+    }
+}
+
+/// The moment meant, on this Mac's clock, and whether it is a clock time rather than a wait.
+priv fn control_moment(w: ControlWhen, local: i64) -> Option<(i64, bool)> {
+    let today = local / 86400
+    if w.after is .Some(seconds) {
+        if seconds < 86400 || (w.clock is .None && w.part is .None) { return .Some((local + seconds, false)) }
+        return control_moment(ControlWhen { day: .Some(today + seconds / 86400), clock: w.clock, loose: w.loose, part: w.part }, local)
+    }
+    if w.day is .None && w.clock is .None && w.part is .None { return .None }
+    let day = w.day ?? today
+    let clock = w.clock ?? {
+        let at = day * 86400 + (w.part ?? 540) * 60
+        // `today` with no time, and that hour already gone.
+        return .Some(if at > local { (at, true) } else if w.day is .None { (at + 86400, true) } else { (local + 3600, false) })
+    }
+    let start = day * 86400
+    if w.loose {
+        let morning = clock % 720
+        if w.part is .Some(p) { clock = if p >= 720 { morning + 720 } else { morning } }
+        else if day == today {
+            let first = start + morning * 60
+            if first > local { return .Some((first, true)) }
+            if first + 43200 > local { return .Some((first + 43200, true)) }
+            return .Some((if w.day is .None { first + 86400 } else { first + 43200 }, true))
+        }
+        else { clock = if morning < 420 { morning + 720 } else { morning } }
+    }
+    let at = start + clock * 60
+    if at <= local && w.day is .None { at += 86400 }
+    // `tonight at midnight` is the end of today.
+    if at <= local && clock == 0 { at += 86400 }
+    .Some((at, true))
+}
+
+/// `3:30 pm`.
+priv fn control_hour(local: i64) -> str {
+    let minutes = local % 86400 / 60
+    let hour = minutes / 60
+    let m = minutes % 60
+    "${if hour % 12 == 0 { 12 } else { hour % 12 }}:${if m < 10 { "0" } else { "" }}$m ${if hour < 12 { "am" } else { "pm" }}"
+}
+
+/// `Today`, `Tomorrow`, `Friday` or `Fri 1 Jan`.
+priv fn control_day(local: i64, now: i64) -> str {
+    let day = local / 86400
+    let ahead = day - now / 86400
+    if ahead == 0 { return "Today" }
+    if ahead == 1 { return "Tomorrow" }
+    let names = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    let name = names[((day + 4) % 7).to_u64()]
+    if ahead > 1 && ahead < 7 { return name.clone() }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let (year, month, date) = control_date(day)
+    let (this_year, _, _) = control_date(now / 86400)
+    "${name[0..3]} $date ${months[(month - 1).to_u64()]}${if year == this_year { "" } else { " $year" }}"
+}
+
+priv fn control_local(facts: Facts) -> Option<i64> {
+    let sane = facts.now > 86400 && facts.now < 100_000_000_000 && facts.zone > -86400 && facts.zone < 86400
+    if sane { .Some(facts.now + facts.zone) } else { .None }
+}
+
+/// `remind me to call mum at 5pm`, `remind me in 20 min to stretch`.
+priv fn control_reminder(typed: str, words: Vec<ControlWord>, facts: Facts) -> Option<Item> {
+    let at: u64 = 0
+    if control_at(words, 0) == "remind" && control_at(words, 1) == "me" { at = 2 }
+    else if control_at(words, 0) == "reminder" { at = 1 }
+    else { return .None }
+    let local = control_local(facts) ?? { return .None }
+    let today = local / 86400
+    let when = ControlWhen {}
+    at = control_pieces(words, at, mut when, today)
+    if control_is(control_at(words, at), "to that about") { at += 1 }
+    if at >= words.len() { return .None }
+    let end = words.len()
+    for i in at + 1..words.len() {
+        let tail = when.clone()
+        if control_pieces(words, i, mut tail, today) == words.len() {
+            when = move tail
+            end = i
+            break
+        }
+    }
+    let title = typed[words[at].from..words[end - 1].to].clone()
+    let first = title.byte(0)
+    if first >= 'a' && first <= 'z' { title = "${title[0..1].upper()}${title[1..title.len()]}" }
+    let argv = control_script(CONTROL_REMIND)
+    let about = "No time set"
+    if control_moment(when, local) is .Some((moment, by_clock)) {
+        about = "${control_day(moment, local)} at ${control_hour(moment)}"
+        if moment <= local { return .Some(Item.note("control:remind", "Remind Me: $title", "$about has already passed", "bell.slash")) }
+        argv.push("${moment - facts.zone}")
+        argv.push(if by_clock { "${facts.zone}" } else { "" })
+    } else {
+        argv.push("none")
+        argv.push("")
+    }
+    argv.push(title.clone())
+    .Some(Item.running("control:remind", "Remind Me: $title", about, "bell", "Add Reminder", argv, "Added to Reminders").also("Open Reminders", "list.bullet", .Open("/System/Applications/Reminders.app")))
+}
+
+// ---- rows found by name --------------------------------------------------------------------
+
+/// Commands that can be found by name.
+pub fn control_commands() -> Vec<Item> {
+    let out: Vec<Item> = [
+        control_entry("today", "What's Next", "Today and tomorrow in your calendar", "calendar", "calendar events meeting next agenda today schedule join", .Enter(.Tool { id: "today" }))
+        control_entry("shortcuts", "Run a Shortcut", "Lists the ones you have made", "square.stack.3d.up", "shortcuts automation workflow", .Enter(.Tool { id: "shortcuts" }))
+        control_entry("about", "About This Mac", "Battery, disk, memory and addresses", "laptopcomputer", "battery disk space storage memory ram ip address uptime wifi version facts", .Enter(.Tool { id: "about" }))
+        control_entry("let-sleep", "Let This Mac Sleep Again", "Ends Keep Awake", "moon.zzz", "stop awake caffeine caffeinate decaffeinate", control_let_sleep())
+    ]
+    let next = control_place(["next", ""], "Move to the Next Display", "display.2")
+    next.id = "control:window:next-display"
+    next.keywords = "window other screen monitor"
+    out.push(move next)
+    for s in control_spots() { if s.tile.is_empty() && !s.title.is_empty() { out.push(control_spot_item(s)) } }
+    out
+}
+
+priv fn control_entry(name: str, title: str, subtitle: str, icon: str, keywords: str, move does: Do) -> Item {
+    let verb = if does is .Enter(_) { "Open" } else { "Run" }
+    let item = Item.simple("control:$name", title, subtitle, .Command, .Symbol(icon.clone()), verb, move does)
+    item.keywords = keywords.clone()
+    item
+}
+
+// ---- lists ---------------------------------------------------------------------------------
+
+/// The program behind each list: `about`, `about:SECTION`, `shortcuts` and `today`.
+pub fn control_source(id: str, _query: str, _facts: Facts) -> Option<Source> {
+    if id == "today" { return .Some(Source { title: "What's Next", hint: "Find an event", argv: control_script(CONTROL_TODAY), timeout_ms: 60000 }) }
+    if id == "shortcuts" { return .Some(Source { title: "Shortcuts", hint: "Find a Shortcut", argv: ["/usr/bin/shortcuts", "list"], timeout_ms: 15000 }) }
+    if id == "about" {
+        let argv = control_shell(CONTROL_ABOUT, "about")
+        argv.push("")
+        return .Some(Source { title: "About This Mac", hint: "Find a fact", argv, again_ms: 5000 })
+    }
+    if id == "about:public-address" {
+        return .Some(Source { title: "Public IP Address", hint: "Asking ipify.org", argv: ["/usr/bin/curl", "--silent", "--show-error", "--fail", "--max-time", "6", "https://api.ipify.org"] })
+    }
+    for f in control_facts() {
+        if id == "about:${f.id}" {
+            let argv = control_shell(CONTROL_ABOUT, "about")
+            argv.push(f.id.clone())
+            return .Some(Source { title: f.title.clone(), hint: "Find a fact", argv, again_ms: if f.id == "battery" || f.id == "memory" { 5000 } else { 0 } })
+        }
+    }
+    .None
+}
+
+/// Rows from what a list's program printed.
+pub fn control_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    if id == "today" { return control_events(out, facts) }
+    if id == "shortcuts" { return control_shortcuts(out) }
+    if id == "about:public-address" {
+        let address = out.trim()
+        if !control_is_address(address) { return [Item.note("control:none", "No Answer", "ipify.org didn't send an address", "globe")] }
+        return [Item.answer("public-address", address, "Public address, as ipify.org sees it", "globe", address)]
+    }
+    if id == "about" || id.starts_with("about:") { return control_about(id, out, facts) }
+    []
+}
+
+priv fn control_is_address(text: str) -> bool {
+    if text.len() < 3 || text.len() > 45 || !(text.contains(".") || text.contains(":")) { return false }
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !(is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '.' || c == ':') { return false }
+    }
+    true
+}
+
+priv fn control_shortcuts(out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for l in out.lines() {
+        let name = l.trim()
+        if name.is_empty() { continue }
+        let argv: Vec<str> = ["/usr/bin/shortcuts", "run"]
+        // Without this a name that starts with a dash would be read as an option.
+        if name.starts_with("-") { argv.push("--") }
+        argv.push(name.clone())
+        let link = "shortcuts://open-shortcut?name="
+        std.url.encode_component(mut link, name)
+        rows.push(Item.running("shortcut:$name", name, "", "square.stack.3d.up", "Run Shortcut", argv, "Ran $name").also("Edit in Shortcuts", "pencil", .Url(link)))
+        if rows.len() >= 2000 { break }
+    }
+    if rows.is_empty() { rows.push(Item.simple("control:none", "No Shortcuts Yet", "Make one in the Shortcuts app and it will be here", .Note, .Symbol("square.stack.3d.up"), "Open Shortcuts", .Open("/System/Applications/Shortcuts.app"))) }
+    rows
+}
+
+// ---- facts about this Mac ------------------------------------------------------------------
+
+/// The lines under one heading, or nothing when it wasn't asked for.
+priv fn control_section(out: str, name: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    let here = false
+    for l in out.lines() {
+        if l.starts_with("== ") { here = l[3..l.len()].trim() == name; continue }
+        if here { lines.push(l.clone()) }
+    }
+    lines
+}
+
+/// What follows `start` on the first line that begins with it.
+priv fn control_after(lines: Vec<str>, start: str) -> str {
+    for l in lines { let t = l.trim(); if t.starts_with(start) { return t[start.len()..t.len()].trim().clone() } }
+    ""
+}
+
+/// The digits `text` begins with, as a number.
+priv fn control_leading(text: str) -> f64 {
+    let end: u64 = 0
+    while end < text.len() && end < 18 && is_digit(text.byte(end)) { end += 1 }
+    if end == 0 { return 0.0 }
+    std.num.parse_f64(text[0..end]) catch { std.Malformed { .. } => 0.0 }
+}
+
+/// One decimal, and none when it is zero.
+priv fn control_tenths(x: f64) -> str { number(whole(x * 10.0 + 0.5) / 10.0) }
+
+priv fn control_about(id: str, out: str, facts: Facts) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    if control_battery(control_section(out, "battery")) is .Some(r) { rows.push(r) }
+    if control_storage(control_section(out, "storage")) is .Some(r) { rows.push(r) }
+    if control_memory(control_section(out, "memory")) is .Some(r) { rows.push(r) }
+    for r in control_addresses(out) { rows.push(r.clone()) }
+    let wifi = control_section(out, "wifi")
+    let name = if wifi.is_empty() { "" } else { wifi[0].trim().clone() }
+    if !name.is_empty() && !name.contains("redacted") { rows.push(Item.answer("wifi", name, "Wi-Fi network", "wifi", name)) }
+    else if id == "about:wifi" {
+        rows.push(Item.simple("control:wifi", "No Network Name", "Wi-Fi is off, or macOS keeps the name private", .Note, .Symbol("wifi"), "Open Wi-Fi Settings", .Url("x-apple.systempreferences:com.apple.wifi-settings-extension")))
+    }
+    if control_uptime(control_section(out, "uptime"), facts.now) is .Some(r) { rows.push(r) }
+    let mac = control_section(out, "macos")
+    let version = control_after(mac, "ProductVersion:")
+    if !version.is_empty() { rows.push(Item.answer("macos", "macOS $version", "Build ${control_after(mac, "BuildVersion:")}", "apple.logo", version)) }
+    if id == "about" { rows.push(Item.simple("control:about:public-address", "Public IP Address", "Asks ipify.org, which sees your address", .Command, .Symbol("globe"), "Ask", .Enter(.Tool { id: "about:public-address" }))) }
+    if rows.is_empty() { rows.push(Item.note("control:none", "Nothing to Show", "This Mac didn't say", "questionmark.circle")) }
+    rows
+}
+
+priv fn control_battery(lines: Vec<str>) -> Option<Item> {
+    if lines.is_empty() { return .None }
+    for l in lines {
+        let percent = (try l.find("%;")).ok() ?? continue
+        let from = percent
+        while from > 0 && is_digit(l.byte(from - 1)) { from -= 1 }
+        if from == percent || !l.contains("InternalBattery") { continue }
+        let level = l[from..percent].clone()
+        let rest = l[percent + 2..l.len()].clone()
+        let left: str = ""
+        if (try rest.find(" remaining")).ok() is .Some(end) {
+            let start = end
+            while start > 0 && rest.byte(start - 1) != ' ' { start -= 1 }
+            let spell = rest[start..end].clone()
+            let parts = spell.split(":")
+            if parts.len() == 2 && control_count(parts[0]) is .Some(h) && control_count(parts[1]) is .Some(m) && h * 60 + m > 0 { left = control_long((h * 60 + m) * 60, false) }
+        }
+        let state = if rest.contains("not charging") { "plugged in, not charging" }
+            else if rest.contains("discharging") { if left.is_empty() { "working out the time left" } else { "$left left" } }
+            else if rest.contains("charged") { "full and plugged in" }
+            else if left.is_empty() { "charging" } else { "charging, full in $left" }
+        let n = control_count(level) ?? 100
+        let icon = if !rest.contains("discharging") { "battery.100.bolt" } else if n < 15 { "battery.0" } else if n < 40 { "battery.25" } else if n < 65 { "battery.50" } else if n < 90 { "battery.75" } else { "battery.100" }
+        return .Some(Item.answer("battery", "$level%", "Battery, $state", icon, "$level%"))
+    }
+    .Some(Item.note("control:battery", "No Battery", "This Mac runs on mains power", "powerplug"))
+}
+
+priv fn control_storage(lines: Vec<str>) -> Option<Item> {
+    for l in lines {
+        if l.starts_with("Filesystem") { continue }
+        // The disk's own name may hold spaces, so read from the first whole number on.
+        let numbers: Vec<f64> = []
+        for w in l.split(" ") {
+            if w.is_empty() { continue }
+            let digits = true
+            for i in 0..w.len() { if !is_digit(w.byte(i)) { digits = false } }
+            if digits { numbers.push(control_leading(w)) } else if !numbers.is_empty() { break }
+        }
+        if numbers.len() < 3 { continue }
+        let free = "${control_tenths(numbers[2] * 1024.0 / 1.0e9)} GB"
+        return .Some(Item.answer("storage", "$free free", "Disk space, of ${control_tenths(numbers[0] * 1024.0 / 1.0e9)} GB. Finder may count more it can clear", "internaldrive", free))
+    }
+    .None
+}
+
+/// Counts what Activity Monitor calls Memory Used: apps, wired and compressed.
+priv fn control_memory(lines: Vec<str>) -> Option<Item> {
+    if lines.is_empty() { return .None }
+    let total = control_leading(lines[0].trim())
+    let page: f64 = 0.0
+    for l in lines { if (try l.find("page size of ")).ok() is .Some(at) { page = control_leading(l[at + 13..l.len()]) } }
+    if total <= 0.0 || page <= 0.0 { return .None }
+    let apps = control_leading(control_after(lines, "Anonymous pages:")) - control_leading(control_after(lines, "Pages purgeable:"))
+    let used = (apps + control_leading(control_after(lines, "Pages wired down:")) + control_leading(control_after(lines, "Pages occupied by compressor:"))) * page
+    if used <= 0.0 { return .None }
+    let gb: f64 = 1073741824.0
+    let shown = "${control_tenths(used / gb)} GB used"
+    .Some(Item.answer("memory", shown, "Memory, of ${control_tenths(total / gb)} GB", "memorychip", "${control_tenths(used / gb)} GB"))
+}
+
+priv fn control_uptime(lines: Vec<str>, now: i64) -> Option<Item> {
+    for l in lines {
+        let at = (try l.find("sec = ")).ok() ?? continue
+        let since = now - control_leading(l[at + 6..l.len()]).to_i64()
+        if since < 0 || since > 3_000_000_000 { return .None }
+        let shown = if since < 60 { "Less than a minute" } else { control_long(since / 60 * 60, false) }
+        return .Some(Item.answer("uptime", shown, "Since this Mac was started", "clock.arrow.circlepath", shown))
+    }
+    .None
+}
+
+priv fn control_addresses(out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let interfaces = control_section(out, "interfaces")
+    if interfaces.is_empty() { return rows }
+    let ports = control_section(out, "ports")
+    let device: str = ""
+    for l in interfaces {
+        if !l.starts_with("\t") && !l.starts_with(" ") {
+            device = l[0..(try l.find(":")).ok() ?? l.len()].clone()
+            continue
+        }
+        let t = l.trim()
+        if !t.starts_with("inet ") || device.starts_with("lo") { continue }
+        let address = t.split(" ")[1].clone()
+        if address.starts_with("127.") || address.starts_with("169.254.") || !control_is_address(address) { continue }
+        let name = if device.starts_with("utun") || device.starts_with("ipsec") || device.starts_with("ppp") { "VPN" } else if device.starts_with("bridge") { "Shared network" } else { "Network" }
+        for i in 1..ports.len() {
+            if ports[i].trim() == "Device: $device" && ports[i - 1].starts_with("Hardware Port: ") { name = ports[i - 1][15..ports[i - 1].len()].trim().clone() }
+        }
+        rows.push(Item.answer("address:$device:$address", address, "IP address on $name ($device)", "network", address))
+    }
+    if rows.is_empty() { rows.push(Item.note("control:address", "Not Connected", "This Mac has no IP address right now", "network.slash")) }
+    let router = control_after(control_section(out, "route"), "gateway:")
+    if control_is_address(router) { rows.push(Item.answer("router", router, "Router", "wifi.router", router)) }
+    rows
+}
+
+// ---- calendar ------------------------------------------------------------------------------
+
+@derive(std.Json, Eq, Show)
+priv struct ControlEvent {
+    title: str = "",
+    start: i64 = 0,
+    end: i64 = 0,
+    all_day: bool = false,
+    calendar: str = "",
+    place: str = "",
+    notes: str = "",
+    url: str = "",
+}
+
+@derive(std.Json, Eq, Show)
+priv struct ControlAgenda { access: str = "", events: Vec<ControlEvent> = [] }
+
+/// The first link in `text` that opens a video meeting. Hosts must match in full, so a page that
+/// only looks like one is never offered as a meeting.
+priv fn control_meeting(text: str) -> Option<(str, str)> {
+    let from: u64 = 0
+    while (try text.find_from("https://", from)).ok() is .Some(at) {
+        let end = at + 8
+        while end < text.len() {
+            let c = text.byte(end)
+            if c <= ' ' || c == '<' || c == '>' || c == '"' || c == '\'' || c == ')' || c == ']' || c == '\\' || c >= 127 { break }
+            end += 1
+        }
+        while end > at + 8 && (text.byte(end - 1) == '.' || text.byte(end - 1) == ',' || text.byte(end - 1) == ';') { end -= 1 }
+        from = at + 8
+        let raw = text[at..end].clone()
+        let link = raw.replace("&amp;", "&")
+        let stop: u64 = 8
+        while stop < link.len() && link.byte(stop) != '/' && link.byte(stop) != '?' && link.byte(stop) != '#' { stop += 1 }
+        let host = link[8..stop].lower()
+        let path = link[stop..link.len()].clone()
+        let zoom = (host == "zoom.us" || host.ends_with(".zoom.us")) && (path.starts_with("/j/") || path.starts_with("/my/") || path.starts_with("/w/") || path.starts_with("/s/") || path.starts_with("/wc/"))
+        if zoom { return .Some((link, "Zoom")) }
+        if host == "meet.google.com" && path.len() > 4 { return .Some((link, "Google Meet")) }
+        if (host == "teams.microsoft.com" || host == "teams.live.com") && (path.starts_with("/l/meetup-join/") || path.starts_with("/meet/")) { return .Some((link, "Teams")) }
+        if host.ends_with(".webex.com") && path.len() > 1 && !host.starts_with("help.") && !host.starts_with("www.") { return .Some((link, "Webex")) }
+    }
+    .None
+}
+
+priv fn control_events(out: str, facts: Facts) -> Vec<Item> {
+    let agenda = std.json.decode<ControlAgenda>(out.trim()) catch { std.json.Bad { .. } => { return [Item.note("control:none", "Couldn't Read Your Calendar", "Its answer made no sense", "calendar.badge.exclamationmark")] } }
+    if agenda.access == "denied" {
+        return [Item.simple("control:calendar-access", "Sanguine Can't See Your Calendar", "Allow it under Privacy & Security, Calendars", .Note, .Symbol("calendar.badge.exclamationmark"), "Open Settings", .Url("x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars"))]
+    }
+    let now = control_local(facts) ?? { return [] }
+    let calendar = "/System/Applications/Calendar.app"
+    let rows: Vec<Item> = []
+    for e in agenda.events {
+        if e.end <= facts.now || e.start < 0 || e.end > 100_000_000_000 || e.start > e.end { continue }
+        let start = e.start + facts.zone
+        let end = e.end + facts.zone
+        if start < 0 { continue }
+        let day = control_day(if start < now { now } else { start }, now)
+        let time = if e.all_day { if day == "Today" { "All day" } else { "$day, all day" } }
+            else if e.start <= facts.now { "Until ${control_hour(end)}" }
+            else { "${if day == "Today" { "" } else { "$day, " }}${control_hour(start)} to ${control_hour(end)}" }
+        let minutes = (e.start - facts.now + 59) / 60
+        let title = if e.title.trim().is_empty() { "Untitled Event" } else { one_line(e.title) }
+        let item = Item.simple("event:${e.start}:$title", title, if e.calendar.is_empty() { time } else { "$time, ${e.calendar}" }, .Note, .Symbol("calendar"), "Open Calendar", .Open(calendar.clone()))
+        item.accessory = if e.all_day { "" } else if e.start <= facts.now { "Now" } else if minutes < 60 { "in $minutes min" } else if day == "Today" { "in ${minutes / 60} h${if minutes % 60 == 0 { "" } else { " ${minutes % 60} min" }}" } else { day }
+        let meeting = control_meeting(e.url) ?? (control_meeting(e.place) ?? (control_meeting(e.notes) ?? ("", "")))
+        if !meeting.0.is_empty() {
+            item.icon = .Symbol("video")
+            item.actions = [Action { title: "Join ${meeting.1}", does: .Url(meeting.0.clone()), icon: "video" }]
+            item = (move item).also("Open Calendar", "calendar", .Open(calendar.clone())).also("Copy Link", "link", .Copy(meeting.0.clone()))
+        }
+        item.keywords = e.place.clone()
+        rows.push(move item)
+        if rows.len() >= 200 { break }
+    }
+    if rows.is_empty() { rows.push(Item.simple("control:free", "Nothing Else Today or Tomorrow", "Enjoy the quiet", .Note, .Symbol("calendar"), "Open Calendar", .Open(calendar.clone()))) }
+    if agenda.access == "partial" { rows.push(Item.note("control:partial", "Some Events May Be Missing", "Repeating ones can't be read this way", "info.circle")) }
+    rows
+}

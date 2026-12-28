@@ -1,0 +1,250 @@
+namespace sanguine
+
+priv fn app(name: str) -> Item { Item.simple("app:$name", name, "", .App, .File(name.clone()), "Open", .Open(name.clone())) }
+
+priv fn best(items: Vec<Item>, query: str, m: Memory) -> str {
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let hits = rank(mut matcher, items, Asked { query: query.clone(), now: 1000 }, m, Map.new<str, str>(), 5)
+    if hits.is_empty() { "-" } else { items[hits[0].at].title.clone() }
+}
+
+priv fn some_apps() -> Vec<Item> {
+    let out: Vec<Item> = []
+    for name in ["Safari", "Visual Studio Code", "System Settings", "Slack", "Spotify", "Calendar", "Calculator", "Google Chrome", "Final Cut Pro", "Photoshop", "Terminal", "Notes"] { out.push(app(name)) }
+    out
+}
+
+test "short, sloppy and initial typing all find the app" {
+    let m = Memory {}
+    for (typed, wanted) in [("saf", "Safari"), ("vsc", "Visual Studio Code"), ("code", "Visual Studio Code"), ("chrome", "Google Chrome"), ("fcp", "Final Cut Pro"), ("calc", "Calculator"), ("SLACK", "Slack"), ("studio vis", "Visual Studio Code"), ("notes", "Notes")] {
+        assert best(some_apps(), typed, m) == wanted
+    }
+}
+
+test "scattered letters are not a match" {
+    assert best(some_apps(), "xqz", Memory {}) == "-"
+    assert best([app("Restart Bluetooth Service Helper")], "relth", Memory {}) == "-"
+}
+
+/// An app with its meaning words, the way the launcher lists it.
+priv fn known(name: str) -> Item {
+    let item = app(name)
+    item.keywords = app_words(name)
+    item
+}
+
+priv fn found(items: Vec<Item>, query: str) -> Vec<str> {
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let out: Vec<str> = []
+    for h in rank(mut matcher, items, Asked { query: query.clone(), now: 1000 }, Memory {}, Map.new<str, str>(), 50) { out.push(items[h.at].title.clone()) }
+    out
+}
+
+priv fn known_apps() -> Vec<Item> {
+    let out: Vec<Item> = []
+    for name in ["Safari", "Google Chrome", "Firefox", "Arc", "Microsoft Edge", "Brave Browser", "Spotify", "Music", "GarageBand", "Messages", "Slack", "Mail", "Microsoft Outlook", "Visual Studio Code", "Xcode", "Terminal", "iTerm", "Notes", "Obsidian", "Pages", "Figma", "Photos", "Adobe Photoshop 2025", "Final Cut Pro", "IINA", "zoom.us", "FaceTime", "Calendar", "Fantastical", "Numbers", "Microsoft Excel", "Keynote", "1Password", "Tailscale", "Steam", "Calculator"] { out.push(known(name)) }
+    out
+}
+
+test "a word with a letter swapped, missing, extra or wrong still finds the app" {
+    for (typed, wanted) in [("soptify", "Spotify"), ("psotify", "Spotify"), ("spottify", "Spotify"), ("spitify", "Spotify"), ("safri", "Safari"), ("sfaari", "Safari"), ("safaru", "Safari"), ("clendar", "Calendar"), ("calandar", "Calendar"), ("chorme", "Google Chrome"), ("CHORME", "Google Chrome"), ("photosohp", "Photoshop"), ("slakc", "Slack"), ("ntoes", "Notes"), ("google chorme", "Google Chrome"), ("visaul stuido", "Visual Studio Code"), ("terminla", "Terminal")] {
+        assert best(some_apps(), typed, Memory {}) == wanted
+    }
+}
+
+test "nonsense, short words, numbers and codes are not taken for typos" {
+    for typed in ["xqzt", "xyzzy", "qwrtp", "otn", "nto", "zafari", "1234", "saf@ri", "chorme xqzt", "chorme xq"] { assert found(some_apps(), typed).is_empty() }
+    assert found([app("Report 2025")], "2026").is_empty()
+    assert found([app("Restart Bluetooth Service Helper")], "relth").is_empty()
+}
+
+test "a typo comes after every ordinary match, however well used it is" {
+    let items = [app("Chrome"), app("Chord Timer")]
+    let m = Memory {}
+    for _again in 0..20 { m.note("app:Chrome", "chorme", 990) }
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let hits = rank(mut matcher, items, Asked { query: "chorme", now: 1000 }, m, Map.new<str, str>(), 5)
+    assert hits.len() == 2
+    assert hits[0].at == 1
+    assert hits[0].score > hits[1].score + 10_000
+}
+
+test "no guesses are added when a word is spelled right" {
+    assert found([app("Notes"), app("Nodes"), app("Votes")], "notes") == ["Notes"]
+}
+
+test "apps are found by what they are for" {
+    let items = known_apps()
+    for (typed, wanted) in [
+        ("music", "Spotify, Music"), ("browser", "Safari, Google Chrome, Firefox, Arc, Microsoft Edge, Brave Browser"),
+        ("chat", "Messages, Slack"), ("messages", "Messages, Slack"), ("email", "Mail, Microsoft Outlook"), ("mail", "Mail, Microsoft Outlook"),
+        ("code", "Visual Studio Code, Xcode"), ("editor", "Visual Studio Code, Xcode"), ("terminal", "Terminal, iTerm"),
+        ("notes", "Notes, Obsidian"), ("writing", "Notes, Obsidian, Pages"), ("design", "Figma, Adobe Photoshop 2025"), ("photos", "Photos, Adobe Photoshop 2025"),
+        ("video", "Final Cut Pro, IINA"), ("calls", "zoom.us, FaceTime"), ("meeting", "zoom.us, FaceTime"), ("calendar", "Calendar, Fantastical"),
+        ("spreadsheet", "Numbers, Microsoft Excel"), ("slides", "Keynote"), ("password", "1Password"), ("vpn", "Tailscale"), ("game", "Steam"), ("music making", "GarageBand"),
+    ] {
+        let got = found(items, typed)
+        for one in wanted.split(", ") { assert got.contains(one) }
+    }
+    assert found(items, "music making") == ["GarageBand"]
+}
+
+test "a name beats a meaning" {
+    let items = known_apps()
+    items.reverse()
+    for (typed, wanted) in [("music", "Music"), ("messages", "Messages"), ("mail", "Mail"), ("notes", "Notes"), ("photos", "Photos"), ("calendar", "Calendar"), ("terminal", "Terminal"), ("code", "Visual Studio Code"), ("numbers", "Numbers"), ("browser", "Brave Browser")] {
+        assert best(items, typed, Memory {}) == wanted
+    }
+}
+
+test "an app is known with a version, in any case, and with a hidden mark in its name" {
+    assert starts_word(app_words("Adobe Photoshop 2025"), "photos")
+    assert app_words("goland 2024.1") == app_words("GoLand")
+    assert starts_word(app_words("\u{200e}WhatsApp"), "chat")
+    for name in ["", " ", "2025", "Some Unheard Of App", "Safari,", "browser", "=", "a = b", "Arc, Dia", "é 1"] { assert app_words(name) == "" }
+}
+
+test "every line of the meaning table is well formed and no app is on two" {
+    let seen: Set<str> = Set.new()
+    for line in APP_WORDS.trim().split("\n") {
+        let halves = line.split(" = ")
+        assert halves.len() == 2
+        for name in halves[0].split(", ") {
+            assert seen.insert(name.lower())
+            assert app_words(name) == halves[1]
+        }
+        for word in halves[1].split(" ") { assert !word.is_empty() && word == word.lower() && word != "=" }
+    }
+    assert seen.len() >= 150
+}
+
+test "random pieces never stop the search" {
+    let bits = ["a", "Z", "é", "日本", " ", "-", "chorme", "9", "🍎", "\t", "photosohp", "'", "wwwwwwwwwwwwwwwwwwwww"]
+    let seed: u64 = 7
+    let items = some_apps()
+    items.push(app("日本語 Café wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"))
+    items.push(app(""))
+    for _round in 0..400 {
+        let text = ""
+        for _piece in 0..5 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            text = "$text${bits[(seed / 65536) % bits.len()]}"
+        }
+        assert found(items, text).len() <= items.len()
+        items[items.len() - 1].title = text.clone()
+        let _ = app_words(text)
+    }
+}
+
+test "it learns what someone means" {
+    let m = Memory {}
+    let before = best(some_apps(), "s", m)
+    m.note("app:Spotify", "s", 990)
+    assert best(some_apps(), "s", m) == "Spotify"
+    assert before != "Spotify"
+}
+
+test "an alias wins, and leaves the other matches in place" {
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let items = some_apps()
+    let aliases: Map<str, str> = Map.new()
+    aliases.insert("ps", "app:Photoshop")
+    let hits = rank(mut matcher, items, Asked { query: "ps", now: 0 }, Memory {}, aliases, 10)
+    assert items[hits[0].at].title == "Photoshop"
+    let odd: Map<str, str> = Map.new()
+    odd.insert("zz", "app:Notes")
+    assert items[rank(mut matcher, items, Asked { query: "zz", now: 0 }, Memory {}, odd, 10)[0].at].title == "Notes"
+}
+
+test "keywords are found by how their words start" {
+    assert best(command_items(), "caffeine", Memory {}) == "Keep Awake for an Hour"
+    assert best(command_items(), "reboot", Memory {}) == "Restart"
+    assert best(command_items(), "left half", Memory {}) == "Left Half"
+    assert best(command_items(), "wifi", Memory {}) == "Wi-Fi"
+}
+
+test "at rest, pins come first and then what is used most" {
+    let items = some_apps()
+    let m = Memory {}
+    m.note("app:Slack", "", 900)
+    m.note("app:Slack", "", 950)
+    m.note("app:Notes", "", 960)
+    m.toggle_pin("app:Terminal")
+    let hits = at_rest(items, m, 1000, 9)
+    assert hits.len() == 3
+    assert items[hits[0].at].title == "Terminal"
+    assert items[hits[1].at].title == "Slack"
+}
+
+test "every built in command has its own id and something to do" {
+    let seen: Set<str> = Set.new()
+    for item in command_items() {
+        assert seen.insert(item.id.clone())
+        assert !item.actions.is_empty()
+        let d: view Do = item.actions[0].does
+        if d is .System(_) | .Tile(_) | .Url(_) { assert argv_for(d) is .Some(_) }
+    }
+    assert seen.len() > 40
+}
+
+test "typed words are passed as an argument and never become part of a script" {
+    let bad = "\"; rm -rf ~; $$(boom)"
+    let argv = files_argv(bad)
+    assert argv[argv.len() - 1] == bad
+    assert !argv[2].contains("boom")
+    assert argv[2].contains("\"$$1\"")
+    assert argv_for(.Open("-rf")) == .Some(["/usr/bin/open", "--", "-rf"])
+}
+
+test "only real links are followed" {
+    for ok in ["https://a.example", "mailto:a@b.example", "x-apple.systempreferences:com.apple.x"] { assert is_web_or_app_link(ok) }
+    for no in ["", ":x", "file:///etc/passwd", "JavaScript:alert(1)", "/etc/passwd", "no scheme here: x"] { assert !is_web_or_app_link(no) }
+}
+
+test "extensions are installed only over https, into a plainly named folder" {
+    assert install_argv("https://github.com/a/b", "/x/b") is .Some(_)
+    assert install_argv("ext::sh -c boom", "/x") is .None
+    assert install_argv("--upload-pack=boom", "/x") is .None
+    assert name_from_url("https://github.com/someone/sanguine-weather.git") == .Some("weather")
+    assert name_from_url("https://github.com/a/..") is .None
+    assert name_from_url("https://github.com") is .None
+}
+
+priv const GOOD: str = """
+{"name":"Demo","run":["./main.py","-q"],"commands":[{"id":"list","title":"List"},{"id":"find","title":"Find","view":"search"}]}
+"""
+
+test "a manifest is read, and the program is started from its folder" {
+    let e = read_manifest("demo", "/x/demo", GOOD)?
+    assert e.manifest.commands[1].view is .search
+    let argv = e.argv(Request { command: "find", query: "a \"b\"" })
+    assert argv[0] == "/x/demo/main.py"
+    assert argv[1] == "-q"
+    assert std.json.decode<Request>(argv[2])?.query == "a \"b\""
+}
+
+test "a mistake in a manifest is explained" {
+    for (text, word) in [("{", "extension.json"), ("{\"name\":\"x\",\"run\":[],\"commands\":[]}", "run"), ("{\"protocol\":9,\"name\":\"x\",\"run\":[\"a\"],\"commands\":[]}", "protocol 9"), ("{\"name\":\"x\",\"run\":[\"a\"],\"commands\":[{\"id\":\"a/b\",\"title\":\"\"}]}", "command ids")] {
+        if (try read_manifest("demo", "/x", text)) is .Err(e) { assert e.advice().contains(word) } else { assert false }
+    }
+    assert (try read_manifest("../up", "/x", GOOD)) is .Err(_)
+}
+
+test "a reply becomes rows, and what isn't understood is left out" {
+    let text = """
+{"items":[{"title":"One","icon":"🍎","actions":[{"title":"Open","type":"url","value":"https://a.example"},{"title":"?","type":"teleport"},{"title":"Again","type":"run","value":"7"}]},{"title":"Two"}],"future":1}
+"""
+    let rows = read_reply(text)?.to_items("demo", "list", "star")
+    assert rows.len() == 2
+    assert rows[0].id == "ext:demo/list/One"
+    assert rows[0].icon == .Emoji("🍎")
+    assert rows[1].icon == .Symbol("star")
+    assert rows[0].actions.len() == 2
+    assert rows[0].actions[1].does == .RunExt { ext: "demo", command: "list", value: "7" }
+}
+
+test "a reply that isn't one, or says it failed, is told apart from no answer" {
+    assert (try read_reply("Traceback")) is .Err(.BadReply { .. })
+    assert (try read_reply("{\"error\":\"Sign in first\"}")) == .Err(.Said { message: "Sign in first" })
+    assert read_reply(" \n")? == Reply {}
+}

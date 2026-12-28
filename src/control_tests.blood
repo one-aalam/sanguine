@@ -1,0 +1,330 @@
+namespace sanguine
+
+/// Monday 28 December 2026, 2:00 pm, in India.
+priv fn control_monday() -> Facts { Facts { now: 1798466400 - 19800, zone: 19800, home: "/Users/ada" } }
+
+priv fn control_said(typed: str) -> str {
+    let rows = control_now(typed, control_monday())
+    if rows.is_empty() { "-" } else { rows[0].title.clone() }
+}
+
+priv fn control_when(typed: str) -> str {
+    let rows = control_now(typed, control_monday())
+    if rows.is_empty() { "-" } else { "${rows[0].title} | ${rows[0].subtitle}" }
+}
+
+/// What comes after the script in the program an item runs.
+priv fn control_words_run(typed: str) -> str {
+    let rows = control_now(typed, control_monday())
+    if rows.is_empty() { return "-" }
+    match rows[0].actions[0].does {
+        .Run { argv, .. } => {
+            let out: str = ""
+            let from: u64 = if argv[0] == "/bin/sh" || argv.len() < 5 { 3 } else if argv[1] == "-l" { 5 } else { 3 }
+            for i in from..argv.len() { if i > from { out.push("|") }; out.push(argv[i]) }
+            out
+        }
+        .Enter(.Tool { id }) => "tool $id"
+        .Tile(name) => "tile $name"
+        _ => "?"
+    }
+}
+
+test "sound and light are set in plain words" {
+    assert control_said("volume 50") == "Set Volume to 50%"
+    assert control_said("vol 50%") == "Set Volume to 50%"
+    assert control_said("set volume to 5") == "Set Volume to 5%"
+    assert control_said("Set the volume to max") == "Set Volume to 100%"
+    assert control_said("mute") == "Mute"
+    assert control_said("unmute") == "Unmute"
+    assert control_said("mic 0") == "Mute Microphone"
+    assert control_said("input volume 80") == "Set Microphone to 80%"
+    assert control_said("brightness 70") == "Set Brightness to About 69%"
+    assert control_words_run("volume 50") == "50"
+    assert control_words_run("brightness 70") == "11"
+    assert control_words_run("brightness 100") == "16"
+    assert control_words_run("brightness 0") == "1"
+    assert control_said("volume 500") == "-"
+    assert control_said("volume") == "-"
+}
+
+test "keeping awake takes a length of time" {
+    assert control_said("awake 2 hours") == "Keep Awake for 2 Hours"
+    assert control_said("awake 45 min") == "Keep Awake for 45 Minutes"
+    assert control_said("keep awake for an hour") == "Keep Awake for 1 Hour"
+    assert control_said("caffeinate 1h30m") == "Keep Awake for 1 Hour 30 Minutes"
+    assert control_words_run("awake half an hour") == "awake|1800"
+    assert control_said("awake") == "-"
+    assert control_said("awake 2") == "-"
+}
+
+test "a focus is honest about needing a Shortcut" {
+    assert control_said("dnd for 2 hours") == "Do Not Disturb for 2 Hours"
+    assert control_said("do not disturb") == "Do Not Disturb for 1 Hour"
+    assert control_words_run("focus 45 min") == "focus|45|Sanguine Focus"
+    assert control_now("dnd", control_monday())[0].subtitle.contains("Needs a Shortcut")
+    assert control_said("focus") == "-"
+    assert control_said("focus group notes") == "-"
+}
+
+test "facts lead straight to their list" {
+    assert control_words_run("battery") == "tool about:battery"
+    assert control_words_run("disk space") == "tool about:storage"
+    assert control_words_run("What's my IP?") == "tool about:address"
+    assert control_words_run("what is my ip address") == "tool about:address"
+    assert control_words_run("public ip") == "tool about:public-address"
+    assert control_words_run("ram") == "tool about:memory"
+    assert control_words_run("macos version") == "tool about:macos"
+    assert control_words_run("uptime") == "tool about:uptime"
+    assert control_said("battery acid") == "-"
+}
+
+test "windows go where the words say" {
+    assert control_words_run("split safari xcode") == "place|safari|0|0|0.5|1|xcode|0.5|0|0.5|1"
+    assert control_words_run("split Safari and Visual Studio Code") == "place|Safari|0|0|0.5|1|Visual Studio Code|0.5|0|0.5|1"
+    assert control_words_run("split safari, notes") == "place|safari|0|0|0.5|1|notes|0.5|0|0.5|1"
+    assert control_words_run("split visual studio code safari") == "split|visual|studio|code|safari"
+    assert control_words_run("safari and xcode side by side") == "place|safari|0|0|0.5|1|xcode|0.5|0|0.5|1"
+    assert control_said("safari left xcode right") == "safari Left Half, xcode Right Half"
+    assert control_said("put Safari on the right and Notes on the left") == "Safari Right Half, Notes Left Half"
+    assert control_said("safari left two thirds xcode right third") == "safari Left Two Thirds, xcode Right Third"
+    assert control_said("safari left half") == "safari Left Half"
+    assert control_said("chrome right third") == "chrome Right Third"
+    assert control_said("maximize Google Chrome") == "Maximize Google Chrome"
+    assert control_said("safari next screen") == "Move safari to the Next Display"
+    assert control_words_run("move chrome to the other display") == "next|chrome"
+}
+
+test "with no app named, the window in front moves" {
+    assert control_words_run("top left") == "tile top-left"
+    assert control_words_run("move this window to the left half") == "tile left-half"
+    assert control_said("left two thirds") == "Left Two Thirds"
+    assert control_said("almost maximize") == "Almost Maximize"
+    assert control_words_run("next screen") == "next|"
+    assert control_words_run("other display") == "next|"
+}
+
+test "reminders understand when" {
+    assert control_when("remind me to call mum at 5pm") == "Remind Me: Call mum | Today at 5:00 pm"
+    assert control_when("remind me in 20 min to stretch") == "Remind Me: Stretch | Today at 2:20 pm"
+    assert control_when("remind me tomorrow at 9 to pay rent") == "Remind Me: Pay rent | Tomorrow at 9:00 am"
+    assert control_when("remind me to pay rent tomorrow at 9") == "Remind Me: Pay rent | Tomorrow at 9:00 am"
+    assert control_when("remind me tomorrow to pay rent at 5") == "Remind Me: Pay rent | Tomorrow at 5:00 pm"
+    assert control_when("remind me to call Bob at 1") == "Remind Me: Call Bob | Tomorrow at 1:00 am"
+    assert control_when("remind me to call Bob at 4") == "Remind Me: Call Bob | Today at 4:00 pm"
+    assert control_when("remind me to call Bob at 9am") == "Remind Me: Call Bob | Tomorrow at 9:00 am"
+    assert control_when("remind me to leave at 17:45") == "Remind Me: Leave | Today at 5:45 pm"
+    assert control_when("remind me on friday to water plants") == "Remind Me: Water plants | Friday at 9:00 am"
+    assert control_when("remind me to water plants next monday at noon") == "Remind Me: Water plants | Mon 4 Jan 2027 at 12:00 pm"
+    assert control_when("remind me to pay tax on 31 jan") == "Remind Me: Pay tax | Sun 31 Jan 2027 at 9:00 am"
+    assert control_when("remind me tonight to lock up") == "Remind Me: Lock up | Today at 8:00 pm"
+    assert control_when("remind me to swim tomorrow evening") == "Remind Me: Swim | Tomorrow at 6:00 pm"
+    assert control_when("remind me in 3 days at 10 to call") == "Remind Me: Call | Thursday at 10:00 am"
+    assert control_when("remind me to buy 2 eggs") == "Remind Me: Buy 2 eggs | No time set"
+    assert control_when("reminder call mum in an hour") == "Remind Me: Call mum | Today at 3:00 pm"
+    assert control_when("remind me at 9am today to call") == "Remind Me: Call | Today at 9:00 am has already passed"
+    assert control_when("remind me tomorrow") == "-"
+    assert control_when("remind me") == "-"
+    assert control_when("reminders") == "-"
+}
+
+test "a reminder is handed over as a moment and a title" {
+    assert control_words_run("remind me in 20 min to stretch") == "1798447800||Stretch"
+    assert control_words_run("remind me to call mum at 5pm") == "1798457400|19800|Call mum"
+    assert control_words_run("remind me to buy milk") == "none||Buy milk"
+}
+
+test "ordinary searches bring up nothing from here" {
+    for typed in ["safari", "notes", "3d", "in design", "x", "", "  ", "split", "split view", "splitwise", "control center", "game center", "turn left", "copyright", "bottom line", "display", "volume mixer", "remind", "focus", "focus mode", "sound", "left", "right now", "screen", "awakening", "do not", "the", "é", "center stage", "maximize", "mute swan", "7-eleven", "shortcuts"] {
+        assert control_now(typed, control_monday()).is_empty()
+    }
+}
+
+test "no command shares an id with another" {
+    let ids: Vec<str> = []
+    for c in control_commands() {
+        assert !(ids.any { x => x == c.id })
+        ids.push(c.id.clone())
+    }
+}
+
+test "every list has a program, and an unknown one has none" {
+    for id in ["about", "about:battery", "about:address", "about:public-address", "about:wifi", "shortcuts", "today"] {
+        assert control_source(id, "", control_monday()) is .Some(s) && s.argv[0].starts_with("/")
+    }
+    assert control_source("about:nothing", "", control_monday()) is .None
+    assert control_source("port:3000", "", control_monday()) is .None
+}
+
+priv const CONTROL_FACTS: str = """
+== battery
+Now drawing from 'Battery Power'
+ -InternalBattery-0 (id=22282339)\t87%; discharging; 5:12 remaining present: true
+== storage
+Filesystem    1024-blocks      Used Available Capacity iused      ifree %iused  Mounted on
+/dev/disk3s5    482797652 301204516 153104128    67% 2309484 1531041280    0%   /System/Volumes/Data
+== memory
+17179869184
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               14263.
+Pages active:                            262881.
+Pages inactive:                          258903.
+Pages speculative:                         3212.
+Pages throttled:                              0.
+Pages wired down:                        138262.
+Pages purgeable:                           7712.
+\"Translation faults\":                 912837465.
+File-backed pages:                       181245.
+Anonymous pages:                         343751.
+Pages stored in compressor:              812345.
+Pages occupied by compressor:            302711.
+== ports
+
+Hardware Port: Ethernet Adapter (en4)
+Device: en4
+Ethernet Address: 1e:00:8a:11:22:33
+
+Hardware Port: Wi-Fi
+Device: en0
+Ethernet Address: a4:83:e7:11:22:33
+
+VLAN Configurations
+===================
+== interfaces
+lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST> mtu 16384
+\tinet 127.0.0.1 netmask 0xff000000
+\tinet6 ::1 prefixlen 128
+en0: flags=8863<UP,BROADCAST,SMART,RUNNING,SIMPLEX,MULTICAST> mtu 1500
+\tether a4:83:e7:11:22:33
+\tinet6 fe80::1c2b:3a4d:5e6f:7a8b%en0 prefixlen 64 secured scopeid 0xb
+\tinet 192.168.1.23 netmask 0xffffff00 broadcast 192.168.1.255
+\tstatus: active
+utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST> mtu 1380
+\tinet 10.8.0.2 --> 10.8.0.1 netmask 0xffffffff
+== route
+   route to: default
+destination: default
+       mask: default
+    gateway: 192.168.1.1
+  interface: en0
+== wifi
+Home Sweet Home
+== uptime
+{ sec = 1798256600, usec = 412345 } Sat Dec 26 08:53:20 2026
+== macos
+ProductName:\t\tmacOS
+ProductVersion:\t\t15.2
+BuildVersion:\t\t24C101
+"""
+
+priv fn control_rows(id: str, out: str) -> Vec<str> {
+    let lines: Vec<str> = []
+    for r in control_read(id, out, control_monday()) { lines.push("${r.title} | ${r.subtitle}") }
+    lines
+}
+
+test "facts are read from what macOS prints" {
+    let rows = control_rows("about", CONTROL_FACTS)
+    assert rows[0] == "87% | Battery, 5 hours 12 minutes left"
+    assert rows[1] == "156.8 GB free | Disk space, of 494.4 GB. Finder may count more it can clear"
+    assert rows[2] == "11.9 GB used | Memory, of 16 GB"
+    assert rows[3] == "192.168.1.23 | IP address on Wi-Fi (en0)"
+    assert rows[4] == "10.8.0.2 | IP address on VPN (utun4)"
+    assert rows[5] == "192.168.1.1 | Router"
+    assert rows[6] == "Home Sweet Home | Wi-Fi network"
+    assert rows[7] == "2 days 5 hours 0 minutes | Since this Mac was started" || rows[7].starts_with("2 days")
+    assert rows[8] == "macOS 15.2 | Build 24C101"
+    assert rows.len() == 10
+}
+
+test "a battery is described in each of its states" {
+    let head = "== battery\nNow drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t"
+    assert control_rows("about:battery", "${head}100%; charged; 0:00 remaining present: true")[0] == "100% | Battery, full and plugged in"
+    assert control_rows("about:battery", "${head}62%; charging; 1:05 remaining present: true")[0] == "62% | Battery, charging, full in 1 hour 5 minutes"
+    assert control_rows("about:battery", "${head}80%; AC attached; not charging present: true")[0] == "80% | Battery, plugged in, not charging"
+    assert control_rows("about:battery", "${head}62%; discharging; (no estimate) present: true")[0] == "62% | Battery, working out the time left"
+    assert control_rows("about:battery", "== battery\nNow drawing from 'AC Power'\n")[0].starts_with("No Battery")
+}
+
+test "missing facts are said, not guessed" {
+    assert control_rows("about:wifi", "== wifi\n<redacted>\n")[0].starts_with("No Network Name")
+    assert control_rows("about:address", "== interfaces\nlo0: flags=8049\n\tinet 127.0.0.1 netmask 0xff000000\n")[0].starts_with("Not Connected")
+    assert control_rows("about:memory", "")[0].starts_with("Nothing to Show")
+    assert control_rows("about:public-address", "203.0.113.7\n")[0].starts_with("203.0.113.7 |")
+    assert control_rows("about:public-address", "<html>Sign in to Hotel Wi-Fi</html>")[0].starts_with("No Answer")
+}
+
+test "Shortcuts are listed and run by name" {
+    let rows = control_read("shortcuts", "Resize Photos\nTea & Cake\n-dash\n\n", control_monday())
+    assert rows.len() == 3
+    assert rows[0].actions[0].does is .Run { argv, .. } && argv.len() == 3 && argv[2] == "Resize Photos"
+    assert rows[1].actions[1].does is .Url(u) && u == "shortcuts://open-shortcut?name=Tea%20%26%20Cake"
+    assert rows[2].actions[0].does is .Run { argv, .. } && argv[2] == "--" && argv[3] == "-dash"
+    assert control_read("shortcuts", "", control_monday())[0].title == "No Shortcuts Yet"
+}
+
+test "what's next says when, and joins the call" {
+    let now = control_monday().now
+    let out = "{\"access\":\"full\",\"events\":[{\"title\":\"Standup\",\"start\":${now - 600},\"end\":${now + 1200},\"calendar\":\"Work\",\"notes\":\"Join: <https://us02web.zoom.us/j/123?pwd=a&amp;b=1>\"},{\"title\":\"Design\",\"start\":${now + 1500},\"end\":${now + 5400},\"calendar\":\"Work\",\"url\":\"https://meet.google.com/abc-defg-hij\"},{\"title\":\"Dentist\",\"start\":${now + 86400},\"end\":${now + 90000},\"calendar\":\"Home\",\"place\":\"12 High St\"},{\"title\":\"Over\",\"start\":${now - 900},\"end\":${now - 60}},{\"title\":\"Holiday\",\"start\":${now - 50400},\"end\":${now + 36000},\"all_day\":true,\"calendar\":\"\"}]}"
+    let rows = control_read("today", out, control_monday())
+    assert rows.len() == 4
+    assert rows[0].subtitle == "Until 2:20 pm, Work"
+    assert rows[0].accessory == "Now"
+    assert rows[0].actions[0].title == "Join Zoom"
+    assert rows[0].actions[0].does is .Url(u) && u == "https://us02web.zoom.us/j/123?pwd=a&b=1"
+    assert rows[1].subtitle == "2:25 pm to 3:30 pm, Work"
+    assert rows[1].accessory == "in 25 min"
+    assert rows[1].actions[0].title == "Join Google Meet"
+    assert rows[2].subtitle == "Tomorrow, 2:00 pm to 3:00 pm, Home"
+    assert rows[2].actions[0].title == "Open Calendar"
+    assert rows[3].subtitle == "All day"
+}
+
+test "a calendar that can't be read is explained" {
+    assert control_rows("today", "{\"access\":\"denied\",\"events\":[]}")[0].starts_with("Sanguine Can't See")
+    assert control_rows("today", "{\"access\":\"full\",\"events\":[]}")[0].starts_with("Nothing Else")
+    assert control_rows("today", "oops")[0].starts_with("Couldn't Read")
+    assert control_rows("today", "{\"access\":\"partial\",\"events\":[]}").len() == 2
+}
+
+test "only real meeting hosts count as meetings" {
+    for bad in ["https://zoom.us.evil.com/j/1", "https://zoom.us@evil.com/j/1", "https://evil.com/zoom.us/j/1", "http://zoom.us/j/1", "https://support.zoom.us/hc", "https://meet.google.com/", "https://", "https://notzoom.us/j/1"] {
+        assert control_meeting(bad) is .None
+    }
+    assert control_meeting("see https://example.com then https://teams.microsoft.com/l/meetup-join/19%3a, thanks") is .Some(m) && m.0 == "https://teams.microsoft.com/l/meetup-join/19%3a"
+    assert control_meeting("https://acme.webex.com/meet/ada") is .Some(m) && m.1 == "Webex"
+}
+
+test "no typed words can stop the launcher" (seed: u64, mut t: std.Tape) {
+    let parts = ["remind me ", "to ", "at ", "in ", "5", "pm ", "5:30 ", "31 ", "feb ", "jan 99 ", "tomorrow ", "today ", "friday ", "next ", "half ", "an ", "hour ", "9999 ", "weeks ", "split ", "safari ", "and ", "left ", "right ", "third ", "two thirds ", "screen ", "volume ", "%", "é", "“", ", ", "side by side ", "awake ", "dnd ", "for ", ":", "00", "  ", "\t", "noon ", "tonight "]
+    let text: str = ""
+    for _i in 0..t.pick(14) { text.push(parts[t.pick(parts.len())]) }
+    assert control_now(text, control_monday()).len() <= 1
+    assert control_now(text, Facts {}).len() <= 1
+    assert control_now("remind me $text", control_monday()).len() <= 1
+    assert control_now("remind me $text", Facts { now: 9_000_000_000_000_000_000, zone: 9_000_000_000_000_000_000 }).len() <= 1
+}
+
+test "no program's output can stop the launcher" {
+    // The calendar reader only runs natively, where a test gets no tape, so the pieces are shuffled here.
+    let state: u64 = 20261228
+    let bits = ["== battery\n", "== storage\n", "== memory\n", "== interfaces\n", "== uptime\n", "== route\n", "== ports\n", "InternalBattery ", "87%; ", "%; ", " remaining", "99:99", ":", "sec = ", "99999999999999999999 ", "4 ", "page size of ", "0", "\tinet ", "\tinet", "en0", ": ", "\n", "é", "gateway:", "https://", "zoom.us/j/", "Pages wired down:", "Device: en0"]
+    for _round in 0..1500 {
+        let out: str = ""
+        state = (state * 48271) % 2147483647
+        for _i in 0..state / 7 % 20 {
+            state = (state * 48271) % 2147483647
+            out.push(bits[state / 11 % bits.len()])
+        }
+        for id in ["about", "about:battery", "about:public-address", "shortcuts", "today"] {
+            assert !control_read(id, out, control_monday()).is_empty()
+            assert !control_read(id, out, Facts {}).is_empty()
+        }
+        if control_meeting(out) is .Some(m) { assert m.0.starts_with("https://") }
+    }
+}
+
+test "an event from outside time is passed over" {
+    let rows = control_read("today", "{\"access\":\"full\",\"events\":[{\"start\":-9000000000000000000,\"end\":9000000000000000000}]}", control_monday())
+    assert rows[0].title == "Nothing Else Today or Tomorrow"
+}

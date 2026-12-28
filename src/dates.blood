@@ -1,0 +1,962 @@
+/// Clocks around the world, days counted, timestamps read and timers set, as they are typed.
+/// Nothing here asks the Mac or the internet, so every answer is there at once.
+namespace sanguine
+
+/// `names|shown|minutes from UTC in standard time|when the clocks change`. Checked against the
+/// 2026f release of the tz database, and right from November 2026 on: western Canada, Manitoba
+/// and Morocco stopped changing their clocks that year. Places whose rules move from year to
+/// year, such as Lebanon and Cuba, are left out rather than answered wrongly.
+priv const DATES_CITIES: [str; 154] = [
+    "tokyo,japan,osaka,kyoto|Tokyo|540|-"
+    "seoul,korea,south korea,busan|Seoul|540|-"
+    "beijing,china,shenzhen,guangzhou,chengdu|Beijing|480|-"
+    "shanghai|Shanghai|480|-"
+    "hong kong,hk|Hong Kong|480|-"
+    "taipei,taiwan|Taipei|480|-"
+    "macau,macao|Macau|480|-"
+    "singapore|Singapore|480|-"
+    "kuala lumpur,kl,malaysia|Kuala Lumpur|480|-"
+    "manila,philippines,cebu|Manila|480|-"
+    "jakarta|Jakarta|420|-"
+    "bali,denpasar|Bali|480|-"
+    "bangkok,thailand,phuket|Bangkok|420|-"
+    "hanoi,vietnam|Hanoi|420|-"
+    "ho chi minh city,ho chi minh,saigon|Ho Chi Minh City|420|-"
+    "phnom penh,cambodia|Phnom Penh|420|-"
+    "yangon,myanmar,rangoon|Yangon|390|-"
+    "kolkata,calcutta,india|Kolkata|330|-"
+    "delhi,new delhi,noida,gurgaon,gurugram|Delhi|330|-"
+    "mumbai,bombay,pune|Mumbai|330|-"
+    "bengaluru,bangalore,mysore|Bengaluru|330|-"
+    "chennai,madras|Chennai|330|-"
+    "hyderabad|Hyderabad|330|-"
+    "lucknow,jaipur,ahmedabad,patna,kanpur|Lucknow|330|-"
+    "colombo,sri lanka|Colombo|330|-"
+    "kathmandu,nepal|Kathmandu|345|-"
+    "thimphu,bhutan|Thimphu|360|-"
+    "dhaka,bangladesh|Dhaka|360|-"
+    "karachi,lahore,islamabad,pakistan|Karachi|300|-"
+    "kabul,afghanistan|Kabul|270|-"
+    "male,maldives|Malé|300|-"
+    "tashkent,uzbekistan|Tashkent|300|-"
+    "almaty,astana,kazakhstan|Almaty|300|-"
+    "ulaanbaatar,ulan bator,mongolia|Ulaanbaatar|480|-"
+    "tehran,iran|Tehran|210|-"
+    "dubai,abu dhabi,uae|Dubai|240|-"
+    "muscat,oman|Muscat|240|-"
+    "doha,qatar|Doha|180|-"
+    "riyadh,jeddah,mecca,medina,saudi arabia|Riyadh|180|-"
+    "kuwait city,kuwait|Kuwait City|180|-"
+    "manama,bahrain|Manama|180|-"
+    "baghdad,iraq|Baghdad|180|-"
+    "baku,azerbaijan|Baku|240|-"
+    "tbilisi|Tbilisi|240|-"
+    "yerevan,armenia|Yerevan|240|-"
+    "amman,jordan|Amman|180|-"
+    "jerusalem,tel aviv,israel|Jerusalem|120|il"
+    "istanbul,ankara,turkey|Istanbul|180|-"
+    "moscow,saint petersburg,st petersburg|Moscow|180|-"
+    "minsk,belarus|Minsk|180|-"
+    "kyiv,kiev,ukraine|Kyiv|120|eu"
+    "london,uk,england,britain,manchester,birmingham|London|0|eu"
+    "edinburgh,glasgow,scotland|Edinburgh|0|eu"
+    "dublin,ireland|Dublin|0|eu"
+    "lisbon,porto|Lisbon|0|eu"
+    "reykjavik,iceland|Reykjavik|0|-"
+    "paris,france,lyon,marseille|Paris|60|eu"
+    "berlin,germany,munich,hamburg,frankfurt,cologne|Berlin|60|eu"
+    "madrid,barcelona,seville|Madrid|60|eu"
+    "rome,italy,milan,florence,venice,naples|Rome|60|eu"
+    "amsterdam,netherlands,holland,rotterdam|Amsterdam|60|eu"
+    "brussels,belgium|Brussels|60|eu"
+    "luxembourg|Luxembourg|60|eu"
+    "zurich,geneva,switzerland,bern,basel|Zurich|60|eu"
+    "vienna,austria,salzburg|Vienna|60|eu"
+    "prague,czechia,czech republic|Prague|60|eu"
+    "warsaw,poland,krakow|Warsaw|60|eu"
+    "budapest,hungary|Budapest|60|eu"
+    "bratislava,slovakia|Bratislava|60|eu"
+    "ljubljana,slovenia|Ljubljana|60|eu"
+    "zagreb,croatia,dubrovnik|Zagreb|60|eu"
+    "belgrade,serbia|Belgrade|60|eu"
+    "sarajevo,bosnia|Sarajevo|60|eu"
+    "copenhagen,denmark|Copenhagen|60|eu"
+    "oslo,norway,bergen|Oslo|60|eu"
+    "stockholm,sweden,gothenburg|Stockholm|60|eu"
+    "helsinki,finland|Helsinki|120|eu"
+    "tallinn,estonia|Tallinn|120|eu"
+    "riga,latvia|Riga|120|eu"
+    "vilnius,lithuania|Vilnius|120|eu"
+    "athens,greece|Athens|120|eu"
+    "bucharest,romania|Bucharest|120|eu"
+    "sofia,bulgaria|Sofia|120|eu"
+    "malta,valletta|Malta|60|eu"
+    "nicosia,cyprus|Nicosia|120|eu"
+    "cairo,egypt,alexandria|Cairo|120|eg"
+    "casablanca,morocco,marrakesh,rabat|Casablanca|0|-"
+    "algiers,algeria|Algiers|60|-"
+    "tunis,tunisia|Tunis|60|-"
+    "lagos,nigeria,abuja|Lagos|60|-"
+    "accra,ghana|Accra|0|-"
+    "dakar,senegal|Dakar|0|-"
+    "nairobi,kenya|Nairobi|180|-"
+    "addis ababa,ethiopia|Addis Ababa|180|-"
+    "kampala,uganda|Kampala|180|-"
+    "dar es salaam,tanzania|Dar es Salaam|180|-"
+    "kigali,rwanda|Kigali|120|-"
+    "harare,zimbabwe|Harare|120|-"
+    "johannesburg,cape town,durban,pretoria,south africa|Johannesburg|120|-"
+    "port louis,mauritius|Port Louis|240|-"
+    "new york,nyc,new york city,manhattan,brooklyn|New York|-300|us"
+    "boston|Boston|-300|us"
+    "washington,washington dc,dc|Washington|-300|us"
+    "philadelphia,pittsburgh|Philadelphia|-300|us"
+    "miami,orlando,tampa|Miami|-300|us"
+    "atlanta,charlotte|Atlanta|-300|us"
+    "detroit|Detroit|-300|us"
+    "chicago,minneapolis,milwaukee|Chicago|-360|us"
+    "dallas,houston,austin,san antonio|Dallas|-360|us"
+    "new orleans,nashville,memphis|New Orleans|-360|us"
+    "denver,boulder,salt lake city|Denver|-420|us"
+    "phoenix,arizona,tucson|Phoenix|-420|-"
+    "los angeles,la,hollywood,california,san diego|Los Angeles|-480|us"
+    "san francisco,sf,silicon valley,san jose,oakland,cupertino|San Francisco|-480|us"
+    "seattle,portland|Seattle|-480|us"
+    "las vegas,vegas|Las Vegas|-480|us"
+    "anchorage,alaska|Anchorage|-540|us"
+    "honolulu,hawaii|Honolulu|-600|-"
+    "toronto,ottawa|Toronto|-300|us"
+    "montreal,quebec|Montreal|-300|us"
+    "halifax,nova scotia|Halifax|-240|us"
+    "st. john's,st johns,st john's,newfoundland|St. John's|-210|us"
+    "winnipeg,manitoba|Winnipeg|-300|-"
+    "regina,saskatoon,saskatchewan|Regina|-360|-"
+    "calgary,edmonton,alberta|Calgary|-360|-"
+    "vancouver,british columbia|Vancouver|-420|-"
+    "mexico city,guadalajara,monterrey|Mexico City|-360|-"
+    "cancun,cancún|Cancún|-300|-"
+    "guatemala city,guatemala|Guatemala City|-360|-"
+    "costa rica|San José, Costa Rica|-360|-"
+    "panama city,panama|Panama City|-300|-"
+    "kingston,jamaica|Kingston|-300|-"
+    "san juan,puerto rico|San Juan|-240|-"
+    "bogota,bogotá,colombia,medellin|Bogotá|-300|-"
+    "quito|Quito|-300|-"
+    "lima,peru|Lima|-300|-"
+    "caracas,venezuela|Caracas|-240|-"
+    "la paz,bolivia|La Paz|-240|-"
+    "santiago|Santiago|-240|cl"
+    "buenos aires,argentina|Buenos Aires|-180|-"
+    "montevideo,uruguay|Montevideo|-180|-"
+    "asuncion,asunción,paraguay|Asunción|-180|-"
+    "sao paulo,são paulo,rio de janeiro,rio,brasilia|São Paulo|-180|-"
+    "sydney,canberra|Sydney|600|au"
+    "melbourne|Melbourne|600|au"
+    "hobart,tasmania|Hobart|600|au"
+    "brisbane,queensland,gold coast|Brisbane|600|-"
+    "adelaide|Adelaide|570|au"
+    "darwin|Darwin|570|-"
+    "perth|Perth|480|-"
+    "auckland,wellington,christchurch,new zealand|Auckland|720|nz"
+    "suva,fiji|Suva|720|-"
+    "apia,samoa|Apia|780|-"
+    "port moresby,papua new guinea|Port Moresby|600|-"
+]
+
+/// Short names people write after a time. Each means exactly what it says: PST is always 8 hours
+/// behind UTC, while `pt` follows the clock on the wall. IST is taken as India's.
+priv const DATES_SHORT: [str; 45] = [
+    "utc,gmt,z,zulu|UTC|0|-"
+    "est|EST|-300|-"
+    "edt|EDT|-240|-"
+    "et,eastern|Eastern Time|-300|us"
+    "cst|CST|-360|-"
+    "cdt|CDT|-300|-"
+    "ct,central|Central Time|-360|us"
+    "mst|MST|-420|-"
+    "mdt|MDT|-360|-"
+    "mt,mountain|Mountain Time|-420|us"
+    "pst|PST|-480|-"
+    "pdt|PDT|-420|-"
+    "pt,pacific|Pacific Time|-480|us"
+    "akst|AKST|-540|-"
+    "akdt|AKDT|-480|-"
+    "hst|HST|-600|-"
+    "ist|IST|330|-"
+    "bst|BST|60|-"
+    "wet|WET|0|-"
+    "west|WEST|60|-"
+    "cet|CET|60|-"
+    "cest|CEST|120|-"
+    "eet|EET|120|-"
+    "eest|EEST|180|-"
+    "msk|MSK|180|-"
+    "gst|GST|240|-"
+    "pkt|PKT|300|-"
+    "npt|NPT|345|-"
+    "ict|ICT|420|-"
+    "wib|WIB|420|-"
+    "sgt|SGT|480|-"
+    "hkt|HKT|480|-"
+    "awst|AWST|480|-"
+    "jst|JST|540|-"
+    "kst|KST|540|-"
+    "acst|ACST|570|-"
+    "acdt|ACDT|630|-"
+    "aest|AEST|600|-"
+    "aedt|AEDT|660|-"
+    "nzst|NZST|720|-"
+    "nzdt|NZDT|780|-"
+    "sast|SAST|120|-"
+    "wat|WAT|60|-"
+    "eat|EAT|180|-"
+    "brt|BRT|-180|-"
+]
+
+priv const DATES_DAY: i64 = 86400
+/// The first and last day there are words for: 1 January 1 and 31 December 9999.
+priv const DATES_FIRST: i64 = -719162
+priv const DATES_LAST: i64 = 2932896
+
+/// A place or a zone: its name, and what its clocks do.
+priv struct DatesZone { shown: str, standard: i64, rule: str }
+
+priv fn dates_row(row: str) -> Option<DatesZone> {
+    let parts = row.split("|")
+    if parts.len() != 4 { return .None }
+    let minutes = (try std.num.parse_i64(parts[2])).ok() ?? { return .None }
+    .Some(DatesZone { shown: parts[1].clone(), standard: minutes * 60, rule: parts[3].clone() })
+}
+
+/// The row that goes by `name`, or, when `partly`, the first that starts with it.
+priv fn dates_find(rows: [str], name: str, partly: bool) -> Option<DatesZone> {
+    for row in rows {
+        let end = (try row.find("|")).ok() ?? continue
+        for one in row[0..end].clone().split(",") {
+            if one == name || (partly && one.starts_with(name)) { return dates_row(row) }
+        }
+    }
+    .None
+}
+
+/// The zone called `name`. With `partly`, the start of a city's name will do.
+priv fn dates_zone(name: str, partly: bool) -> Option<DatesZone> {
+    if name.is_empty() || name.len() > 40 { return .None }
+    if dates_find(DATES_SHORT, name, false) is .Some(zone) { return .Some(move zone) }
+    if dates_find(DATES_CITIES, name, false) is .Some(zone) { return .Some(move zone) }
+    if partly && name.len() >= 3 { dates_find(DATES_CITIES, name, true) } else { .None }
+}
+
+/// The day number of `year-month-day`, or `.None` when there is no such day.
+priv fn dates_number(year: i64, month: i64, day: i64) -> Option<i64> {
+    if year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31 { return .None }
+    let date = (try std.time.date(year.to_i32(), std.time.Month(month.to_u8()), std.time.Day(day.to_u8()))).ok() ?? { return .None }
+    .Some(std.time.days_from_civil(date))
+}
+
+/// What is left after taking away whole `by`s, never below zero.
+priv fn dates_rem(n: i64, by: i64) -> i64 { n - std.i64.div_floor(n, by) * by }
+
+/// The day of the week, counting Monday as 0.
+priv fn dates_weekday(day: i64) -> i64 { dates_rem(day + 3, 7) }
+
+/// The first `weekday` on or after a day of a month. Only called with real dates.
+priv fn dates_on_or_after(year: i64, month: i64, day: i64, weekday: i64) -> i64 {
+    let from = dates_number(year, month, day) ?? 0
+    from + dates_rem(weekday - dates_weekday(from), 7)
+}
+
+/// When the clocks go forward and back in `year`, in seconds since 1970, for a zone with `rule`.
+priv fn dates_changes(rule: str, standard: i64, year: i64) -> Option<(i64, i64)> {
+    let sunday: i64 = 6
+    let (on_day, on_hour, off_day, off_hour) = match rule {
+        // Second Sunday in March to first Sunday in November, at 2:00 on the wall.
+        "us" => (dates_on_or_after(year, 3, 8, sunday), 2i64, dates_on_or_after(year, 11, 1, sunday), 1i64)
+        // Last Sunday in March to last Sunday in October, at 1:00 UTC everywhere.
+        "eu" => return .Some((dates_on_or_after(year, 3, 25, sunday) * DATES_DAY + 3600, dates_on_or_after(year, 10, 25, sunday) * DATES_DAY + 3600))
+        // First Sunday in October to first Sunday in April.
+        "au" => (dates_on_or_after(year, 10, 1, sunday), 2i64, dates_on_or_after(year, 4, 1, sunday), 2i64)
+        // Last Sunday in September to first Sunday in April.
+        "nz" => (dates_on_or_after(year, 9, 24, sunday), 2i64, dates_on_or_after(year, 4, 1, sunday), 2i64)
+        // The Sunday after the first Saturday in September, and in April, at midnight.
+        "cl" => (dates_on_or_after(year, 9, 2, sunday), 0i64, dates_on_or_after(year, 4, 2, sunday), -1i64)
+        // Last Friday in April to the end of the last Thursday in October.
+        "eg" => (dates_on_or_after(year, 4, 24, 4), 0i64, dates_on_or_after(year, 10, 25, 3), 23i64)
+        // The Friday before the last Sunday in March to the last Sunday in October.
+        "il" => (dates_on_or_after(year, 3, 25, sunday) - 2, 2i64, dates_on_or_after(year, 10, 25, sunday), 1i64)
+        _ => return .None
+    }
+    // Hours are in standard time, so both ends lose the same offset.
+    .Some((on_day * DATES_DAY + on_hour * 3600 - standard, off_day * DATES_DAY + off_hour * 3600 - standard))
+}
+
+/// Seconds to add to UTC for the time in `zone` at the moment `at`.
+priv fn dates_offset(zone: DatesZone, at: i64) -> i64 {
+    let year = dates_year(std.i64.div_floor(at + zone.standard, DATES_DAY))
+    let (on, off) = dates_changes(zone.rule, zone.standard, year) ?? { return zone.standard }
+    let summer = if on < off { at >= on && at < off } else { at >= on || at < off }
+    if summer { zone.standard + 3600 } else { zone.standard }
+}
+
+/// The moment when the clock in `zone` reads `local`, a time in seconds as if it were UTC.
+priv fn dates_moment(zone: DatesZone, local: i64) -> i64 {
+    let first = local - dates_offset(zone, local - zone.standard)
+    local - dates_offset(zone, first)
+}
+
+priv fn dates_in_range(day: i64) -> bool { day >= DATES_FIRST && day <= DATES_LAST }
+
+priv fn dates_year(day: i64) -> i64 {
+    if !dates_in_range(day) { return 1970 }
+    std.time.civil_from_days(day).year.to_i64()
+}
+
+/// `28 January 2027`
+priv fn dates_short(day: i64) -> str {
+    if !dates_in_range(day) { return "" }
+    let d = std.time.civil_from_days(day)
+    "${d.day.to_u64()} ${std.time.month_long(d.month)} ${d.year}"
+}
+
+priv fn dates_day_name(day: i64) -> str {
+    if !dates_in_range(day) { return "" }
+    std.time.weekday_long(std.time.weekday(std.time.civil_from_days(day)))
+}
+
+/// `Thursday, 28 January 2027`
+priv fn dates_long(day: i64) -> str { "${dates_day_name(day)}, ${dates_short(day)}" }
+
+priv fn dates_two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// `9:05 AM`, from seconds since 1970 on some clock.
+priv fn dates_clock(local: i64) -> str {
+    let minutes = dates_rem(local, DATES_DAY) / 60
+    let hour = minutes / 60
+    let shown = if hour % 12 == 0 { 12 } else { hour % 12 }
+    "$shown:${dates_two(minutes % 60)} ${if hour < 12 { "AM" } else { "PM" }}"
+}
+
+priv fn dates_day_of(local: i64) -> i64 { std.i64.div_floor(local, DATES_DAY) }
+
+/// `1 Day` or `3 Days`; `word` without its s.
+priv fn dates_count(n: i64, word: str) -> str { if n == 1 { "1 $word" } else { "${grouped("$n")} ${word}s" } }
+
+/// `In 3 days`, `Tomorrow`, `2 days ago`.
+priv fn dates_away(day: i64, today: i64) -> str {
+    let n = day - today
+    if n == 0 { "Today" } else if n == 1 { "Tomorrow" } else if n == -1 { "Yesterday" } else if n > 0 { "In ${dates_count(n, "day")}" } else { "${dates_count(-n, "day")} ago" }
+}
+
+/// `6 weeks and 2 days`, or nothing for less than a week.
+priv fn dates_weeks(days: i64) -> str {
+    let n = if days < 0 { -days } else { days }
+    if n < 7 { return "" }
+    if n % 7 == 0 { return dates_count(n / 7, "week") }
+    "${dates_count(n / 7, "week")} and ${dates_count(n % 7, "day")}"
+}
+
+/// Whether a day without a year is the next one, the last one, or the one this year.
+@derive(Copy, Eq, Show)
+priv enum DatesNear { Next, Last, ThisYear }
+
+/// Drops a trailing `,`, `st`, `nd`, `rd` or `th` and reads the number, up to four digits.
+priv fn dates_digits(word: str) -> Option<i64> {
+    let end: u64 = 0
+    while end < word.len() && is_digit(word.byte(end)) { end += 1 }
+    if end == 0 || end > 4 { return .None }
+    let rest: view str = word[end..word.len()]
+    if !rest.is_empty() && rest != "," && !(end <= 2 && (rest == "st" || rest == "nd" || rest == "rd" || rest == "th" || rest == "st," || rest == "nd," || rest == "rd," || rest == "th,")) { return .None }
+    (try std.num.parse_i64(word[0..end])).ok()
+}
+
+priv fn dates_month(word: str) -> Option<i64> {
+    let name = if word.ends_with(",") || word.ends_with(".") { word[0..word.len() - 1].clone() } else { word.clone() }
+    if name == "sept" { return .Some(9) }
+    let at: i64 = 1
+    for month in ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"] {
+        if name == month || (name.len() == 3 && month.starts_with(name)) { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+priv fn dates_weekday_named(word: str) -> Option<i64> {
+    let at: i64 = 0
+    for day in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] {
+        if word == day || (word.len() == 3 && day.starts_with(word)) { return .Some(at) }
+        at += 1
+    }
+    if word == "tues" { .Some(1) } else if word == "thur" || word == "thurs" { .Some(3) } else { .None }
+}
+
+/// A day and month in the year asked for by `near`. 29 February waits for a leap year.
+priv fn dates_nearest(month: i64, day: i64, today: i64, near: DatesNear) -> Option<i64> {
+    let year = dates_year(today)
+    for i in 0..9u64 {
+        let step = i.to_i64()
+        let found = dates_number(if near == .Last { year - step } else { year + step }, month, day) ?? continue
+        if near == .ThisYear || (near == .Next && found >= today) || (near == .Last && found <= today) { return .Some(found) }
+    }
+    .None
+}
+
+/// Reads one day: `25 dec`, `dec 25, 2027`, `2027-03-01`, `1/3/2027` (day first), `christmas`,
+/// `next friday` or `today`. The second part is whether a year was given.
+priv fn dates_read(text: str, today: i64, near: DatesNear) -> Option<(i64, bool)> {
+    let words = text.split_whitespace()
+    words.retain { w => w != "the" && w != "of" && w != "on" }
+    if words.is_empty() || words.len() > 4 { return .None }
+    let named: Option<(i64, i64)> = match std.text.join(words, " ") {
+        "today" | "now" => return .Some((today, true))
+        "tomorrow" => return .Some((today + 1, true))
+        "yesterday" => return .Some((today - 1, true))
+        "christmas" | "xmas" | "christmas day" => .Some((12, 25))
+        "christmas eve" => .Some((12, 24))
+        "new year" | "new years" | "new year's" | "new year's day" | "new years day" => .Some((1, 1))
+        "new year's eve" | "new years eve" => .Some((12, 31))
+        "valentine's day" | "valentines day" | "valentines" => .Some((2, 14))
+        "halloween" => .Some((10, 31))
+        _ => .None
+    }
+    if named is .Some((month, day)) { return .Some((dates_nearest(month, day, today, near) ?? { return .None }, false)) }
+    if words.len() <= 2 {
+        let last = words[words.len() - 1].clone()
+        if dates_weekday_named(last) is .Some(wanted) {
+            let which = if words.len() == 2 { words[0].clone() } else { "" }
+            let ahead = dates_rem(wanted - dates_weekday(today), 7)
+            return match which {
+                "last" | "past" => .Some((if ahead == 0 { today - 7 } else { today + ahead - 7 }, true))
+                "next" | "coming" => .Some((if ahead == 0 { today + 7 } else { today + ahead }, true))
+                "this" => .Some((today + ahead, true))
+                "" => .Some((if near == .Last && ahead > 0 { today + ahead - 7 } else { today + ahead }, true))
+                _ => .None
+            }
+        }
+    }
+    if words.len() == 1 {
+        let word = words[0].clone()
+        for sep in ["-", "/", "."] {
+            let parts = word.split(sep)
+            if parts.len() != 3 { continue }
+            let numbers: Vec<i64> = []
+            for p in parts {
+                if p.is_empty() || !is_digit(p.byte(p.len() - 1)) { return .None }
+                numbers.push(dates_digits(p) ?? { return .None })
+            }
+            if parts[0].len() == 4 { return .Some((dates_number(numbers[0], numbers[1], numbers[2]) ?? { return .None }, true)) }
+            if parts[2].len() == 4 { return .Some((dates_number(numbers[2], numbers[1], numbers[0]) ?? { return .None }, true)) }
+            return .None
+        }
+        return .None
+    }
+    // `25 dec` or `dec 25`, then perhaps a year.
+    let (day, month) = if dates_month(words[1]) is .Some(m) { (dates_digits(words[0]) ?? { return .None }, m) } else {
+        let m = dates_month(words[0]) ?? { return .None }
+        (dates_digits(words[1]) ?? { return .None }, m)
+    }
+    if words.len() == 2 { return .Some((dates_nearest(month, day, today, near) ?? { return .None }, false)) }
+    if words.len() != 3 || words[2].len() != 4 { return .None }
+    .Some((dates_number(dates_digits(words[2]) ?? { return .None }, month, day) ?? { return .None }, true))
+}
+
+/// A stretch of time in the units people say it in. Months have no fixed length, so they stay apart.
+@derive(Copy, Eq, Show)
+priv struct DatesSpan { months: i64 = 0, days: i64 = 0, seconds: i64 = 0 }
+
+/// Reads `30 days`, `a week`, `1 year and 2 months`.
+priv fn dates_span(text: str) -> Option<DatesSpan> {
+    let span = DatesSpan {}
+    let count: Option<i64> = .None
+    let any = false
+    for word in text.split_whitespace() {
+        if count is .None {
+            if word == "and" && any { continue }
+            if word == "a" || word == "an" || word == "one" { count = .Some(1); continue }
+            let n = (try std.num.parse_i64(word)).ok() ?? { return .None }
+            if n < 0 || n > 1000000 { return .None }
+            count = .Some(n)
+            continue
+        }
+        let n = count ?? 0
+        match word {
+            "minute" | "minutes" | "min" | "mins" => { span.seconds += n * 60 }
+            "hour" | "hours" | "hr" | "hrs" => { span.seconds += n * 3600 }
+            "day" | "days" => { span.days += n }
+            "week" | "weeks" => { span.days += n * 7 }
+            "fortnight" | "fortnights" => { span.days += n * 14 }
+            "month" | "months" => { span.months += n }
+            "year" | "years" => { span.months += n * 12 }
+            _ => return .None
+        }
+        count = .None
+        any = true
+        // Few enough words that nothing here can grow past an i64.
+        if span.months > 200000 || span.days > 10000000 || span.seconds > 100000000000 { return .None }
+    }
+    if any && count is .None { .Some(span) } else { .None }
+}
+
+/// `day` moved by the days and months of `span`, forward or back.
+priv fn dates_moved(day: i64, span: DatesSpan, back: bool) -> Option<i64> {
+    if !dates_in_range(day) { return .None }
+    let sign: i64 = if back { -1 } else { 1 }
+    let year = dates_year(day) + sign * (span.months / 12)
+    if year < 2 || year > 9998 { return .None }
+    let moved = std.time.days_from_civil(std.time.add_months(std.time.civil_from_days(day), sign * span.months)) + sign * span.days
+    if dates_in_range(moved) { .Some(moved) } else { .None }
+}
+
+/// Where a sum of days lands: a day, and the time as well when hours were part of it.
+@derive(Copy)
+priv struct DatesPoint { day: i64, at: Option<i64> = .None }
+
+/// Reads `30 days from now`, `3 weeks ago`, `in 2 months`, `10 days before 25 dec` and
+/// `today + 45 days`.
+priv fn dates_point(text: str, local: i64) -> Option<DatesPoint> {
+    let today = dates_day_of(local)
+    let span: Option<DatesSpan> = .None
+    let back = false
+    let from: Option<str> = .None
+    if text.starts_with("in ") {
+        span = dates_span(text[3..text.len()])
+    } else if text.ends_with(" ago") {
+        span = dates_span(text[0..text.len() - 4])
+        back = true
+    } else {
+        for (word, earlier) in [(" from ", false), (" after ", false), (" before ", true), (" since ", false)] {
+            let at = (try text.find(word)).ok() ?? continue
+            span = dates_span(text[0..at])
+            from = .Some(text[at + word.len()..text.len()].trim())
+            back = earlier
+            break
+        }
+        if from is .None {
+            for (word, earlier) in [(" + ", false), (" plus ", false), (" - ", true), (" minus ", true)] {
+                let at = (try text.find(word)).ok() ?? continue
+                span = dates_span(text[at + word.len()..text.len()])
+                from = .Some(text[0..at].trim())
+                back = earlier
+                break
+            }
+            if from is .None { return .None }
+        }
+    }
+    let s = span ?? { return .None }
+    let whence = from ?? "now"
+    if s.seconds > 0 {
+        if whence != "now" { return .None }
+        let moved = dates_moved(today, s, back) ?? { return .None }
+        let at = moved * DATES_DAY + dates_rem(local, DATES_DAY) + (if back { -s.seconds } else { s.seconds })
+        let day = dates_day_of(at)
+        return if dates_in_range(day) { .Some(DatesPoint { day, at: .Some(at) }) } else { .None }
+    }
+    let (start, _) = dates_read(whence, today, .Next) ?? { return .None }
+    .Some(DatesPoint { day: dates_moved(start, s, back) ?? { return .None } })
+}
+
+priv fn dates_item(point: DatesPoint, today: i64) -> Item {
+    let long = dates_long(point.day)
+    if point.at is .Some(at) {
+        let text = "${dates_clock(at)}, $long"
+        return Item.answer("date", text, dates_away(point.day, today), "calendar.badge.clock", text)
+    }
+    let weeks = dates_weeks(point.day - today)
+    let away = dates_away(point.day, today)
+    Item.answer("date", long, if weeks.is_empty() { away } else { "$away, ${weeks}" }, "calendar", long)
+}
+
+/// How many days lie between two others.
+priv fn dates_between_item(from: i64, to: i64) -> Item {
+    let n = if to < from { from - to } else { to - from }
+    let weeks = dates_weeks(n)
+    let span = "${dates_short(from)} to ${dates_short(to)}"
+    Item.answer("days", dates_count(n, "Day"), if weeks.is_empty() { span } else { "$weeks, $span" }, "calendar", "$n")
+}
+
+/// Everything about days: counting them, moving by them and naming them.
+priv fn dates_days(text: str, local: i64) -> Option<Item> {
+    let today = dates_day_of(local)
+    for lead in ["days between ", "how many days between ", "days from ", "how many days from ", "weeks between ", "how many days are between "] {
+        if !text.starts_with(lead) { continue }
+        let rest = text[lead.len()..text.len()].clone()
+        let word = if rest.contains(" and ") { " and " } else { " to " }
+        let at = (try rest.find(word)).ok() ?? { return .None }
+        let (from, _) = dates_read(rest[0..at], today, .ThisYear) ?? { return .None }
+        let (to, sure) = dates_read(rest[at + word.len()..rest.len()], today, .ThisYear) ?? { return .None }
+        // Without a year, the second day is the one that follows the first.
+        if !sure && to < from {
+            let (later, _) = dates_read(rest[at + word.len()..rest.len()], from, .Next) ?? { return .None }
+            to = later
+        }
+        return .Some(dates_between_item(from, to))
+    }
+    let count = if text.starts_with("how many ") { text[9..text.len()].clone() } else { text.clone() }
+    for (lead, forward) in [
+        ("days until ", true), ("days till ", true), ("days til ", true), ("days to ", true), ("days before ", true), ("weeks until ", true), ("weeks till ", true), ("weeks to ", true), ("how long until ", true)
+        ("how long till ", true), ("days since ", false), ("weeks since ", false), ("how long since ", false)
+    ] {
+        if !count.starts_with(lead) { continue }
+        let near: DatesNear = if forward { .Next } else { .Last }
+        let (day, _) = dates_read(count[lead.len()..count.len()], today, near) ?? { return .None }
+        let n = day - today
+        let weeks = dates_weeks(n)
+        let shown = if n == 0 { "Today" } else if (n > 0) == forward { dates_count(if n < 0 { -n } else { n }, "Day") } else if n > 0 { "In ${dates_count(n, "Day")}" } else { "${dates_count(-n, "Day")} Ago" }
+        let long = dates_long(day)
+        return .Some(Item.answer("days", shown, if weeks.is_empty() { long } else { "$weeks, $long" }, "calendar", "${if n < 0 { -n } else { n }}"))
+    }
+    if text is "today" | "what day is it" | "what day is it today" | "what day is today" | "what is the date" | "what's the date" | "what is today's date" | "what's today's date" | "today's date" | "todays date" | "date today" {
+        // A week belongs to the year its Thursday is in.
+        let thursday = today - dates_weekday(today) + 3
+        let week = (thursday - (dates_number(dates_year(thursday), 1, 1) ?? thursday)) / 7 + 1
+        return .Some(Item.answer("date", dates_long(today), "Today, in week ${week}", "calendar", dates_long(today)))
+    }
+    let rest = text.clone()
+    let asked = false
+    for lead in ["what day is it on ", "what day will it be ", "what day is ", "what day was ", "what date is ", "what date was ", "what day will ", "which day is ", "which day was ", "day of the week ", "when is "] {
+        if text.starts_with(lead) { rest = text[lead.len()..text.len()].clone(); asked = true; break }
+    }
+    if rest.ends_with(" be") { rest = rest[0..rest.len() - 3].clone() }
+    if dates_point(rest, local) is .Some(point) { return .Some(dates_item(point, today)) }
+    // A bare day has to look like one: `next friday`, `tomorrow`, or a date with its year.
+    let (day, sure) = dates_read(rest, today, .Next) ?? { return .None }
+    let bare = rest is "tomorrow" | "yesterday" || rest.starts_with("next ") || rest.starts_with("last ") || rest.starts_with("this ") || (sure && is_digit(rest.byte(rest.len() - 1)))
+    if !asked && !bare { return .None }
+    .Some(dates_item(DatesPoint { day }, today))
+}
+
+/// `UTC+5:30`
+priv fn dates_utc(offset: i64) -> str {
+    let minutes = (if offset < 0 { -offset } else { offset }) / 60
+    let part = if minutes % 60 == 0 { "" } else { ":${dates_two(minutes % 60)}" }
+    if minutes == 0 { "UTC" } else { "UTC${if offset < 0 { "-" } else { "+" }}${minutes / 60}$part" }
+}
+
+/// Reads `unix 1735689600` or the number alone, and gives the number for now or for a day.
+priv fn dates_unix(text: str, facts: Facts) -> Option<Item> {
+    if text is "now in unix" | "unix now" | "unix time" | "unix time now" | "current unix time" | "unix timestamp" | "current timestamp" | "timestamp now" | "epoch time" | "epoch now" {
+        return .Some(Item.answer("unix", "${facts.now}", "Seconds since 1970, right now", "number", "${facts.now}"))
+    }
+    if text.ends_with(" in unix") || text.ends_with(" to unix") {
+        let (day, _) = dates_read(text[0..text.len() - 8], dates_day_of(facts.now + facts.zone), .Next) ?? { return .None }
+        let at = day * DATES_DAY - facts.zone
+        return .Some(Item.answer("unix", "$at", "The start of ${dates_long(day)}, at ${dates_utc(facts.zone)}", "number", "$at"))
+    }
+    let digits = text.clone()
+    let named = false
+    for lead in ["unix timestamp ", "unix time ", "unix ", "timestamp ", "epoch "] {
+        if text.starts_with(lead) { digits = text[lead.len()..text.len()].trim(); named = true; break }
+    }
+    if digits.is_empty() || digits.len() > 13 || (!named && digits.len() != 10) { return .None }
+    for i in 0..digits.len() { if !is_digit(digits.byte(i)) { return .None } }
+    let at = (try std.num.parse_i64(digits)).ok() ?? { return .None }
+    // Thirteen digits count thousandths. On its own, a number past 2100 is more likely a phone.
+    if digits.len() == 13 { at = at / 1000 } else if !named && at > 4102444800 { return .None }
+    let local = at + facts.zone
+    if !dates_in_range(dates_day_of(local)) || !dates_in_range(dates_day_of(at)) { return .None }
+    let shown = "${dates_clock(local)}, ${dates_long(dates_day_of(local))}"
+    let d = std.time.civil_from_days(dates_day_of(at))
+    let sod = dates_rem(at, DATES_DAY)
+    let clock = "${dates_two(sod / 3600)}:${dates_two(sod / 60 % 60)}:${dates_two(sod % 60)}"
+    let date = std.time.format_date(d)
+    .Some(Item.answer("unix", shown, "At ${dates_utc(facts.zone)}. In UTC it is $date $clock", "clock", shown).also("Copy as ISO 8601", "doc.on.doc", .Copy("${date}T${clock}Z")))
+}
+
+/// Seconds after midnight in `9am`, `9:30 pm`, `14:30` or `noon`, how many words it took, and
+/// whether it could be morning or evening.
+@derive(Copy)
+priv struct DatesClock { seconds: i64, words: u64, open: bool = false }
+
+priv fn dates_clock_read(words: Vec<str>, at: u64) -> Option<DatesClock> {
+    if at >= words.len() { return .None }
+    let word = words[at].lower()
+    if word == "noon" || word == "midday" { return .Some(DatesClock { seconds: 43200, words: 1 }) }
+    if word == "midnight" { return .Some(DatesClock { seconds: 0, words: 1 }) }
+    let used: u64 = 1
+    let half: str = ""
+    for end in ["am", "pm", "a.m.", "p.m."] {
+        if word.ends_with(end) && word.len() > end.len() { half = end[0..1].clone(); word = word[0..word.len() - end.len()].clone(); break }
+        if at + 1 < words.len() && words[at + 1].lower() == end { half = end[0..1].clone(); used = 2; break }
+    }
+    let colon = (try word.find(":")).ok() ?? (try word.find(".")).ok() ?? word.len()
+    if colon == 0 || colon > 2 || (colon == word.len() && half.is_empty()) { return .None }
+    for i in 0..word.len() { if i != colon && !is_digit(word.byte(i)) { return .None } }
+    let hour = (try std.num.parse_i64(word[0..colon])).ok() ?? { return .None }
+    let minute: i64 = 0
+    if colon < word.len() {
+        // `7.30` is only a time beside am or pm.
+        if word.len() - colon != 3 || (word.byte(colon) == '.' && half.is_empty()) { return .None }
+        minute = (try std.num.parse_i64(word[colon + 1..word.len()])).ok() ?? { return .None }
+    }
+    if minute > 59 { return .None }
+    if half.is_empty() {
+        if hour > 23 { return .None }
+        return .Some(DatesClock { seconds: hour * 3600 + minute * 60, words: used, open: hour >= 1 && hour <= 12 && word.byte(0) != '0' })
+    }
+    if hour < 1 || hour > 12 { return .None }
+    let day_hour = hour % 12 + (if half == "p" { 12 } else { 0 })
+    .Some(DatesClock { seconds: day_hour * 3600 + minute * 60, words: used })
+}
+
+/// Answers `time in tokyo`, `tokyo time` and `what time is it in new york`.
+priv fn dates_time_in(text: str, facts: Facts) -> Option<Item> {
+    let zone: Option<DatesZone> = .None
+    for lead in ["time in ", "what time is it in ", "what's the time in ", "what is the time in ", "whats the time in ", "current time in ", "local time in ", "time now in ", "now in "] {
+        if text.starts_with(lead) { zone = dates_zone(text[lead.len()..text.len()].trim(), true); break }
+    }
+    if zone is .None {
+        for end in [" time", " time now", " local time"] {
+            if text.ends_with(end) && zone is .None { zone = dates_zone(text[0..text.len() - end.len()].trim(), false) }
+        }
+        if zone is .None && text.starts_with("time ") { zone = dates_zone(text[5..text.len()].trim(), false) }
+    }
+    let z = zone ?? { return .None }
+    let offset = dates_offset(z, facts.now)
+    let there = facts.now + offset
+    let ahead = offset - facts.zone
+    let minutes = (if ahead < 0 { -ahead } else { ahead }) / 60
+    let gap = dates_length_short((minutes * 60).to_u64())
+    let beside = if minutes == 0 { "the same time as here" } else if ahead > 0 { "$gap ahead of you" } else { "$gap behind you" }
+    let clock = dates_clock(there)
+    .Some(Item.answer("time", "$clock in ${z.shown}", "${dates_long(dates_day_of(there))}, $beside", "globe", clock))
+}
+
+/// Answers `9am london in kolkata`, `3pm pst`, and `3pm in tokyo` for three o'clock here.
+priv fn dates_time_from(text: str, facts: Facts) -> Option<Item> {
+    let words = text.split_whitespace()
+    let clock = dates_clock_read(words, 0) ?? { return .None }
+    let rest: str = ""
+    for i in clock.words..words.len() {
+        if !rest.is_empty() { rest.push(" ") }
+        rest.push(words[i])
+    }
+    if rest.is_empty() { return .None }
+    let here = DatesZone { shown: "", standard: facts.zone, rule: "-" }
+    let from: Option<DatesZone> = .None
+    let to: Option<DatesZone> = .None
+    if rest.starts_with("in ") || rest.starts_with("to ") {
+        from = .Some(here.clone())
+        to = dates_zone(rest[3..rest.len()].trim(), true)
+    } else {
+        for word in [" in ", " to "] {
+            let at = (try rest.find(word)).ok() ?? continue
+            from = dates_zone(rest[0..at].trim(), false)
+            let target = rest[at + 4..rest.len()].trim()
+            to = if target is "here" | "my time" | "local" | "local time" { .Some(here.clone()) } else { dates_zone(target, true) }
+            break
+        }
+        if from is .None {
+            if rest.ends_with(" time") { rest = rest[0..rest.len() - 5].clone() }
+            from = dates_zone(rest, false)
+            to = .Some(here.clone())
+        }
+    }
+    let a = from ?? { return .None }
+    let b = to ?? { return .None }
+    // It is taken to be today, by the calendar of the place the time was given for.
+    let day = dates_day_of(facts.now + dates_offset(a, facts.now))
+    let local = day * DATES_DAY + clock.seconds
+    let moment = dates_moment(a, local)
+    let there = moment + dates_offset(b, moment)
+    let shown = dates_clock(there)
+    let where_to = if b.shown.is_empty() { "Your Time" } else { "in ${b.shown}" }
+    let where_from = if a.shown.is_empty() { "here" } else { "in ${a.shown}" }
+    let that_day = dates_day_of(there)
+    let when = if that_day == day { "On ${dates_day_name(that_day)}" } else if that_day > day { "The next day, ${dates_day_name(that_day)}" } else { "The day before, ${dates_day_name(that_day)}" }
+    .Some(Item.answer("time", "$shown $where_to", "$when, when it is ${dates_clock(local)} $where_from", "globe", shown))
+}
+
+priv fn dates_time_unit(word: str) -> i64 {
+    match word {
+        "s" | "sec" | "secs" | "second" | "seconds" => 1
+        "m" | "min" | "mins" | "minute" | "minutes" => 60
+        "h" | "hr" | "hrs" | "hour" | "hours" => 3600
+        _ => 0
+    }
+}
+
+/// How long, and the word after it. Reads `25 min`, `1h30m`, `1h 30`, `1.5 hours`, `half an hour`
+/// and, when `bare`, a number alone as minutes. Zero seconds means there was no time there.
+priv fn dates_length(words: Vec<str>, from: u64, bare: bool) -> (u64, u64) {
+    let total: f64 = 0.0
+    let unit: i64 = 0
+    let at = from
+    let i = from
+    if i + 2 < words.len() && words[i].lower() == "half" && words[i + 1].lower() == "an" && words[i + 2].lower() == "hour" { return (1800, i + 3) }
+    while i < words.len() {
+        let word = words[i].lower().replace("-", "")
+        if word == "and" && unit > 0 { i += 1; continue }
+        if (word == "a" || word == "an") && unit == 0 && i + 1 < words.len() && dates_time_unit(words[i + 1].lower()) > 0 { word = "1" }
+        // One word may hold several pairs: `1h30m`.
+        let p: u64 = 0
+        let next = i + 1
+        while p < word.len() {
+            let digits_end = p
+            while digits_end < word.len() && (is_digit(word.byte(digits_end)) || word.byte(digits_end) == '.') { digits_end += 1 }
+            let name_end = digits_end
+            while name_end < word.len() && is_letter(word.byte(name_end)) { name_end += 1 }
+            if digits_end == p || digits_end - p > 6 || !is_digit(word.byte(p)) { return (dates_whole_seconds(total), at) }
+            let n = (try std.num.parse_f64(word[p..digits_end])).ok() ?? { return (dates_whole_seconds(total), at) }
+            let size: i64 = 0
+            if name_end > digits_end {
+                size = dates_time_unit(word[digits_end..name_end].clone())
+            } else if name_end < word.len() {
+                return (dates_whole_seconds(total), at)
+            } else if i + 1 < words.len() && dates_time_unit(words[i + 1].lower()) > 0 {
+                size = dates_time_unit(words[i + 1].lower())
+                next = i + 2
+            } else if unit == 3600 || (unit == 0 && bare) {
+                size = 60
+            }
+            // Units only get smaller, so `10 min 5 min` keeps the second as words.
+            if size == 0 || (unit > 0 && size >= unit) { return (dates_whole_seconds(total), at) }
+            total = total + n * size.to_f64()
+            unit = size
+            p = name_end
+        }
+        i = next
+        at = next
+    }
+    (dates_whole_seconds(total), at)
+}
+
+/// Only 1 second to 24 hours is a timer; anything else is 0.
+priv fn dates_whole_seconds(total: f64) -> u64 {
+    if !(total >= 1.0 && total <= 86400.0) { return 0 }
+    (total + 0.5).to_u64()
+}
+
+/// The words of a label, as they were typed.
+priv fn dates_label(words: Vec<str>, from: u64, to: u64) -> str {
+    let out: str = ""
+    for i in from..to {
+        if i == from && i + 1 < to && words[i].lower() is "for" | "to" | "called" | "named" { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push(words[i])
+    }
+    if out.len() > 60 { out = out[0..out.floor_char_boundary(60)].trim() }
+    out
+}
+
+/// `1 h 30 min`, leaving out seconds when there are minutes to say.
+priv fn dates_length_short(seconds: u64) -> str {
+    let hours = seconds / 3600
+    let minutes = seconds / 60 % 60
+    if hours == 0 && minutes == 0 { return "$seconds s" }
+    if hours == 0 { "$minutes min" } else if minutes == 0 { "$hours h" } else { "$hours h $minutes min" }
+}
+
+/// `1 Hour 30 Minute`
+priv fn dates_length_name(seconds: u64) -> str {
+    let out: str = ""
+    for (n, word) in [(seconds / 3600, "Hour"), (seconds / 60 % 60, "Minute"), (seconds % 60, "Second")] {
+        if n == 0 { continue }
+        if !out.is_empty() { out.push(" ") }
+        out.push("$n $word")
+    }
+    out
+}
+
+priv fn dates_ends(facts: Facts, seconds: u64) -> str {
+    let local = facts.now + facts.zone
+    let end = local + seconds.to_i64()
+    if dates_day_of(end) == dates_day_of(local) { dates_clock(end) } else { "${dates_clock(end)} tomorrow" }
+}
+
+priv fn dates_timer_item(seconds: u64, label: str, facts: Facts) -> Item {
+    let length = dates_length_name(seconds)
+    let a = if length.starts_with("8") || length.starts_with("11 ") || length.starts_with("18 ") { "an" } else { "a" }
+    let title = "Start $a $length Timer${if label.is_empty() { "" } else { ": $label" }}"
+    Item.simple("timer:$seconds", title, "Ends at ${dates_ends(facts, seconds)}", .Command, .Symbol("timer"), "Start", .Timer { seconds, label: if label.is_empty() { "$length Timer" } else { label.clone() } })
+}
+
+priv fn dates_pomodoro(seconds: u64, about: str) -> Item {
+    Item.simple("command:pomodoro", "Start a Pomodoro", about, .Command, .Symbol("timer"), "Start", .Timer { seconds, label: "Focus" })
+}
+
+/// Reads `timer 25 min`, `25 min timer`, `10 min tea timer`, `pomodoro` and `alarm 7:30`.
+priv fn dates_timers(query: str, facts: Facts) -> Vec<Item> {
+    let words = query.split_whitespace()
+    let at: u64 = 0
+    while at < words.len() && words[at].lower() is "set" | "start" | "create" { at += 1 }
+    let led = at > 0
+    if at < words.len() && words[at].lower() is "a" | "an" && (led || (at + 1 < words.len() && dates_time_unit(words[at + 1].lower()) == 0)) && !(at + 1 < words.len() && dates_time_unit(words[at + 1].lower()) > 0) { at += 1 }
+    if at >= words.len() { return [] }
+    let first = words[at].lower()
+    if first == "pomodoro" || first == "pomo" {
+        if at + 1 == words.len() { return [dates_pomodoro(1500, "25 min of focus, until ${dates_ends(facts, 1500)}")] }
+        let (seconds, end) = dates_length(words, at + 1, true)
+        if seconds == 0 || end != words.len() { return [] }
+        return [dates_pomodoro(seconds, "${dates_length_short(seconds)} of focus, until ${dates_ends(facts, seconds)}")]
+    }
+    if first == "timer" || first == "countdown" {
+        let from = at + 1
+        if from < words.len() && words[from].lower() is "for" | "of" { from += 1 }
+        let (seconds, end) = dates_length(words, from, true)
+        if seconds > 0 { return [dates_timer_item(seconds, dates_label(words, end, words.len()), facts)] }
+        // `timer tea 10 min`: the time comes last.
+        for i in from + 1..words.len() {
+            let (later, stop) = dates_length(words, i, false)
+            if later > 0 && stop == words.len() { return [dates_timer_item(later, dates_label(words, from, i), facts)] }
+        }
+        return []
+    }
+    if first == "alarm" || (first == "wake" && at + 1 < words.len() && words[at + 1].lower() == "me") {
+        let from = if first == "alarm" { at + 1 } else { at + 2 }
+        while from < words.len() && words[from].lower() is "up" | "at" | "for" { from += 1 }
+        let clock = dates_clock_read(words, from) ?? { return [] }
+        let label = dates_label(words, from + clock.words, words.len())
+        let local = facts.now + facts.zone
+        let now = dates_rem(local, DATES_DAY)
+        let waits: Vec<i64> = [dates_wait(now, clock.seconds)]
+        // `7:30` could be either half of the day. The sooner one comes first.
+        if clock.open { waits.push(dates_wait(now, (clock.seconds + 43200) % DATES_DAY)); waits.sort() }
+        let out: Vec<Item> = []
+        for wait in waits {
+            let day = if dates_day_of(local + wait) == dates_day_of(local) { "Today" } else { "Tomorrow" }
+            let about = "$day, in ${dates_length_short(wait.to_u64())}"
+            let title = "Set an Alarm for ${dates_clock(local + wait)}${if label.is_empty() { "" } else { ": $label" }}"
+            out.push(Item.simple("alarm:${out.len()}", title, about, .Command, .Symbol("alarm"), "Set Alarm", .Timer { seconds: wait.to_u64(), label: if label.is_empty() { "Alarm" } else { label.clone() } }))
+        }
+        return out
+    }
+    // `25 min timer`, with a label before or after that word.
+    let (seconds, end) = dates_length(words, at, false)
+    if seconds == 0 { return [] }
+    for i in end..words.len() {
+        if words[i].lower() is "timer" | "countdown" {
+            let label = if i > end { dates_label(words, end, i) } else { dates_label(words, i + 1, words.len()) }
+            if i > end && i + 1 != words.len() { return [] }
+            return [dates_timer_item(seconds, label, facts)]
+        }
+    }
+    []
+}
+
+/// Seconds from `now` until the clock next reads `wanted`; a whole day when it reads that already.
+priv fn dates_wait(now: i64, wanted: i64) -> i64 {
+    let wait = dates_rem(wanted - now, DATES_DAY)
+    if wait == 0 { DATES_DAY } else { wait }
+}
+
+/// Answers about time: clocks elsewhere, days, timestamps, and timers ready to start.
+pub fn dates_now(query: str, facts: Facts) -> Vec<Item> {
+    if query.len() < 5 || query.len() > 120 || facts.now < 0 || facts.now > 100000000000 || facts.zone < -DATES_DAY || facts.zone > DATES_DAY { return [] }
+    let plain = std.text.join(query.split_whitespace(), " ").lower()
+    if plain.ends_with("?") { plain = plain[0..plain.len() - 1].trim() }
+    // One word is hardly ever a question about time.
+    if !plain.contains(" ") && !(plain is "today" | "tomorrow" | "yesterday" | "pomodoro") && !(plain.len() >= 8 && is_digit(plain.byte(0))) { return [] }
+    let timers = dates_timers(query, facts)
+    if !timers.is_empty() { return timers }
+    if dates_unix(plain, facts) is .Some(item) { return [item] }
+    if dates_time_in(plain, facts) is .Some(item) { return [item] }
+    if dates_time_from(plain, facts) is .Some(item) { return [item] }
+    if dates_days(plain, facts.now + facts.zone) is .Some(item) { return [item] }
+    []
+}
+
+/// What can be found by name without typing a length of time.
+pub fn dates_commands() -> Vec<Item> {
+    let item = dates_pomodoro(1500, "25 min of focus")
+    item.keywords = "timer focus tomato countdown work"
+    [item]
+}

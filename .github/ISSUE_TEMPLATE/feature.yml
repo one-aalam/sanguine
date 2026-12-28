@@ -1,0 +1,28 @@
+name: Something it should do
+description: An idea, written so that a person or an agent could build it
+labels: [feature]
+body:
+  - type: textarea
+    id: moment
+    attributes:
+      label: What were you in the middle of?
+      description: The moment you wanted this, and what you did instead.
+    validations: { required: true }
+  - type: textarea
+    id: typed
+    attributes:
+      label: What would you type, and what should the first row say?
+      placeholder: |
+        "sunset" → Sunset at 5:02 PM in Kolkata
+        "sunset in paris" → Sunset at 4:58 PM in Paris
+    validations: { required: true }
+  - type: input
+    id: press
+    attributes:
+      label: What should Return do?
+    validations: { required: true }
+  - type: textarea
+    id: rest
+    attributes:
+      label: Anything else?
+      description: Does it need the internet, a permission, or another app?

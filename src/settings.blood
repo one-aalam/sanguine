@@ -1,0 +1,79 @@
+/// The settings screen and the first-run welcome. Each row is one choice, and Return changes it.
+namespace sanguine
+
+priv struct Engine { name: str, url: str }
+
+priv fn engines() -> Vec<Engine> {
+    [
+        Engine { name: "DuckDuckGo", url: "https://duckduckgo.com/?q={query}" }
+        Engine { name: "Google", url: "https://www.google.com/search?q={query}" }
+        Engine { name: "Bing", url: "https://www.bing.com/search?q={query}" }
+        Engine { name: "Ecosia", url: "https://www.ecosia.org/search?q={query}" }
+        Engine { name: "Kagi", url: "https://kagi.com/search?q={query}" }
+    ]
+}
+
+priv fn engine_name(url: str) -> str {
+    for e in engines() { if e.url == url { return e.name.clone() } }
+    "Your own"
+}
+
+/// Changes one setting. Returns false for a name that isn't one.
+pub fn Config.change(mut c: Config, name: str) -> bool {
+    match name {
+        "match_system" => c.match_system = !c.match_system
+        "online" => c.online = !c.online
+        "expand" => c.expand = !c.expand
+        "menu_bar" => c.menu_bar = !c.menu_bar
+        "timer_pill" => c.timer_pill = !c.timer_pill
+        "web_search" => {
+            let all = engines()
+            let at = all.find_index({ e => e.url == c.web_search }) ?? (all.len() - 1)
+            c.web_search = all[(at + 1) % all.len()].url.clone()
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn switch(name: str, title: str, note: str, icon: str, on: bool) -> Item {
+    let item = Item.simple("set:$name", title, note, .Setting, .Symbol(icon.clone()), if on { "Turn Off" } else { "Turn On" }, .Set(name.clone()))
+    item.accessory = if on { "On" } else { "Off" }
+    item.keywords = "settings preferences"
+    item
+}
+
+pub fn State.setting_rows(s: State) -> Vec<Item> {
+    let c = s.config.clone()
+    let hotkey = Item.simple("set:hotkey", "Shortcut", "Shows and hides Sanguine from any app", .Setting, .Symbol("command"), "Change", .Enter(.Prompt { ask: .Hotkey, about: "" }))
+    hotkey.accessory = hotkey_label(c.hotkey)
+    let theme = Item.simple("set:theme", "Theme", "See each one as you move", .Setting, .Symbol("paintpalette"), "Choose", .Enter(.Themes))
+    for t in s.themes { if t.id == (if s.dark || !c.match_system { c.dark_theme } else { c.light_theme }) { theme.accessory = t.name.clone() } }
+    let web = Item.simple("set:web_search", "Web Search", "Where words go when nothing else fits", .Setting, .Symbol("globe"), "Next", .Set("web_search"))
+    web.accessory = engine_name(c.web_search)
+    [
+        hotkey
+        theme
+        switch("match_system", "Follow Light and Dark", "Uses a light theme by day and a dark one by night", "circle.lefthalf.filled", c.match_system)
+        switch("login", "Start at Login", "Ready before you need it", "power", s.at_login)
+        switch("clips", "Clipboard History", "Kept on this Mac only. Marked passwords are skipped", "doc.on.clipboard", s.memory.keep_clips)
+        switch("expand", "Expand Snippets Anywhere", "Type a snippet's shortcut in any app, or :: for emoji", "text.cursor", c.expand)
+        web
+        switch("online", "Exchange Rates", "Fetched a few times a day. Nothing about you is sent", "dollarsign.arrow.circlepath", c.online)
+        switch("menu_bar", "Menu Bar Icon", "A small drop, with a way to quit", "menubar.rectangle", c.menu_bar)
+        switch("timer_pill", "Countdown at the Top", "Shows a running timer under the notch or menu bar", "timer", c.timer_pill)
+        switch("icloud", "Share Settings Between Macs", "Keeps settings, snippets and themes in iCloud Drive", "icloud", !s.paths.shared.is_empty())
+        Item.simple("set:file", "Open the Settings File", "For quicklinks, aliases and more shortcuts", .Setting, .Symbol("doc.text"), "Open", .Set("file"))
+    ]
+}
+
+/// The first screen anyone sees, once. Each row is worth doing, and none has to be done.
+pub fn State.welcome_rows(s: State) -> Vec<Item> {
+    let out: Vec<Item> = [
+        Item.simple("welcome:start", "Welcome. ${hotkey_label(s.config.hotkey)} opens and closes this from any app", "Type a few letters of anything and press Return. The rest below is up to you.", .Note, .Symbol("drop.fill"), "Start", .Welcomed)
+    ]
+    for wanted in ["set:login", "set:clips", "set:expand", "set:hotkey", "set:theme", "set:icloud"] {
+        for row in s.setting_rows() { if row.id == wanted { out.push(row.clone()) } }
+    }
+    out
+}

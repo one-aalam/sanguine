@@ -1,0 +1,37 @@
+# What only a person can check
+
+Tests cover the rules, and the gallery covers the screens. Nothing automatic drives a real desktop, so before a release someone goes through this on a Mac. Ten minutes is enough.
+
+Copy the list into the release pull request, tick what works, and write what you saw beside what doesn't.
+
+**The panel**
+- [ ] ⌥Space opens it over a full-screen app, and closes it again. Typing works at once
+- [ ] Return on an app opens it. Esc returns you to the app you were in, with its cursor where it was
+- [ ] The menu bar drop shows, opens Settings and quits
+- [ ] A changed shortcut works without a restart
+- [ ] Start at Login: log out and in. It is running, and the panel stayed closed
+
+**Words and the clipboard**
+- [ ] Paste a snippet into another app. What you had copied before is still on the clipboard
+- [ ] Clipboard History keeps text, a screenshot and a file from Finder, and pastes each one back
+- [ ] A password copied from a password manager isn't in it
+- [ ] With Expand Snippets Anywhere on, a shortcut turns into its snippet in Notes and in a browser. `::` opens emoji
+
+**Reaching other things**
+- [ ] `tabs`, `windows` and `menu items` list real ones, and choosing one goes there
+- [ ] `bookmarks` and `history`, with and without Full Disk Access
+- [ ] `left half`, then `split` with two open apps
+- [ ] `what's next`, and `remind me to test this in 5 minutes`
+
+**The Mac**
+- [ ] `volume 30`, `brightness 50`, `dark mode`, `awake 5 min`, then *Let This Mac Sleep Again*
+- [ ] `kill` a harmless app: it asks, then stops it. `port` with a server running
+- [ ] `timer 1 min`: a countdown at the top, then a notification with a sound
+- [ ] `ping`, `dns`, `speed test`, `space radar`, `junk` (look only)
+
+**Going online**
+- [ ] `$100 in eur` with a time beside the rate. Turn Wi-Fi off: it still answers
+- [ ] `hello in italian`: nothing is sent until Return
+
+**Saying no**
+- [ ] Refuse a permission. The row says what to do next

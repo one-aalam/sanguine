@@ -1,0 +1,617 @@
+/// Looking after the network, the disk and what starts with the Mac. Nothing here deletes: files
+/// only ever go to the Trash, one at a time, after a question.
+namespace sanguine
+
+/// Clears remembered addresses. The words are fixed, since they run as an administrator.
+priv const CARE_FLUSH: str = "do shell script \"/usr/bin/dscacheutil -flushcache; /usr/bin/killall -HUP mDNSResponder\" with administrator privileges"
+
+priv const CARE_TRASH: str = "on run argv\nset f to (POSIX file (item 1 of argv)) as alias\ntell application \"Finder\" to delete f\nend run"
+
+/// `size` measures one folder and `limited` stops the measuring after 46 seconds. The launcher
+/// gives up at 60 and would lose everything, so this ends first with what it has.
+priv const CARE_LIMIT: str = """
+export LC_ALL=C
+end=$$(( $$(/bin/date +%s) + 45 ))
+size() {
+  now=$$(/bin/date +%s)
+  if [ "$${now:-$$end}" -lt "$$end" ]; then
+    /usr/bin/du "$$@" 2>/dev/null
+    [ $$? -le 128 ] && return 0
+  fi
+  echo partial
+  exit 0
+}
+limited() {
+  "$$@" &
+  work=$$!
+  ( /bin/sleep 46; /usr/bin/pkill -P "$$work" ) >/dev/null 2>&1 &
+  watch=$$!
+  wait "$$work"
+  /usr/bin/pkill -P "$$watch"
+  kill "$$watch" 2>/dev/null
+}
+sorted() {
+  /usr/bin/sort -rn | /usr/bin/awk -v least="$$1" '/^partial/ { early = 1; next } $$1 >= least && n < 120 { n++; print } END { if (early) print "partial" }'
+}
+"""
+
+/// Two levels of folders inside `$1`, and its large files. Folders end in a slash. Library goes
+/// last, being the slowest, so running out of time costs the least.
+priv const CARE_SPACE: str = """
+folders() {
+  for d in "$$1"/* "$$1"/.[!.]*; do
+    if [ "$$d" != "$$1/Library" ] && [ -d "$$d" ] && [ ! -L "$$d" ]; then size -xk -d 1 "$$d"; fi
+  done
+  if [ -d "$$1/Library" ] && [ ! -L "$$1/Library" ]; then size -xk -d 1 "$$1/Library"; fi
+}
+{
+  limited folders "$$1" | /usr/bin/sed '/^[0-9]/s/$$/\\//'
+  /usr/bin/find "$$1" -maxdepth 2 -type f -size +20480 -exec /usr/bin/du -k {} + 2>/dev/null
+} | sorted 1024
+"""
+
+/// Caches, logs and old installers of at least a megabyte. What belongs to macOS is passed over.
+priv const CARE_JUNK: str = """
+folders() {
+  for d in "$$1/Library/Caches"/* "$$1/Library/Logs"/* "$$1/Library/Developer/Xcode/DerivedData"/* "$$1/.npm/_cacache"; do
+    case "$${d##*/}" in *com.apple.*|CloudKit|GeoServices|FamilyCircle|familycircled|PassKit|GameKit|*[Ss]anguine*) continue ;; esac
+    if [ -d "$$d" ] && [ ! -L "$$d" ]; then size -xsk "$$d"; fi
+  done
+}
+{
+  limited folders "$$1"
+  /usr/bin/find "$$1/Downloads" -maxdepth 1 -type f \\( -iname '*.dmg' -o -iname '*.pkg' \\) -mtime +7 -exec /usr/bin/du -k {} + 2>/dev/null
+} | sorted 1024
+"""
+
+/// Launch agents as `agent`, path, label and program; then what is turned off; then login items.
+priv const CARE_STARTUP: str = """
+for f in "$$1/Library/LaunchAgents"/*.plist /Library/LaunchAgents/*.plist; do
+  [ -f "$$f" ] || continue
+  label=$$(/usr/bin/plutil -extract Label raw -o - "$$f" 2>/dev/null) || continue
+  runs=$$(/usr/bin/plutil -extract Program raw -o - "$$f" 2>/dev/null) || runs=$$(/usr/bin/plutil -extract ProgramArguments.0 raw -o - "$$f" 2>/dev/null) || runs=
+  printf 'agent\\t%s\\t%s\\t%s\\n' "$$f" "$$label" "$$runs"
+done
+/bin/launchctl print-disabled "gui/$$(/usr/bin/id -u)" 2>/dev/null | /usr/bin/sed -n -e 's/^[[:space:]]*"\\(.*\\)" => disabled$$/off:\\1/p' -e 's/^[[:space:]]*"\\(.*\\)" => true$$/off:\\1/p'
+/usr/bin/osascript -e "$$2" 2>/dev/null
+exit 0
+"""
+
+priv const CARE_LOGIN: str = """
+set t to character id 9
+set gathered to ""
+tell application "System Events" to set found to every login item
+repeat with one in found
+  try
+    tell application "System Events" to set {n, p} to {name of one, path of one}
+    set gathered to gathered & "login" & t & n & t & p & linefeed
+  end try
+end repeat
+return gathered
+"""
+
+/// An empty label would name the whole login session, so it is refused here as well.
+priv const CARE_AGENT_OFF: str = """
+[ -n "$$1" ] || exit 1
+who="gui/$$(/usr/bin/id -u)"
+/bin/launchctl disable "$$who/$$1" || exit 1
+[ "$$2" = keep ] || /bin/launchctl bootout "$$who/$$1" 2>/dev/null
+exit 0
+"""
+
+priv const CARE_AGENT_ON: str = """
+[ -n "$$1" ] || exit 1
+who="gui/$$(/usr/bin/id -u)"
+/bin/launchctl enable "$$who/$$1" || exit 1
+/bin/launchctl bootstrap "$$who" "$$2" 2>/dev/null
+exit 0
+"""
+
+pub fn care_commands() -> Vec<Item> {
+    let flush = Item.running("command:flush-dns", "Flush DNS", "Forgets saved web addresses. Asks for your password", "arrow.triangle.2.circlepath", "Flush", osascript(CARE_FLUSH), "Saved addresses are cleared")
+    flush.keywords = "clear reset dns cache network website"
+    let ping = Item.simple("command:ping", "Ping", "See if a website or device answers", .Command, .Symbol("dot.radiowaves.left.and.right"), "Type an Address", .Fill("ping "))
+    let dns = Item.simple("command:dns", "DNS Lookup", "Find the addresses behind a name", .Command, .Symbol("magnifyingglass"), "Type a Name", .Fill("dns "))
+    let trace = Item.simple("command:traceroute", "Traceroute", "See the way to a website, step by step", .Command, .Symbol("point.topleft.down.to.point.bottomright.curvepath"), "Type an Address", .Fill("traceroute "))
+    [
+        flush
+        care_entry("speed-test", "Speed Test", "Takes about 20 seconds. Uses data and Apple's servers", "speedometer", "network internet bandwidth download upload fast", "speed")
+        ping
+        dns
+        trace
+        care_entry("space", "Space Radar", "The biggest folders in your home folder", "chart.pie", "disk storage size large folders usage full", "space")
+        care_entry("junk", "Find Files to Clean Up", "Caches, logs and old installers. You choose what goes", "sparkles", "junk clean smart scan cache free disk space storage", "junk")
+        care_entry("startup", "Startup Items", "What starts when you log in", "sunrise", "login launch agents boot open at", "startup")
+    ]
+}
+
+priv fn care_entry(name: str, title: str, subtitle: str, icon: str, keywords: str, id: str) -> Item {
+    let item = Item.simple("command:$name", title, subtitle, .Command, .Symbol(icon.clone()), "Open", .Enter(.Tool { id: id.clone() }))
+    item.keywords = keywords.clone()
+    item
+}
+
+/// Offers a list for `ping example.com` and its relatives, and an honest answer to `free memory`.
+pub fn care_now(query: str, _facts: Facts) -> Vec<Item> {
+    let typed = query.trim().lower()
+    if typed.is_empty() || typed.len() > 300 { return [] }
+    match typed {
+        "free memory" | "free up memory" | "free ram" | "clear memory" | "clear ram" | "clean memory" | "purge" | "purge memory" => {
+            return [Item.simple("now:memory", "See What Uses Memory", "macOS frees memory by itself. Stopping a large program helps most", .Command, .Symbol("memorychip"), "Open", .Enter(.Tool { id: "activity:memory" }))]
+        }
+        _ => {}
+    }
+    for (word, kind) in [("ping ", "ping"), ("dns ", "dns"), ("lookup ", "dns"), ("dns lookup ", "dns"), ("nslookup ", "dns"), ("dig ", "dns"), ("traceroute ", "trace"), ("trace ", "trace")] {
+        if !typed.starts_with(word) { continue }
+        let host = care_host(typed[word.len()..typed.len()].clone()) ?? continue
+        let (title, about, icon) = match kind {
+            "ping" => ("Ping $host", "Sends five small messages and times the answers", "dot.radiowaves.left.and.right")
+            "dns" => ("Look Up $host", "Its addresses, mail servers and notes", "magnifyingglass")
+            _ => ("Trace the Way to $host", "Takes up to half a minute", "point.topleft.down.to.point.bottomright.curvepath")
+        }
+        return [Item.simple("now:$kind", title, about, .Command, .Symbol(icon), "Open", .Enter(.Tool { id: "$kind:$host" }))]
+    }
+    []
+}
+
+/// A name or address that is safe to hand to a program, taken from a link if need be.
+/// Only letters, digits, dots, hyphens and colons pass, and never a hyphen first.
+priv fn care_host(typed: str) -> Option<str> {
+    let h = typed.trim().lower()
+    for lead in ["https://", "http://"] { if h.starts_with(lead) { h = h[lead.len()..h.len()].clone() } }
+    if (try h.find("/")).ok() is .Some(at) { h = h[0..at].clone() }
+    let colons: u64 = 0
+    let dots: u64 = 0
+    let letters: u64 = 0
+    for i in 0..h.len() {
+        let c = h.byte(i)
+        if c == ':' { colons += 1 } else if c == '.' { dots += 1 } else if c >= 'a' && c <= 'z' { letters += 1 } else if !((c >= '0' && c <= '9') || c == '-') { return .None }
+    }
+    if h.is_empty() || h.len() > 253 { return .None }
+    if colons >= 2 { return if care_is_v6(h) { .Some(h) } else { .None } }
+    if colons == 1 {
+        // `example.com:8080`: the port isn't part of the name.
+        let at = (try h.find(":")).ok() ?? { return .None }
+        if procs_port(h[at + 1..h.len()].clone()) is .None { return .None }
+        h = h[0..at].clone()
+    }
+    if h == "localhost" { return .Some(h) }
+    if h.ends_with(".") { h = h[0..h.len() - 1].clone() }
+    if dots == 0 || !h.contains(".") { return .None }
+    for part in h.split(".") {
+        if part.is_empty() || part.len() > 63 || part.starts_with("-") || part.ends_with("-") { return .None }
+    }
+    if letters == 0 && !care_is_v4(h) { return .None }
+    .Some(h)
+}
+
+priv fn care_is_v4(h: str) -> bool {
+    let parts = h.split(".")
+    if parts.len() != 4 { return false }
+    for p in parts { if (procs_whole(p) ?? 999) > 255 { return false } }
+    true
+}
+
+/// Close enough to turn away words; the program itself checks the rest.
+priv fn care_is_v6(h: str) -> bool {
+    if h.len() > 45 || h.contains(":::") { return false }
+    for i in 0..h.len() {
+        let c = h.byte(i)
+        if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == ':' || c == '.') { return false }
+    }
+    true
+}
+
+/// A path inside the home folder that can't climb out of it.
+priv fn care_inside(path: str, home: str) -> bool {
+    home.starts_with("/") && home.len() > 1 && path.starts_with("$home/") && path.len() > home.len() + 1 && !"$path/".contains("/../") && !path.contains("\n")
+}
+
+/// `ping:HOST`, `dns:HOST`, `trace:HOST`, `speed`, `space`, `space:PATH`, `junk` and `startup`.
+pub fn care_source(id: str, _query: str, facts: Facts) -> Option<Source> {
+    match id {
+        "speed" => return .Some(Source { title: "Speed Test", hint: "Measuring for about 20 seconds", argv: care_sh("/usr/bin/networkQuality -c 2>&1; exit 0", "speed", ""), timeout_ms: 60_000 })
+        "space" => {
+            if !facts.home.starts_with("/") { return .None }
+            return .Some(Source { title: "Space Radar", hint: "Find a folder. Measuring can take a minute", argv: care_sh("$CARE_LIMIT\n$CARE_SPACE", "space", facts.home), timeout_ms: 60_000 })
+        }
+        "junk" => {
+            if !facts.home.starts_with("/") { return .None }
+            return .Some(Source { title: "Clean Up", hint: "Find a file. Measuring can take a minute", argv: care_sh("$CARE_LIMIT\n$CARE_JUNK", "junk", facts.home), timeout_ms: 60_000 })
+        }
+        "startup" => {
+            if !facts.home.starts_with("/") { return .None }
+            let argv = care_sh(CARE_STARTUP, "startup", facts.home)
+            argv.push(CARE_LOGIN.clone())
+            return .Some(Source { title: "Startup Items", hint: "Find an item", argv, timeout_ms: 30_000 })
+        }
+        _ => {}
+    }
+    if id.starts_with("space:") {
+        let path = id[6..id.len()].clone()
+        if !care_inside(path, facts.home) { return .None }
+        return .Some(Source { title: procs_last(path), hint: "Find a folder", argv: care_sh("$CARE_LIMIT\n$CARE_SPACE", "space", path), timeout_ms: 60_000 })
+    }
+    let colon = (try id.find(":")).ok() ?? { return .None }
+    let host = care_host(id[colon + 1..id.len()].clone()) ?? { return .None }
+    let v6 = host.contains(":")
+    match id[0..colon] {
+        "ping" => {
+            let run = if v6 { "/sbin/ping6 -c 5 \"$$1\" 2>&1; exit 0" } else { "/sbin/ping -c 5 -i 0.3 -t 8 \"$$1\" 2>&1; exit 0" }
+            .Some(Source { title: "Ping $host", hint: "Waiting for answers", argv: care_sh(run, "ping", host), timeout_ms: 20_000 })
+        }
+        "dns" => .Some(Source { title: "Look Up $host", hint: "Find a record", argv: care_dns(host), timeout_ms: 15_000 })
+        "trace" => {
+            let run = if v6 { "/usr/sbin/traceroute6 -n -m 20 -w 1 -q 1 \"$$1\" 2>&1; exit 0" } else { "/usr/sbin/traceroute -n -m 20 -w 1 -q 1 \"$$1\" 2>&1; exit 0" }
+            .Some(Source { title: "Way to $host", hint: "Takes up to half a minute", argv: care_sh(run, "trace", host), timeout_ms: 40_000 })
+        }
+        _ => .None
+    }
+}
+
+/// A fixed script and one argument for it. Programs that answer "no" report failure, so the
+/// scripts end well by themselves and `care_read` tells the two apart.
+priv fn care_sh(script: str, name: str, arg: str) -> Vec<str> { ["/bin/sh", "-c", script.clone(), name.clone(), arg.clone()] }
+
+priv fn care_dns(host: str) -> Vec<str> {
+    // Names on the home network are known to macOS but not to name servers.
+    if host == "localhost" || host.ends_with(".local") { return ["/usr/bin/dscacheutil", "-q", "host", "-a", "name", host.clone()] }
+    let tail = if host.contains(":") || care_is_v4(host) { "-x \"$$1\"" } else { "\"$$1\" A \"$$1\" AAAA \"$$1\" MX \"$$1\" TXT \"$$1\" NS" }
+    care_sh("/usr/bin/dig +noall +answer +time=2 +tries=1 $tail 2>&1; exit 0", "dns", host)
+}
+
+pub fn care_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    if id == "speed" { return care_read_speed(out) }
+    if id == "space" || id.starts_with("space:") { return care_read_space(out, facts.home) }
+    if id == "junk" { return care_read_junk(out, facts.home) }
+    if id == "startup" { return care_read_startup(out, facts.home) }
+    if id.starts_with("ping:") { return care_read_ping(id[5..id.len()].clone(), out) }
+    if id.starts_with("dns:") { return care_read_dns(id[4..id.len()].clone(), out) }
+    if id.starts_with("trace:") { return care_read_trace(id[6..id.len()].clone(), out) }
+    []
+}
+
+/// The text between `from` and `to`, or up to the end of the line when `to` isn't there.
+priv fn care_between(line: str, from: str, to: str) -> Option<str> {
+    let at = (try line.find(from)).ok() ?? { return .None }
+    let rest = line[at + from.len()..line.len()].clone()
+    let end = (try rest.find(to)).ok() ?? rest.len()
+    .Some(rest[0..end].trim())
+}
+
+/// Milliseconds as people read them: whole ones, or one decimal place below ten.
+priv fn care_ms(text: str) -> Option<str> {
+    let v = procs_decimal(text) ?? { return .None }
+    if v < 10.0 { return .Some("${procs_tenths(v)} ms") }
+    if v >= 1.0e9 { return .None }
+    .Some("${(v + 0.5).to_u64()} ms")
+}
+
+priv fn care_read_ping(host: str, out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let sent: u64 = 0
+    let back: u64 = 0
+    let average = ""
+    let address = ""
+    for line in out.lines() {
+        if line.contains(" bytes from ") {
+            let time = care_ms(care_between(line, "time=", " ") ?? "") ?? continue
+            // IPv4 ends the address with a colon and IPv6 with a comma.
+            let from = care_between(line, " bytes from ", " ") ?? ""
+            while from.ends_with(":") || from.ends_with(",") { from = from[0..from.len() - 1].clone() }
+            if address.is_empty() { address = from }
+            rows.push(Item.note("reply:${rows.len()}", time, "Answer ${rows.len() + 1}", "checkmark.circle"))
+        } else if line.contains("packets transmitted") {
+            let words = line.split(" ")
+            sent = procs_whole(words[0]) ?? 0
+            back = procs_whole(care_between(line, "transmitted, ", " ") ?? "") ?? 0
+        } else if line.starts_with("round-trip") {
+            let figures = (care_between(line, " = ", " ") ?? "").split("/")
+            if figures.len() > 1 { average = care_ms(figures[1]) ?? "" }
+        }
+    }
+    if out.contains("cannot resolve") || out.contains("nknown host") || out.contains("nodename nor servname") {
+        return [Item.note("note:ping", "There is no $host", "Check the spelling and your connection", "questionmark.circle")]
+    }
+    if rows.is_empty() || back == 0 {
+        return [Item.note("note:ping", "No answer from $host", "It may be off, or set to ignore pings", "xmark.circle")]
+    }
+    let shown = if average.is_empty() { "$host Answers" } else { "$average on Average" }
+    let all = [Item.answer("ping", shown, "$back of $sent answered · $address", "dot.radiowaves.left.and.right", if average.is_empty() { address } else { average })]
+    all.append_move(move rows)
+    all
+}
+
+/// What a kind of record is, in plain words.
+priv fn care_record(kind: str) -> str {
+    match kind {
+        "A" => "Address"
+        "AAAA" => "IPv6 address"
+        "MX" => "Mail server"
+        "TXT" => "Note"
+        "NS" => "Name server"
+        "CNAME" => "Another name for"
+        "PTR" => "Name"
+        _ => ""
+    }
+}
+
+priv fn care_read_dns(host: str, out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let seen: Set<str> = Set.new()
+    for line in out.lines() {
+        let text = line.trim()
+        let kind = ""
+        let value = ""
+        if text.starts_with("ip_address:") {
+            kind = "A"
+            value = text[11..text.len()].trim()
+        } else if text.starts_with("ipv6_address:") {
+            kind = "AAAA"
+            value = text[13..text.len()].trim()
+        } else {
+            if text.starts_with(";") { continue }
+            // name, seconds it may be kept, class, kind, value
+            let flat = text.replace("\t", " ")
+            let at: u64 = 0
+            let _ = procs_word(flat, mut at)
+            if procs_whole(procs_word(flat, mut at)) is .None || procs_word(flat, mut at) != "IN" { continue }
+            kind = procs_word(flat, mut at)
+            value = flat[at..flat.len()].trim()
+        }
+        let about = care_record(kind)
+        if about.is_empty() || value.is_empty() { continue }
+        if kind == "TXT" { value = value.replace("\" \"", "").replace("\"", "") }
+        if kind == "MX" {
+            // The number says which server is tried first.
+            let skip: u64 = 0
+            let order = procs_word(value, mut skip)
+            value = value[skip..value.len()].trim()
+            about = "Mail server, order $order"
+        }
+        if kind != "TXT" && value.ends_with(".") { value = value[0..value.len() - 1].clone() }
+        if value.is_empty() || !seen.insert("$kind $value") { continue }
+        let row = Item.answer("dns:$kind:$value", value, about, "network", value)
+        row.accessory = kind.clone()
+        if value.len() > 60 { row.detail = value.clone() }
+        rows.push(move row)
+    }
+    if rows.is_empty() {
+        if out.contains("timed out") || out.contains("no servers could be reached") || out.contains("network unreachable") {
+            return [Item.note("note:dns", "No name server answered", "Check your connection", "wifi.exclamationmark")]
+        }
+        return [Item.note("note:dns", "Nothing is listed for $host", "Check the spelling", "questionmark.circle")]
+    }
+    rows
+}
+
+priv fn care_read_trace(host: str, out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    let goal = ""
+    let last = ""
+    for line in out.lines() {
+        let text = line.trim()
+        if text.starts_with("traceroute") {
+            // IPv4 writes `to name (address), 20 hops`, and IPv6 `to name (address) from ours, 20 hops`.
+            if text.contains(" to ") { goal = care_between(text, "(", ")") ?? "" }
+            continue
+        }
+        let at: u64 = 0
+        let .Some(hop) = procs_whole(procs_word(text, mut at)) else { continue }
+        let who = procs_word(text, mut at)
+        if who.is_empty() { continue }
+        if who == "*" {
+            rows.push(Item.note("hop:$hop", "$hop. No answer", "Many steps on the way don't reply", "ellipsis"))
+            continue
+        }
+        last = who.clone()
+        let row = Item.simple("hop:$hop", "$hop. $who", "", .Note, .Symbol("arrow.turn.down.right"), "Copy", .Copy(who))
+        row.accessory = care_ms(procs_word(text, mut at)) ?? ""
+        rows.push(move row)
+    }
+    if rows.is_empty() { return [Item.note("note:trace", "Couldn't find a way to $host", "Check the spelling and your connection", "questionmark.circle")] }
+    let there = !goal.is_empty() && last == goal
+    rows.push(Item.note("note:trace", if there { "Reached $host" } else { "Didn't hear back from $host" }, if there { "In ${rows.len()} steps" } else { "It may still work: many servers ignore this test" }, if there { "checkmark.circle" } else { "questionmark.circle" }))
+    rows
+}
+
+/// The number that follows `"key"` in JSON, however it is spaced.
+priv fn care_figure(out: str, key: str) -> Option<f64> {
+    let rest = care_between(out, "\"$key\"", "\n") ?? { return .None }
+    if !rest.starts_with(":") { return .None }
+    let text = rest[1..rest.len()].trim()
+    let end: u64 = 0
+    while end < text.len() && ((text.byte(end) >= '0' && text.byte(end) <= '9') || text.byte(end) == '.') { end += 1 }
+    procs_decimal(text[0..end].clone())
+}
+
+priv fn care_read_speed(out: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for (key, title, icon) in [("dl_throughput", "Download", "arrow.down.circle"), ("ul_throughput", "Upload", "arrow.up.circle")] {
+        let bits = care_figure(out, key) ?? continue
+        if bits <= 0.0 { continue }
+        let speed = "${procs_tenths(bits / 1.0e6)} Mbps"
+        rows.push(Item.answer("speed:$key", speed, title, icon, speed))
+    }
+    if rows.is_empty() { return [Item.note("note:speed", "Couldn't measure the speed", "Check your connection and try again", "wifi.exclamationmark")] }
+    if care_figure(out, "base_rtt") is .Some(v) && care_ms("$v") is .Some(ms) { rows.push(Item.answer("speed:delay", ms, "Delay when nothing else is going on", "timer", ms)) }
+    if care_figure(out, "responsiveness") is .Some(v) && v > 0.0 && v < 1.0e9 {
+        let rpm = "${(v + 0.5).to_u64()} RPM"
+        rows.push(Item.answer("speed:rpm", rpm, "Round trips a minute while busy. Higher is better for calls", "arrow.left.arrow.right", rpm))
+    }
+    rows
+}
+
+/// A size in KB of 1024, written the way Finder does.
+priv fn care_size(kb: f64) -> str {
+    let mb = kb * 1024.0 / 1.0e6
+    if mb >= 1.0e6 { return "${procs_tenths(mb / 1.0e6)} TB" }
+    if mb >= 1000.0 { return "${procs_tenths(mb / 1000.0)} GB" }
+    if mb >= 1.0 { return "${(mb + 0.5).to_u64()} MB" }
+    "Under 1 MB"
+}
+
+/// Splits a line of `du` into its size and path.
+priv fn care_du(line: str) -> Option<(f64, str)> {
+    let tab = (try line.find("\t")).ok() ?? { return .None }
+    let kb = procs_decimal(line[0..tab].trim()) ?? { return .None }
+    let path = line[tab + 1..line.len()].clone()
+    if path.starts_with("/") { .Some((kb, path)) } else { .None }
+}
+
+priv fn care_folder(path: str) -> str { std.path.parent(path) ?? "/" }
+
+/// `~/Library` rather than `/Users/someone/Library`.
+priv fn care_short(path: str, home: str) -> str {
+    if path == home { "~" } else if care_inside(path, home) { "~${path[home.len()..path.len()]}" } else { path.clone() }
+}
+
+priv fn care_partial(out: str) -> bool { out.starts_with("partial\n") || out.trim().ends_with("\npartial") || out.trim() == "partial" }
+
+/// Libraries that look like one file in Finder. Looking inside is for the app they belong to.
+priv fn care_is_bundle(path: str) -> bool {
+    for end in [".app", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".fcpbundle", ".imovielibrary", ".logicx", ".band"] { if path.ends_with(end) { return true } }
+    false
+}
+
+priv fn care_read_space(out: str, home: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for line in out.lines() {
+        let .Some((kb, path)) = care_du(line) else { continue }
+        let folder = path.ends_with("/")
+        if folder { path = path[0..path.len() - 1].clone() }
+        if !care_inside(path, home) { continue }
+        let item = Item {
+            id: "space:$path"
+            title: procs_last(path)
+            subtitle: care_short(care_folder(path), home)
+            kind: .File
+            icon: .File(path.clone())
+            accessory: care_size(kb)
+        }
+        if folder && !care_is_bundle(path) { item.actions.push(Action { title: "Look Inside", icon: "arrow.right.circle", does: .Enter(.Tool { id: "space:$path" }) }) }
+        item.actions.push(Action { title: "Show in Finder", icon: "folder", does: .Reveal(path.clone()) })
+        rows.push(item.also("Open", "arrow.up.forward.app", .Open(path.clone())).also("Copy Path", "doc.on.doc", .Copy(path)))
+    }
+    if care_partial(out) { rows.push(Item.note("note:space", "Some folders took too long to measure", "What is here is right, but large folders may be missing", "clock")) }
+    if rows.is_empty() { return [Item.note("note:space", "Nothing large in here", "Folders and files under a megabyte aren't shown", "checkmark.circle")] }
+    rows
+}
+
+/// Why a file is safe to let go, or `.None` for one that shouldn't be listed at all.
+/// The script already chooses; this makes sure nothing else can slip through.
+priv fn care_why(path: str, home: str) -> Option<str> {
+    if !care_inside(path, home) || path.contains("com.apple.") { return .None }
+    let rest = path[home.len()..path.len()].clone()
+    if rest == "/.npm/_cacache" { return .Some("Packages npm can download again") }
+    for (place, why) in [("/Library/Caches/", "A cache. Its app makes it again when needed"), ("/Library/Logs/", "Old notes an app kept about itself"), ("/Library/Developer/Xcode/DerivedData/", "Xcode builds this again")] {
+        if !rest.starts_with(place) { continue }
+        let name = rest[place.len()..rest.len()].clone()
+        if name.is_empty() || name.contains("/") { return .None }
+        if place == "/Library/Caches/" {
+            match name { "Homebrew" => return .Some("Downloads Homebrew can fetch again"), "pip" => return .Some("Packages Python can download again"), _ => {} }
+        }
+        return .Some(why.clone())
+    }
+    if rest.starts_with("/Downloads/") && !rest[11..rest.len()].contains("/") {
+        let low = rest.lower()
+        if low.ends_with(".dmg") || low.ends_with(".pkg") { return .Some("An installer from over a week ago") }
+    }
+    .None
+}
+
+priv fn care_read_junk(out: str, home: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for line in out.lines() {
+        let .Some((kb, path)) = care_du(line) else { continue }
+        let .Some(why) = care_why(path, home) else { continue }
+        let item = Item {
+            id: "junk:$path"
+            title: procs_last(path)
+            subtitle: why
+            kind: .File
+            icon: .File(path.clone())
+            keywords: care_short(path, home)
+            accessory: care_size(kb)
+            actions: [Action {
+                title: "Move to Trash"
+                icon: "trash"
+                confirm: true
+                does: .Run { argv: ["/usr/bin/osascript", "-e", CARE_TRASH, path.clone()], said: "Moved to the Trash. Empty it to get the space back", again: true }
+            }]
+        }
+        rows.push(item.also("Show in Finder", "folder", .Reveal(path.clone())).also("Copy Path", "doc.on.doc", .Copy(path)))
+    }
+    if care_partial(out) { rows.push(Item.note("note:junk", "Some folders took too long to measure", "Look again later to see the rest", "clock")) }
+    if rows.is_empty() { return [Item.note("note:junk", "Nothing worth cleaning up", "", "checkmark.circle")] }
+    rows
+}
+
+/// A label that can be handed to `launchctl` and can only mean one item.
+priv fn care_label_ok(label: str) -> bool {
+    if label.is_empty() || label.len() > 200 { return false }
+    let letters = false
+    for i in 0..label.len() {
+        let c = label.byte(i)
+        if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') { letters = true } else if !(c == '.' || c == '-' || c == '_') { return false }
+    }
+    letters
+}
+
+priv fn care_read_startup(out: str, home: str) -> Vec<Item> {
+    let off: Set<str> = Set.new()
+    for line in out.lines() { if line.starts_with("off:") { let _ = off.insert(line[4..line.len()].clone()) } }
+    let rows: Vec<Item> = []
+    for line in out.lines() {
+        let parts = line.split("\t")
+        if parts.len() == 3 && parts[0] == "login" {
+            let (name, path) = (parts[1].clone(), parts[2].clone())
+            if name.is_empty() { continue }
+            let known = path.starts_with("/")
+            let item = Item { id: "login:$name", title: name, subtitle: "Opens when you log in", kind: .Setting, icon: if known { .File(path.clone()) } else { .Symbol("app") } }
+            item.actions.push(care_login_settings())
+            if known { item.actions.push(Action { title: "Show in Finder", icon: "folder", does: .Reveal(path) }) }
+            rows.push(move item)
+        } else if parts.len() == 4 && parts[0] == "agent" {
+            let (path, label, runs) = (parts[1].clone(), parts[2].clone(), parts[3].clone())
+            if !path.starts_with("/") || label.is_empty() { continue }
+            let mine = care_inside(path, home)
+            let is_off = off.contains(label)
+            let program = if runs.is_empty() { "Works in the background" } else { "Runs ${care_short(runs, home)}" }
+            let item = Item {
+                id: "agent:$path"
+                title: label.clone()
+                subtitle: if mine { program } else { "$program · for everyone on this Mac" }
+                kind: .Setting
+                icon: .Symbol(if is_off { "moon.zzz" } else { "gearshape.2" })
+                accessory: if is_off { "Off" } else { "On" }
+            }
+            item.actions.push(Action { title: "Show in Finder", icon: "folder", does: .Reveal(path.clone()) })
+            if mine && care_label_ok(label) { item.actions.push(care_switch(label, path, is_off)) }
+            rows.push(item.also("Copy Name", "doc.on.doc", .Copy(label)))
+        }
+    }
+    rows.push(Item {
+        id: "startup:settings"
+        title: "Open Login Items Settings"
+        subtitle: "Newer apps only appear there"
+        kind: .Setting
+        icon: .Symbol("gear")
+        actions: [care_login_settings()]
+    })
+    rows
+}
+
+priv fn care_login_settings() -> Action {
+    Action { title: "Open Login Items Settings", icon: "gear", does: .Url("x-apple.systempreferences:com.apple.LoginItems-Settings.extension") }
+}
+
+/// Turns one of the person's own agents off, or on again.
+priv fn care_switch(label: str, path: str, is_off: bool) -> Action {
+    if is_off {
+        return Action { title: "Turn On", icon: "power", does: .Run { argv: ["/bin/sh", "-c", CARE_AGENT_ON, "agent", label.clone(), path.clone()], said: "Turned on", again: true } }
+    }
+    // Stopping Sanguine's own agent would close the launcher mid-sentence, so that waits for the next login.
+    let how = if label.lower().contains("sanguine") { "keep" } else { "stop" }
+    Action { title: "Turn Off", icon: "power", confirm: true, does: .Run { argv: ["/bin/sh", "-c", CARE_AGENT_OFF, "agent", label.clone(), how], said: "Turned off", again: true } }
+}

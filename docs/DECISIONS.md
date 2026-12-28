@@ -1,0 +1,22 @@
+# Decisions
+
+| Decided | Because |
+|---|---|
+| Extensions are separate programs that answer once | Blood has no stable plug-in format, any language works, and an idle extension costs nothing |
+| Requests are an argument, not stdin | Anyone can try an extension by hand with one line |
+| Clipboard history is off until turned on | It keeps private things, so it should be someone's choice |
+| Selection jumps, it doesn't glide | Animation here would make every key press feel late |
+| The moving line means something is being looked up | It is the one flourish, so it should carry news |
+| Themes are repaired, not refused | A theme's author learns more from seeing it work |
+| A small native half in Objective-C | Blood can't make a menu bar icon, count clipboard changes, paste for someone or watch for snippets yet |
+| Exchange rates are kept, not asked for as you type | Answers stay instant, work offline, and never tell anyone what you typed |
+| Translation waits for Return | Words leave the Mac only when someone means them to |
+| Snippet shortcuts start with a colon, and expansion is off at first | Watching what is typed should be someone's choice, and nothing should expand by accident |
+| Timers sit below pinned things, and stopping one asks | What Return does on opening should never change under someone's hand |
+| Stopping programs and clearing files always asks | They can lose work. Files go to the Trash |
+| Only things always in the list are remembered | Typed words, reminders and translations stay out of the memory file |
+| No "free memory" button | macOS fills memory on purpose. Emptying it makes a Mac slower, so the list by memory is offered instead |
+| No volume for each app | It needs an audio driver, which is a lot to ask someone to install |
+| No automatic updates | There is no published release to update from yet |
+| Settings can live in iCloud Drive, `state/` can't | Clips and habits belong to one Mac |
+| An unreadable settings file is never written over | People edit these by hand, and a stray comma shouldn't cost them the rest |

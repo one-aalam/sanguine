@@ -1,0 +1,381 @@
+/// What is running, what is listening on a port, and how to stop it.
+namespace sanguine
+
+/// Prints who is signed in, then every program: number, CPU, memory in KB, owner number and full path.
+/// Each `-o` stands alone because the `ps` on a Mac takes everything after `pid=` as a heading.
+priv const PROCS_LIST: str = """
+/usr/bin/id -u
+/usr/bin/env LC_CTYPE=en_US.UTF-8 LC_NUMERIC=C /bin/ps -A -ww "$$1" -o pid= -o pcpu= -o rss= -o uid= -o comm=
+"""
+
+/// Prints what is listening, a line with `=====`, and then the list above. `lsof` reports finding
+/// nothing as a failure, which it isn't here.
+priv const PROCS_PORTS: str = """
+/usr/sbin/lsof -nP "$$2" -sTCP:LISTEN -Fpcn 2>/dev/null
+echo =====
+"""
+
+/// Stops a program only if its number still belongs to the same one: numbers are used again.
+priv const PROCS_STOP: str = """
+now=$$(/usr/bin/env LC_CTYPE=en_US.UTF-8 LC_NUMERIC=C /bin/ps -ww -p "$$2" -o comm= 2>/dev/null | /usr/bin/sed -e 's/^ *//' -e 's/ *$$//')
+if [ -z "$$3" ] || [ "$$now" != "$$3" ]; then echo "It had already stopped" >&2; exit 1; fi
+exec /bin/kill "-$$1" "$$2"
+"""
+
+/// The most programs one list shows.
+priv const PROCS_MOST: u64 = 200
+
+/// One running program.
+@derive(Eq, Show)
+priv struct Proc {
+    pid: u64,
+    cpu: f64,
+    /// Memory in KB.
+    kb: f64,
+    /// Belongs to the person signed in, so they may stop it.
+    mine: bool,
+    /// Exactly what `ps` calls it, usually a full path.
+    comm: str,
+    name: str,
+    /// The app it is part of, or empty.
+    app: str,
+}
+
+/// One port one program is listening on.
+@derive(Eq, Show)
+priv struct Listener { port: u64, pid: u64, name: str, hosts: Vec<str> }
+
+pub fn procs_commands() -> Vec<Item> {
+    [
+        procs_entry("activity", "Activity", "What is running, busiest first", "waveform.path.ecg", "processes programs cpu task manager monitor kill force quit", "activity")
+        procs_entry("activity-memory", "Activity by Memory", "What is running, largest first", "memorychip", "processes programs ram usage monitor", "activity:memory")
+        procs_entry("ports", "Open Ports", "Programs waiting for connections", "network", "listening localhost server lsof tcp", "ports")
+    ]
+}
+
+priv fn procs_entry(name: str, title: str, subtitle: str, icon: str, keywords: str, id: str) -> Item {
+    let item = procs_lead("command:$name", title, subtitle, icon, id)
+    item.keywords = keywords.clone()
+    item
+}
+
+/// A row that opens a list.
+priv fn procs_lead(id: str, title: str, subtitle: str, icon: str, tool: str) -> Item {
+    Item.simple(id, title, subtitle, .Command, .Symbol(icon.clone()), "Open", .Enter(.Tool { id: tool.clone() }))
+}
+
+/// What follows `prefix`, in any case, or `.None`.
+priv fn procs_after(text: str, prefix: str) -> Option<str> {
+    let n = prefix.len()
+    if text.len() < n || !text.is_char_boundary(n) || text[0..n].lower() != prefix { return .None }
+    .Some(text[n..text.len()].trim())
+}
+
+/// Offers a list for `kill chrome`, `port 3000` and the like.
+pub fn procs_now(query: str, _facts: Facts) -> Vec<Item> {
+    let typed = query.trim()
+    if typed.is_empty() || typed.len() > 80 { return [] }
+    if procs_port_asked(typed) is .Some(id) { return [procs_port_row(id)] }
+    let low = typed.lower()
+    if low == "kill" || low == "kill process" || low == "force quit" {
+        return [procs_lead("now:activity", "Choose What to Stop", "Everything running, busiest first", "xmark.octagon", "activity")]
+    }
+    for verb in ["force quit ", "force kill ", "kill process ", "kill ", "quit "] {
+        let .Some(rest) = procs_after(typed, verb) else { continue }
+        if procs_port_asked(rest) is .Some(id) { return [procs_port_row(id)] }
+        if rest.is_empty() || rest.lower() == "sanguine" { return [] }
+        return [procs_lead("now:kill", "Stop “$rest”", "Shows what matches before anything stops", "xmark.octagon", "kill:$rest")]
+    }
+    []
+}
+
+priv fn procs_port_row(id: str) -> Item {
+    if id == "ports" { return procs_lead("now:ports", "Open Ports", "Programs waiting for connections", "network", "ports") }
+    procs_lead("now:port", "Port ${id[5..id.len()]}", "See what is using it", "network", id)
+}
+
+/// The list a question about ports is asking for: `ports`, or `port:3000`.
+priv fn procs_port_asked(typed: str) -> Option<str> {
+    match typed.lower() {
+        "port" | "ports" | "open ports" | "listening ports" => return .Some("ports")
+        _ => {}
+    }
+    for lead in ["what's on port ", "what’s on port ", "whats on port ", "free port ", "stop port ", "ports ", "port ", "localhost:", ":"] {
+        let .Some(rest) = procs_after(typed, lead) else { continue }
+        // `:3` is more likely a face than a port.
+        if lead == ":" && rest.len() < 2 { return .None }
+        let n = procs_port(rest) ?? { return .None }
+        return .Some("port:$n")
+    }
+    .None
+}
+
+/// A port number from 1 to 65535, in digits only.
+priv fn procs_port(text: str) -> Option<u64> {
+    let n = procs_whole(text) ?? { return .None }
+    if n >= 1 && n <= 65535 { .Some(n) } else { .None }
+}
+
+/// Up to nine digits and nothing else.
+priv fn procs_whole(text: str) -> Option<u64> {
+    if text.is_empty() || text.len() > 9 { return .None }
+    let n: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < '0' || c > '9' { return .None }
+        n = n * 10 + (c - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// `activity`, `activity:memory`, `kill:WORDS`, `ports` and `port:NUMBER`.
+pub fn procs_source(id: str, _query: str, _facts: Facts) -> Option<Source> {
+    if id == "activity" || id == "activity:memory" {
+        let by = if id == "activity" { "-r" } else { "-m" }
+        return .Some(Source { title: "Activity", hint: "Find a program", argv: ["/bin/sh", "-c", PROCS_LIST, "list", by], again_ms: 2000 })
+    }
+    if id.starts_with("kill:") {
+        return .Some(Source { title: "Stop", hint: "Find a program", argv: ["/bin/sh", "-c", PROCS_LIST, "list", "-r"], again_ms: 3000 })
+    }
+    let which = if id == "ports" { "-iTCP" } else {
+        let .Some(rest) = procs_after(id, "port:") else { return .None }
+        let n = procs_port(rest) ?? { return .None }
+        "-iTCP:$n"
+    }
+    .Some(Source {
+        title: if id == "ports" { "Open Ports" } else { "Port ${which[6..which.len()]}" }
+        hint: "Find a port or program"
+        argv: ["/bin/sh", "-c", "$PROCS_PORTS\n$PROCS_LIST", "ports", "-r", which]
+        again_ms: 3000
+    })
+}
+
+pub fn procs_read(id: str, out: str, _facts: Facts) -> Vec<Item> {
+    if id == "ports" || id.starts_with("port:") { return procs_read_ports(id, out) }
+    if !(id == "activity" || id == "activity:memory" || id.starts_with("kill:")) { return [] }
+    let all = procs_parse(out)
+    if all.is_empty() { return [Item.note("note:activity", "Couldn't see what is running", "Go back and try again", "exclamationmark.triangle")] }
+    let wanted = if id.starts_with("kill:") { id[5..id.len()].trim() } else { "" }
+    let rows: Vec<Item> = []
+    for p in all {
+        if !procs_matches(p, wanted) { continue }
+        rows.push(procs_row(p))
+        if rows.len() >= PROCS_MOST { break }
+    }
+    if rows.is_empty() { return [Item.note("note:activity", "Nothing called “$wanted” is running", "", "checkmark.circle")] }
+    rows
+}
+
+/// Every word appears in the program's name or its app's, or it is the program's number.
+priv fn procs_matches(p: Proc, wanted: str) -> bool {
+    if wanted.is_empty() || wanted == "${p.pid}" { return true }
+    let names = "${p.name} ${procs_last(p.app)} ${procs_last(p.comm)}".lower()
+    for word in wanted.lower().split(" ") { if !names.contains(word) { return false } }
+    true
+}
+
+priv fn procs_row(p: Proc) -> Item {
+    let about = "pid ${p.pid}"
+    let app = procs_app_name(p.app)
+    if !app.is_empty() && app != p.name { about.push(" · part of $app") }
+    if !p.mine { about.push(" · belongs to the system or another person") }
+    let item = Item {
+        id: "proc:${p.pid}"
+        title: p.name.clone()
+        subtitle: about
+        kind: .Command
+        icon: if p.app.is_empty() { .Symbol("gearshape") } else { .File(p.app.clone()) }
+        keywords: "$app ${p.pid}"
+        accessory: "${procs_tenths(p.cpu)}% · ${procs_memory(p.kb)}"
+    }
+    procs_add_stops(mut item, p)
+    item.also("Copy Process Number", "number", .Copy("${p.pid}"))
+}
+
+/// Adds Stop and Force Stop, when stopping it is allowed and wouldn't take the Mac down with it.
+priv fn procs_add_stops(mut item: Item, p: Proc) {
+    if !p.mine || procs_is_kept(p) { return }
+    item.actions.push(Action { title: "Stop", icon: "xmark.circle", confirm: true, does: procs_stop("TERM", p) })
+    item.actions.push(Action { title: "Force Stop", icon: "xmark.octagon", confirm: true, does: procs_stop("KILL", p) })
+}
+
+priv fn procs_stop(signal: str, p: Proc) -> Do {
+    .Run { argv: ["/bin/sh", "-c", PROCS_STOP, "stop", signal.clone(), "${p.pid}", p.comm.clone()], said: "Asked ${p.name} to stop", again: true }
+}
+
+/// Programs the Mac or this launcher can't go on without.
+priv fn procs_is_kept(p: Proc) -> bool {
+    if p.pid <= 1 { return true }
+    for n in [procs_last(p.comm).lower(), p.name.lower()] {
+        match n { "windowserver" | "loginwindow" | "kernel_task" | "launchd" | "sanguine" => return true, _ => {} }
+    }
+    false
+}
+
+/// Reads the output of `PROCS_LIST`. Lines that aren't understood are left out.
+priv fn procs_parse(out: str) -> Vec<Proc> {
+    let found: Vec<Proc> = []
+    let me: str = ""
+    for line in out.lines() {
+        let text = line.trim()
+        if text.is_empty() { continue }
+        if me.is_empty() { me = text.clone(); continue }
+        let at: u64 = 0
+        let .Some(pid) = procs_whole(procs_word(text, mut at)) else { continue }
+        let .Some(cpu) = procs_decimal(procs_word(text, mut at)) else { continue }
+        let .Some(kb) = procs_decimal(procs_word(text, mut at)) else { continue }
+        let owner = procs_word(text, mut at)
+        let comm = text[at..text.len()].trim()
+        // The list itself is running too, which is of no interest.
+        if comm.is_empty() || comm == "/bin/ps" { continue }
+        let app = procs_app(comm)
+        found.push(Proc { pid, cpu, kb, mine: owner == me, name: procs_name(comm), app, comm })
+    }
+    found
+}
+
+/// The next word at or after `at`, which moves past it.
+priv fn procs_word(text: str, mut at: u64) -> str {
+    while at < text.len() && text.byte(at) == ' ' { at += 1 }
+    let from = at
+    while at < text.len() && text.byte(at) != ' ' { at += 1 }
+    text[from..at].clone()
+}
+
+/// Digits with one `.` or `,`, since some regions write 12,4.
+priv fn procs_decimal(text: str) -> Option<f64> {
+    if text.is_empty() || text.len() > 40 { return .None }
+    let c = text.byte(0)
+    if c < '0' || c > '9' { return .None }
+    let value = (try std.num.parse_f64(text.replace(",", "."))).ok() ?? { return .None }
+    if std.f64.is_finite(value) && value >= 0.0 { .Some(value) } else { .None }
+}
+
+/// The last part of a path.
+priv fn procs_last(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    path[from..path.len()].clone()
+}
+
+/// The outermost app a program's path is inside.
+priv fn procs_app(comm: str) -> str {
+    if !comm.starts_with("/") { return "" }
+    let at = (try comm.find(".app/")).ok() ?? { return "" }
+    comm[0..at + 4].clone()
+}
+
+priv fn procs_app_name(app: str) -> str {
+    let last = procs_last(app)
+    if last.ends_with(".app") { last[0..last.len() - 4].clone() } else { last }
+}
+
+/// The name people know: an app's own name when this is its main program, or else the file's name.
+priv fn procs_name(comm: str) -> str {
+    let last = procs_last(comm)
+    let inside = "/Contents/MacOS/$last"
+    if comm.ends_with(".app$inside") { return procs_app_name(comm[0..comm.len() - inside.len()].clone()) }
+    // A login shell calls itself `-zsh`.
+    if comm.starts_with("-") && comm.len() > 1 { return procs_last(comm[1..comm.len()].clone()) }
+    if last.is_empty() { comm.clone() } else { last }
+}
+
+/// One decimal place, for shares and sizes.
+priv fn procs_tenths(value: f64) -> str {
+    if !(value >= 0.0 && value < 1.0e12) { return "?" }
+    let t = (value * 10.0 + 0.5).to_u64()
+    "${t / 10}.${t % 10}"
+}
+
+/// Memory the way Activity Monitor writes it.
+priv fn procs_memory(kb: f64) -> str {
+    let mb = kb / 1024.0
+    if mb >= 1000.0 { return "${procs_tenths(mb / 1024.0)} GB" }
+    if !(mb >= 0.0) { return "?" }
+    "${(mb + 0.5).to_u64()} MB"
+}
+
+/// Splits `*:3000`, `127.0.0.1:3000` or `[::1]:3000` into the host and the port.
+priv fn procs_address(text: str) -> Option<(str, u64)> {
+    let colon: Option<u64> = .None
+    for i in 0..text.len() { if text.byte(i) == ':' { colon = .Some(i) } }
+    let at = colon ?? { return .None }
+    let port = procs_port(text[at + 1..text.len()].clone()) ?? { return .None }
+    let host = text[0..at].clone()
+    if host.is_empty() { return .None }
+    .Some((host, port))
+}
+
+/// Reads `lsof -Fpcn`: `p` starts a program, `c` names it, and each `n` is one address.
+priv fn procs_listeners(out: str) -> Vec<Listener> {
+    let found: Vec<Listener> = []
+    let pid: u64 = 0
+    let name: str = ""
+    for line in out.lines() {
+        if line.len() < 2 || !line.is_char_boundary(1) { continue }
+        let value = line[1..line.len()].trim()
+        match line.byte(0) {
+            'p' => { pid = procs_whole(value) ?? 0; name = "" }
+            'c' => name = value.replace("\\x20", " ")
+            'n' => {
+                if pid == 0 { continue }
+                let .Some((host, port)) = procs_address(value) else { continue }
+                let known = false
+                for i in 0..found.len() {
+                    if found[i].pid != pid || found[i].port != port { continue }
+                    known = true
+                    if !found[i].hosts.contains(host) { found[i].hosts.push(host.clone()) }
+                }
+                if !known { found.push(Listener { port, pid, name: name.clone(), hosts: [host] }) }
+            }
+            _ => {}
+        }
+    }
+    found.sort_by({ (a: Listener, b: Listener) -> std.Ordering => if a.port == b.port { a.pid.cmp(b.pid) } else { a.port.cmp(b.port) } })
+    found
+}
+
+priv fn procs_is_local(host: str) -> bool { host.starts_with("127.") || host == "[::1]" || host == "localhost" }
+
+/// Where to reach it from this Mac. Most things answer to `localhost`; the rest need their address.
+priv fn procs_reach(l: Listener) -> str {
+    for h in l.hosts { if h == "*" || h == "127.0.0.1" || h == "0.0.0.0" || h == "[::]" || h == "[::1]" || h == "localhost" { return "localhost:${l.port}" } }
+    "${l.hosts[0]}:${l.port}"
+}
+
+priv fn procs_read_ports(id: str, out: str) -> Vec<Item> {
+    let mark = (try out.find("=====\n")).ok() ?? {
+        return [Item.note("note:ports", "Couldn't see what is listening", "Go back and try again", "exclamationmark.triangle")]
+    }
+    let running = procs_parse(out[mark + 6..out.len()].clone())
+    let rows: Vec<Item> = []
+    for l in procs_listeners(out[0..mark].clone()) {
+        let owner: Option<Proc> = .None
+        for p in running { if p.pid == l.pid { owner = .Some(p.clone()); break } }
+        let name = if owner is .Some(p) { p.name.clone() } else { l.name.clone() }
+        let local = true
+        for h in l.hosts { if !procs_is_local(h) { local = false } }
+        let address = procs_reach(l)
+        let item = Item {
+            id: "port:${l.port}-${l.pid}"
+            title: "${l.port}"
+            subtitle: "$name · pid ${l.pid}"
+            kind: .Command
+            icon: .Symbol("network")
+            keywords: "$name port ${l.name}"
+            accessory: if local { "This Mac only" } else { "Open to your network" }
+        }
+        if owner is .Some(p) && !p.app.is_empty() { item.icon = .File(p.app.clone()) }
+        // An address with a zone, such as `[fe80::1%en0]`, isn't one a browser takes.
+        if !address.contains("%") { item.actions.push(Action { title: "Open in Browser", icon: "safari", does: .Url("http://$address") }) }
+        if owner is .Some(p) && p.mine && !procs_is_kept(p) {
+            item.actions.push(Action { title: "Stop It", icon: "xmark.circle", confirm: true, does: procs_stop("TERM", p) })
+        }
+        rows.push(item.also("Copy Address", "doc.on.doc", .Copy(address)))
+    }
+    if rows.is_empty() {
+        let title = if id == "ports" { "Nothing of yours is listening" } else { "Nothing of yours is using port ${id[5..id.len()]}" }
+        return [Item.note("note:ports", title, "Programs that belong to the system aren't shown", "checkmark.circle")]
+    }
+    rows
+}

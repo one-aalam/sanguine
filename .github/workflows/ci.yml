@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Installs the version `toolchain` in package.blood names.
+      - uses: anomalyco/blood/.github/actions/setup-blood@427981f4d5a53da52eaa1f70b75170bd23c2de46 # v0.0.25
+      - run: blood pkg fetch
+      - run: sh dev/gate.sh
+      # Reviewers look at these. A runner without a screen may not manage to draw them.
+      - id: draw
+        continue-on-error: true
+        run: mkdir -p .dev/shots && blood run sanguine.gallery.main -- "$PWD/.dev/shots"
+      - if: steps.draw.outcome == 'success'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: every-screen
+          path: .dev/shots/*.png
+          retention-days: 14

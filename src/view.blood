@@ -1,0 +1,318 @@
+/// Draws the panel. It only reads the state, and every size in it is written down here once.
+namespace sanguine
+
+pub const PANEL_W: f32 = 760.0
+pub const PANEL_H: f32 = 494.0
+
+/// The colors of this frame, ready to paint with.
+@derive(Copy)
+priv struct Paint {
+    paper: ui.Color,
+    ink: ui.Color,
+    quiet: ui.Color,
+    accent: ui.Color,
+    accent_ink: ui.Color,
+    selected: ui.Color,
+    hover: ui.Color,
+    line: ui.Color,
+    tile: ui.Color,
+    lifted: ui.Color,
+    dark: bool,
+}
+
+priv fn solid(c: Rgb) -> ui.Color { ui.Color.from_rgb(c.packed(), 1.0) }
+
+/// The color as `0xRRGGBB`.
+pub fn Rgb.packed(c: Rgb) -> u32 {
+    byte_of(c.r) * 65536 + byte_of(c.g) * 256 + byte_of(c.b)
+}
+
+priv fn byte_of(v: f64) -> u32 { (std.f64.clamp(v, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+priv fn Paint.from(p: Palette) -> Paint {
+    let ink = solid(p.ink)
+    Paint {
+        // Whatever isn't painted lets the frosted desktop through.
+        paper: solid(p.paper).with_alpha(1.0 - p.glass.to_f32())
+        ink
+        quiet: solid(p.quiet)
+        accent: solid(p.accent)
+        accent_ink: solid(p.accent_ink)
+        selected: solid(p.selected)
+        hover: ink.with_alpha(0.05)
+        line: solid(p.line)
+        tile: solid(p.tile)
+        lifted: solid(p.paper.mix(p.ink, if p.dark { 0.06 } else { 0.0 }))
+        dark: p.dark
+    }
+}
+
+priv fn words(size: f32, face: u8, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) } }
+
+/// The whole panel.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let palette = s.palette()
+    let p = Paint.from(palette)
+    let radius = palette.radius.to_f32()
+    let root = v.style(ui.Style { bg: .Some(p.paper), radius, border_w: 1.0, border: .Some(p.line), clip_children: true })
+    v.stack("root", ui.Box { w: .Fill, h: .Fill, style: root }) { mut v =>
+        v.col("main", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            draw_top(s, p, mut v)
+            draw_pulse(s, p, mut v)
+            draw_body(s, p, mut v)
+            draw_foot(s, p, mut v)
+        }
+        if s.menu { draw_menu(s, p, mut v) }
+        v.key(.Hotkey { id: KEY_TOGGLE }, ui.Mods {}, .Toggle)
+        v.key(.Hotkey { id: KEY_SETTINGS }, ui.Mods {}, .Settings)
+        v.key(.Hotkey { id: KEY_QUIT }, ui.Mods {}, .Quit)
+        for i in 0..s.config.hotkeys.len() { v.key(.Hotkey { id: KEY_SHORTCUTS + i.to_u32() }, ui.Mods {}, .Shortcut(i)) }
+        for i in 0..s.triggers().len() { v.key(.Hotkey { id: KEY_SNIPPETS + i.to_u32() }, ui.Mods {}, .Expand { at: i }) }
+    }
+}
+
+priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
+    v.row("top", ui.Box { h: .Fixed { pt: 64.0 }, gap: 12.0, align: .Center, pad: ui.Insets.xy(22.0, 0.0) }) { mut v =>
+        let place = s.place()
+        if place.is_empty() {
+            v.icon("glass", "magnifyingglass", ui.Size { w: 20.0, h: 20.0 }, ui.IconSpec { weight: 1, pt_size: 17.0, tint: .Color { color: p.quiet } })
+        } else {
+            // Where you are, and the way back.
+            let chip = v.style(ui.Style { bg: .Some(p.tile), hover_bg: .Some(p.selected), radius: 7.0 })
+            v.row("place", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: chip }) { mut v =>
+                v.on_click(.Erase)
+                v.icon("back", "chevron.left", ui.Size { w: 10.0, h: 12.0 }, ui.IconSpec { weight: 2, pt_size: 10.0, tint: .Color { color: p.quiet } })
+                v.text("name", place, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)))
+            }
+        }
+        // The field shows its own hint while empty, in the quiet color.
+        let ink = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), caret_ink: .Some(p.accent), pad: ui.Insets.zero(), ..words(19.0, ui.FACE_REGULAR, if s.query.is_empty() { p.quiet } else { p.ink }) })
+        v.field("field", s.hint(), s.query, ui.FieldSpec { style: ink, h: .Fixed { pt: 26.0 } }, { move text => Msg.Typed(move text) })
+        field_keys(s, mut v)
+    }
+}
+
+/// Keys the panel takes before the field sees them. Everything else is typing.
+priv fn field_keys(s: State, mut v: ui.View<Msg>) {
+    let plain = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    let ctrl = ui.Mods { ctrl: true }
+    v.on_key(.Down, plain, .Move(1))
+    v.on_key(.Up, plain, .Move(-1))
+    v.on_key(.Char { ch: 'n' }, ctrl, .Move(1))
+    v.on_key(.Char { ch: 'p' }, ctrl, .Move(-1))
+    v.on_key(.Char { ch: 'j' }, ctrl, .Move(1))
+    v.on_key(.Char { ch: 'k' }, ctrl, .Move(-1))
+    v.on_key(.PageDown, plain, .Page(1))
+    v.on_key(.PageUp, plain, .Page(-1))
+    v.on_key(.Tab, plain, .Move(1))
+    v.on_key(.Tab, ui.Mods { shift: true }, .Move(-1))
+    v.on_key(.Enter, plain, .Choose { other: false })
+    v.on_key(.Enter, cmd, .Choose { other: true })
+    v.on_key(.Escape, plain, .Escape)
+    v.on_key(.Char { ch: 'k' }, cmd, .Actions)
+    v.on_key(.Char { ch: ',' }, cmd, .Settings)
+    v.on_key(.Char { ch: 'c' }, ui.Mods { cmd: true, shift: true }, .Copy)
+    for n in 0..VISIBLE { v.on_key(.Char { ch: '1' + n.to_u32() }, cmd, .Quick(n)) }
+    if s.query.is_empty() { v.on_key(.Backspace, plain, .Erase) }
+}
+
+/// The line under the search field. While something is being looked up, a pulse runs along it:
+/// the one flourish here, and it means something.
+priv fn draw_pulse(s: State, p: Paint, mut v: ui.View<Msg>) {
+    let busy = s.waiting > 0
+    v.canvas("pulse", ui.Size { w: PANEL_W, h: 3.0 }) { mut c, _ =>
+        c.line(ui.canvas.Pt.new(0.0, 1.5), ui.canvas.Pt.new(PANEL_W, 1.5), ui.canvas.StrokeStyle { width: 1.0, ink: p.line })
+        if busy {
+            c.line(ui.canvas.Pt.new(0.0, 1.5), ui.canvas.Pt.new(PANEL_W, 1.5), ui.canvas.StrokeStyle { width: 2.0, ink: p.accent, s1: 0.22, tail_feather_px: 150.0, caps: ui.CAP_ROUND, drift: .Slide { period_ns: 1_100_000_000 } })
+        }
+    }
+}
+
+priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
+    v.row("body", ui.Box { h: .Fill, w: .Fill }) { mut v =>
+        let reading = s.reading()
+        v.col("list", ui.Box { w: if reading.is_empty() { .Fill } else { .Fixed { pt: 350.0 } }, h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 8.0 } }) { mut v =>
+            let end = std.num.min(s.top + VISIBLE, s.rows.len())
+            for i in s.top..end { draw_row(s, i, !reading.is_empty(), p, mut v) }
+        }
+        v.on_input() { move ev =>
+            if ev.kind is .Wheel { dy, precise, .. } {
+                let by: i64 = if dy > (if precise { 3.0 } else { 0.0 }) { 1 } else if dy < (if precise { -3.0 } else { 0.0 }) { -1 } else { 0 }
+                if by == 0 { .Take } else { .Send(Msg.Wheel(by)) }
+            } else { .Pass }
+        }
+        if !reading.is_empty() {
+            v.rect("rule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
+            v.scroll("reading", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
+                if !s.preview.is_none() && s.previewed == s.wants_preview() {
+                    let (w, h) = fit(s.preview_w, s.preview_h, PANEL_W - 350.0 - 40.0, 280.0)
+                    v.image_styled("picture", ui.Size { w, h }, s.preview, v.style(ui.Style { radius: 8.0 }))
+                    v.describe_image("Preview")
+                }
+                v.text_box("text", reading, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 19.0, ..ui.Font.sized(13.0, if s.mode is .Clips { ui.FACE_MONO } else { ui.FACE_REGULAR }) }, color: .Some(p.ink) }))
+            }
+        }
+    }
+}
+
+/// The largest size with the same shape that fits.
+pub fn fit(w: f32, h: f32, most_w: f32, most_h: f32) -> (f32, f32) {
+    if !(w > 0.0) || !(h > 0.0) { return (0.0, 0.0) }
+    let k = std.num.min(std.num.min(most_w / w, most_h / h), 1.0)
+    (w * k, h * k)
+}
+
+/// The text of the reading pane. Only places where the text matters have one.
+pub fn State.reading(s: State) -> str {
+    if s.mode is .Root | .Emoji | .Themes | .Settings | .Welcome { return "" }
+    if s.mode is .Files { return if s.rows.get_view(s.at) is .Some(row) && !(row.kind is .Note) { "${row.title}\n${row.subtitle}" } else { "" } }
+    if !s.wants_preview().is_empty() && s.rows[s.at].detail.is_empty() { return s.rows[s.at].title.clone() }
+    match s.rows.get_view(s.at) { .Some(row) => row.detail.clone(), .None => "" }
+}
+
+/// Rows with a note under the title, for the few that need explaining.
+priv fn draw_row(s: State, i: u64, narrow: bool, p: Paint, mut v: ui.View<Msg>) {
+    let item: view Item = s.rows[i]
+    let chosen = i == s.at
+    let explains = item.kind is .Note
+    let look = v.style(ui.Style {
+        radius: 10.0
+        bg: .Some(if chosen { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if chosen { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+    })
+    v.row_ix(i, ui.Box { h: .Fixed { pt: if explains { 58.0 } else { 44.0 } }, gap: 12.0, align: .Center, pad: ui.Insets { left: 6.0, top: 0.0, right: 12.0, bottom: 0.0 }, style: look }) { mut v =>
+        v.on_click(.ChooseRow(i))
+        // The vein: marks the chosen row by shape, not by color alone.
+        v.rect("vein", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 18.0 }, style: v.style(ui.Style { bg: .Some(if chosen { p.accent } else { ui.Color.clear() }), radius: 1.5 }) })
+        draw_icon(item.icon, chosen, p, mut v)
+        let title = v.style(words(14.0, ui.FACE_MEDIUM, p.ink))
+        let note = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
+        if explains {
+            v.col("said", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                v.text_box("title", item.title, .Fill, .Fixed { pt: 19.0 }, title)
+                if !item.subtitle.is_empty() { v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 17.0 }, note) }
+            }
+            return
+        }
+        if narrow || item.subtitle.is_empty() {
+            v.text_box("title", item.title, .Fill, .Fixed { pt: 19.0 }, title)
+        } else {
+            v.row("said", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
+                v.text_box("title", item.title, .Hug, .Fixed { pt: 19.0 }, title)
+                v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 17.0 }, note)
+            }
+        }
+        let side = if item.accessory.is_empty() { if narrow { "" } else { item.kind.label() } } else { item.accessory }
+        if !side.is_empty() { v.text("side", side, v.style(words(12.0, ui.FACE_REGULAR, p.quiet))) }
+    }
+}
+
+priv fn draw_icon(icon: Icon, chosen: bool, p: Paint, mut v: ui.View<Msg>) {
+    let box28 = ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }
+    match icon {
+        .File(path) => v.icon("icon", path, ui.Size { w: 28.0, h: 28.0 }, ui.IconSpec { kind: .File, tint: .Native { alpha: 1.0 } })
+        .Swatch(hex) => v.rect("icon", ui.Box { style: v.style(ui.Style { bg: .Some(solid(rgb_from(hex) ?? Rgb { r: 0.0, g: 0.0, b: 0.0 })), radius: 7.0, border_w: 1.0, border: .Some(p.line) }), ..box28 })
+        .Emoji(face) => v.row("icon", box28) { mut v => v.icon("face", face, ui.Size { w: 22.0, h: 22.0 }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }) }
+        .Symbol(name) => v.row("icon", ui.Box { style: v.style(ui.Style { bg: .Some(p.tile), radius: 7.0 }), ..box28 }) { mut v =>
+            v.icon("mark", name, ui.Size { w: 18.0, h: 18.0 }, ui.IconSpec { weight: 1, pt_size: 13.5, tint: .Color { color: if chosen { p.accent_ink } else { p.ink } } })
+        }
+    }
+    v.decorative()
+}
+
+priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
+    v.rect("foot-line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
+    v.row("foot", ui.Box { h: .Fixed { pt: 40.0 }, gap: 10.0, align: .Center, pad: ui.Insets { left: 22.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
+        let quiet = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
+        if s.confirming is .Some(a) {
+            v.text_box("said", s.warning(a), .Fill, .Fixed { pt: 17.0 }, v.style(words(12.5, ui.FACE_MEDIUM, p.accent_ink)))
+            v.describe_live_polite()
+        } else if !s.notice.is_empty() {
+            let mark = match s.tone { .Good => "checkmark.circle.fill", .Bad => "exclamationmark.triangle.fill", .Plain => "circle.fill" }
+            v.icon("mark", mark, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { pt_size: if s.tone is .Plain { 6.0 } else { 12.0 }, tint: .Color { color: p.accent_ink } })
+            v.text_box("said", s.notice, .Fill, .Fixed { pt: 17.0 }, v.style(words(12.5, ui.FACE_REGULAR, p.ink)))
+            v.describe_live_polite()
+        } else {
+            v.text_box("said", s.count(), .Fill, .Fixed { pt: 17.0 }, quiet)
+        }
+        let all = s.actions()
+        if all.is_empty() { return }
+        v.text("does", all[0].title, v.style(words(12.5, ui.FACE_MEDIUM, p.ink)))
+        cap("return", "↵", p, mut v)
+        if all.len() > 1 {
+            v.rect("gap", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
+            v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }) }) { mut v =>
+                v.on_click(.Actions)
+                v.text("name", "Actions", quiet)
+                cap("keys", "⌘K", p, mut v)
+            }
+        }
+    }
+}
+
+/// Names what is about to happen, so a second Return is never a guess.
+pub fn State.warning(s: State, a: Action) -> str {
+    let what = if a.title == "Run" && s.selected() is .Some(i) { i.title.clone() } else { a.title.clone() }
+    "$what? Press Return again, or Esc to leave it."
+}
+
+pub const PILL_W: f32 = 210.0
+pub const PILL_H: f32 = 34.0
+
+/// The countdown at the top of the screen: the timer that ends first, black like the notch.
+pub fn draw_pill(s: State, mut v: ui.View<Msg>) {
+    let soonest: Option<Running> = .None
+    for t in s.memory.timers { if soonest is .Some(b) && b.ends <= t.ends { continue }; soonest = .Some(t.clone()) }
+    let .Some(t) = soonest else { return }
+    let p = Paint.from(s.palette())
+    let white = ui.Color.srgb(255, 255, 255, 1.0)
+    v.row("pill", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, justify: .Center, pad: ui.Insets.xy(14.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, 1.0)), radius: 17.0 }) }) { mut v =>
+        v.on_click(.Toggle)
+        v.icon("mark", "timer", ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { weight: 2, pt_size: 12.0, tint: .Color { color: p.accent } })
+        if !t.label.is_empty() { v.text("label", if t.label.len() > 16 { "${t.label[0..t.label.floor_char_boundary(15)]}…" } else { t.label }, v.style(words(12.5, ui.FACE_REGULAR, white.with_alpha(0.75)))) }
+        v.text("left", countdown(t.ends - s.now), v.style(words(13.0, ui.FACE_TABULAR_MONO, white)))
+    }
+}
+
+/// What is being looked at, in a few words. Silent on the first screen.
+priv fn State.count(s: State) -> str {
+    if s.rows.is_empty() || s.rows[0].kind is .Note || s.mode is .Root { return "" }
+    let n = s.rows.len()
+    match s.mode {
+        .Clips => if n == 1 { "1 thing copied" } else { "$n things copied" }
+        .Themes => "Move to try one. Esc keeps what you have."
+        .Files => if n == 1 { "1 file" } else { "$n files" }
+        .Snippets => if n == 1 { "1 snippet" } else { "$n snippets" }
+        _ => ""
+    }
+}
+
+priv fn cap(key: str, label: str, p: Paint, mut v: ui.View<Msg>) {
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 20.0 }, min_w: 22.0, align: .Center, justify: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(p.tile), radius: 5.0 }) }) { mut v =>
+        v.text("cap", label, v.style(words(11.5, ui.FACE_MEDIUM, p.quiet)))
+    }
+}
+
+/// Everything that can be done to the chosen row. The search field keeps the keyboard, so the
+/// arrows and Return work here without moving focus.
+priv fn draw_menu(s: State, p: Paint, mut v: ui.View<Msg>) {
+    let all = s.actions()
+    let float = ui.Style { overlay: true, blocks_input: false }
+    v.col("menu", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 48.0 }, style: v.style(float) }) { mut v =>
+        let card = v.style(ui.Style { bg: .Some(p.lifted), radius: 12.0, border_w: 1.0, border: .Some(p.line), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.45 } else { 0.18 }, fade_enter: true, overlay: true, blocks_input: false })
+        v.col("card", ui.Box { w: .Fixed { pt: 300.0 }, h: .Hug, gap: 1.0, pad: ui.Insets.all(6.0), style: card }) { mut v =>
+            for i in 0..all.len() {
+                let chosen = i == s.menu_at
+                let look = v.style(ui.Style { radius: 8.0, bg: .Some(if chosen { p.selected } else { ui.Color.clear() }), hover_bg: .Some(if chosen { p.selected } else { p.hover }), overlay: true, blocks_input: false })
+                v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: look }) { mut v =>
+                    v.on_click(.ChooseAction(i))
+                    v.icon("mark", if i == 0 && all[i].icon == "arrow.right" { "return" } else { all[i].icon }, ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec { weight: 1, pt_size: 12.5, overlay: true, tint: .Color { color: if chosen { p.accent_ink } else { p.quiet } } })
+                    v.text_box("name", all[i].title, .Fill, .Fixed { pt: 18.0 }, v.style(ui.Style { overlay: true, blocks_input: false, ..words(13.0, ui.FACE_REGULAR, p.ink) }))
+                    if i == 0 { v.text("key", "↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) } else if i == 1 { v.text("key", "⌘↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) }
+                }
+            }
+        }
+    }
+}

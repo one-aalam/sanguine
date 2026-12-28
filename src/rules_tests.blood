@@ -1,0 +1,95 @@
+namespace sanguine
+
+test "a settings file may say as little as it likes" {
+    let c = std.json.decode<Config>("{\"hotkey\":\"cmd+space\"}")?
+    assert c.hotkey == "cmd+space"
+    assert c.dark_theme == "sanguine"
+    assert c.links.len() == default_links().len()
+    assert std.json.decode<Config>(std.json.encode(c))? == c
+}
+
+test "what is learned survives being saved" {
+    let m = Memory {}
+    m.note("app:/A.app", "Sa", 100)
+    m.note("app:/A.app", "sa", 200)
+    m.toggle_pin("app:/A.app")
+    let back = std.json.decode<Memory>(std.json.encode(m))?
+    assert back == m
+    assert back.picks.lookup("sa") == .Some("app:/A.app")
+    assert back.used.lookup("app:/A.app") == .Some(Use { count: 2, last: 200 })
+    m.toggle_pin("app:/A.app")
+    assert !m.is_pinned("app:/A.app")
+}
+
+test "warmth grows with use and fades with time" {
+    let m = Memory {}
+    m.note("x", "", 1_000_000)
+    let fresh = m.warmth("x", 1_000_010)
+    m.note("x", "", 1_000_020)
+    assert m.warmth("x", 1_000_030) > fresh
+    assert m.warmth("x", 1_000_030 + 90 * 86400) < fresh
+    assert m.warmth("never used", 1_000_000) == 0
+}
+
+test "the memory file can't grow without end" {
+    let m = Memory {}
+    for i in 0..700 { m.note("id-$i", "q$i", i.to_i64()) }
+    assert m.used.len() <= 600
+    assert m.used.lookup("id-699") is .Some(_)
+}
+
+test "copying again moves a text up instead of repeating it" {
+    let c = Clips {}
+    assert c.add("one", 1, 10)
+    assert c.add("two", 2, 10)
+    assert !c.add("two", 3, 10)
+    assert c.add("one", 4, 10)
+    assert c.items.len() == 2
+    assert c.items[0].text == "one"
+    assert !c.add("  \n", 5, 10)
+    for i in 0..30 { let _ = c.add("n$i", 6, 10) }
+    assert c.items.len() == 10
+}
+
+test "typed words can't change where a link leads" {
+    let l = Link { name: "x", url: "https://example.com/?q={query}" }
+    assert l.address("a b&c=d#/?") == "https://example.com/?q=a%20b%26c%3Dd%23%2F%3F"
+}
+
+test "a snippet fills in its blanks, and the clipboard is taken literally" {
+    let s = Snippet { name: "n", text: "On {date}: {clipboard}" }
+    assert s.fill("28 Dec", "18:00", "see {time}") == "On 28 Dec: see {time}"
+}
+
+test "system-wide keys are read by name" {
+    assert hotkey_from("opt+space") == .Some(Hotkey { code: 49, opt: true })
+    assert hotkey_from("Cmd + Shift + V") == .Some(Hotkey { code: 9, cmd: true, shift: true })
+    assert hotkey_from("ctrl+opt+left") == .Some(Hotkey { code: 123, ctrl: true, opt: true })
+    assert hotkey_from("f5") == .Some(Hotkey { code: 96 })
+    for wrong in ["", "a", "shift+a", "cmd+", "cmd+a+b", "hyper+x", "left"] { assert hotkey_from(wrong) is .None }
+    assert hotkey_label("opt+space") == "⌥Space"
+}
+
+test "colors are read, and nonsense is turned down" {
+    assert rgb_from("#fff") == rgb_from("#ffffff")
+    for wrong in ["", "fff", "#ff", "#ggg", "#é1", "#1234567"] { assert rgb_from(wrong) is .None }
+}
+
+test "every built in theme can be read as it is" {
+    for t in built_in_themes() {
+        let .Some(p) = t.palette() else { fail std.NotFound {} }
+        assert !p.repaired
+        assert contrast(p.ink, p.paper) >= 7.0
+        assert contrast(p.quiet, p.selected) >= 4.5
+        assert contrast(p.accent_ink, p.selected) >= 4.5
+    }
+}
+
+test "a theme that would be hard to read is repaired" {
+    let t = Theme { name: "Fog", background: "#777777", text: "#808080", accent: "#7a7a7a", glass: 9.0 }
+    let .Some(p) = t.palette() else { fail std.NotFound {} }
+    assert p.repaired
+    assert contrast(p.quiet, p.paper) >= 4.4
+    assert p.glass <= 0.35
+    assert Theme { name: "x", background: "red", text: "#fff", accent: "#fff" }.palette() is .None
+}

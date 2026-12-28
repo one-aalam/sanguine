@@ -1,0 +1,157 @@
+name: Release
+
+# Push a tag such as v0.2.0 and this leaves a draft release. A person checks it and publishes it.
+#
+#   build   runs the project's code, with no secrets and no right to change anything
+#   sign    never runs the project's code; signs what `build` made and has Apple check it
+#   draft   writes the draft, the checksums and the Homebrew cask
+#
+# Without the Apple secrets the app is signed for nobody and the draft is marked as a pre-release.
+# docs/RELEASING.md says how to set them up.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: # builds and signs, but drafts nothing
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          version=$(sh dev/version.sh)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME, but the project says $version."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: anomalyco/blood/.github/actions/setup-blood@427981f4d5a53da52eaa1f70b75170bd23c2de46 # v0.0.25
+        with:
+          cache: "false"
+      - run: blood pkg fetch
+      - run: sh dev/gate.sh
+      - run: sh dev/bundle.sh out
+      - name: It must run on a Mac that has nothing else installed
+        run: |
+          otool -L out/Sanguine.app/Contents/MacOS/sanguine
+          if otool -L out/Sanguine.app/Contents/MacOS/sanguine | tail -n +2 | grep -vE '^[[:space:]]+(/usr/lib|/System/Library)/'; then
+            echo "::error::It needs a library that other Macs don't have."
+            exit 1
+          fi
+          out/Sanguine.app/Contents/MacOS/sanguine --version
+      - run: ditto -c -k --keepParent out/Sanguine.app Sanguine.zip
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: built
+          path: Sanguine.zip
+          retention-days: 3
+
+  sign:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 45
+    environment: release
+    outputs:
+      notarized: ${{ steps.sign.outputs.notarized }}
+    env:
+      CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+      NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: dev
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: built
+      - id: sign
+        run: |
+          set -euo pipefail
+          ditto -x -k Sanguine.zip app
+          if [ -z "$CERTIFICATE" ]; then
+            echo "::warning::No Apple certificate is set, so macOS will warn people who download this."
+            echo "notarized=false" >> "$GITHUB_OUTPUT"
+          else
+            keys="$RUNNER_TEMP/sign.keychain-db"
+            pass=$(uuidgen)
+            security create-keychain -p "$pass" "$keys"
+            security set-keychain-settings -lut 3600 "$keys"
+            security unlock-keychain -p "$pass" "$keys"
+            printf '%s' "$CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+            security import "$RUNNER_TEMP/certificate.p12" -k "$keys" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keys" > /dev/null
+            security list-keychains -d user -s "$keys" login.keychain-db
+            identity=$(security find-identity -v -p codesigning "$keys" | awk '/Developer ID Application/ { print $2; exit }')
+            [ -n "$identity" ] || { echo "::error::The certificate isn't a Developer ID Application certificate."; exit 1; }
+            codesign --force --options runtime --timestamp --entitlements dev/Sanguine.entitlements --sign "$identity" app/Sanguine.app
+            codesign --verify --strict --verbose=2 app/Sanguine.app
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+            ditto -c -k --keepParent app/Sanguine.app ask.zip
+            xcrun notarytool submit ask.zip --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" --wait --timeout 30m | tee answer.txt
+            grep -q 'status: Accepted' answer.txt || { echo "::error::Apple didn't accept it. 'xcrun notarytool log' has the reasons."; exit 1; }
+            xcrun stapler staple app/Sanguine.app
+            spctl --assess --type execute --verbose app/Sanguine.app
+            echo "notarized=true" >> "$GITHUB_OUTPUT"
+          fi
+          mkdir -p ship
+          ditto -c -k --keepParent app/Sanguine.app "ship/Sanguine-$VERSION-arm64.zip"
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/certificate.p12" "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/sign.keychain-db"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed
+          path: ship
+          retention-days: 3
+
+  draft:
+    needs: [build, sign]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # writes the draft
+      id-token: write # both of these prove where the file was built
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.build.outputs.version }}
+      NOTARIZED: ${{ needs.sign.outputs.notarized }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: ship
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ship/*.zip
+      - run: |
+          set -euo pipefail
+          sh dev/notes.sh "$VERSION" > notes.md
+          (cd ship && sha256sum ./*.zip | sed 's# \./# #' > SHA256SUMS.txt)
+          kind=()
+          if [ "$NOTARIZED" = true ]; then
+            sh dev/cask.sh "$GITHUB_REPOSITORY" "$VERSION" "$(cut -d ' ' -f 1 ship/SHA256SUMS.txt)" > ship/sanguine.rb
+          else
+            kind=(--prerelease)
+            cat dev/unsigned.md >> notes.md
+          fi
+          gh release create "$GITHUB_REF_NAME" ship/* --draft --verify-tag "${kind[@]}" --title "Sanguine $VERSION" --notes-file notes.md

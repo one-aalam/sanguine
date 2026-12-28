@@ -1,0 +1,165 @@
+namespace sanguine
+
+/// Tuesday, 29 December 2026, 12:34 PM in Kolkata.
+priv fn dates_facts() -> Facts { Facts { now: 1798527840, zone: 19800 } }
+
+priv fn dates_said(typed: str) -> str {
+    let items = dates_now(typed, dates_facts())
+    if items.is_empty() { "-" } else { items[0].title.clone() }
+}
+
+priv fn dates_noted(typed: str) -> str {
+    let items = dates_now(typed, dates_facts())
+    if items.is_empty() { "-" } else { items[0].subtitle.clone() }
+}
+
+/// The seconds and label of the timer a query offers first.
+priv fn dates_timed(typed: str) -> str {
+    let items = dates_now(typed, dates_facts())
+    if items.is_empty() { return "-" }
+    match items[0].actions[0].does {
+        .Timer { seconds, label } => "$seconds $label"
+        _ => "not a timer"
+    }
+}
+
+test "the time elsewhere is given with the day and how far apart it is" {
+    for typed in ["time in tokyo", "Tokyo time", "what time is it in Tokyo?", "current time in japan", "now in tokyo", "time tokyo", "time in tok", "tokyo time now"] {
+        assert dates_said(typed) == "4:04 PM in Tokyo"
+    }
+    assert dates_noted("time in tokyo") == "Tuesday, 29 December 2026, 3 h 30 min ahead of you"
+    assert dates_said("time in new york") == "2:04 AM in New York"
+    assert dates_noted("time in new york") == "Tuesday, 29 December 2026, 10 h 30 min behind you"
+    assert dates_noted("time in los angeles") == "Monday, 28 December 2026, 13 h 30 min behind you"
+    assert dates_noted("time in delhi") == "Tuesday, 29 December 2026, the same time as here"
+    assert dates_said("time in kathmandu") == "12:49 PM in Kathmandu"
+    assert dates_said("time in st. john's") == "3:34 AM in St. John's"
+    assert dates_said("utc time") == "7:04 AM in UTC"
+}
+
+test "clocks change when they should, to the second" {
+    // Worked out with Python's zoneinfo: the moment of a change, and the minutes from UTC around it.
+    for (city, at, before, after) in [
+        ("london", 1806195600i64, 0i64, 60i64), ("london", 1824944400, 60, 0), ("berlin", 1806195600, 60, 120), ("berlin", 1824944400, 120, 60)
+        ("new york", 1805007600, -300, -240), ("new york", 1825567200, -240, -300), ("los angeles", 1805018400, -480, -420), ("st. john's", 1825561800, -150, -210)
+        ("sydney", 1806768000, 660, 600), ("sydney", 1822492800, 600, 660), ("adelaide", 1806769800, 630, 570), ("adelaide", 1822494600, 570, 630)
+        ("auckland", 1806760800, 780, 720), ("auckland", 1821880800, 720, 780), ("santiago", 1806807600, -180, -240), ("santiago", 1820116800, -240, -180)
+        ("cairo", 1809036000, 120, 180), ("cairo", 1824757200, 180, 120), ("jerusalem", 1806019200, 120, 180), ("jerusalem", 1824937200, 180, 120)
+    ] {
+        let zone = dates_zone(city, false) ?? DatesZone { shown: "?", standard: 1, rule: "-" }
+        assert dates_offset(zone, at - 1) == before * 60
+        assert dates_offset(zone, at) == after * 60
+    }
+}
+
+test "every place in the table can be read, and no name is there twice" {
+    let seen: Set<str> = Set.new()
+    for row in DATES_CITIES {
+        let zone = dates_row(row) ?? DatesZone { shown: "", standard: 0, rule: "?" }
+        assert !zone.shown.is_empty()
+        assert zone.rule is "-" | "us" | "eu" | "au" | "nz" | "cl" | "eg" | "il"
+        for name in row[0..(try row.find("|")).ok() ?? 0].clone().split(",") { assert seen.insert(name.clone()) }
+    }
+    for row in DATES_SHORT { assert dates_row(row) is .Some(_) }
+    assert seen.len() > 250
+}
+
+test "a time somewhere becomes a time somewhere else" {
+    assert dates_said("9am london in kolkata") == "2:30 PM in Kolkata"
+    assert dates_noted("9am london in kolkata") == "On Tuesday, when it is 9:00 AM in London"
+    assert dates_said("3pm pst in ist") == "4:30 AM in IST"
+    assert dates_noted("3pm pst in ist") == "The next day, Tuesday, when it is 3:00 PM in PST"
+    assert dates_said("3pm pst") == "4:30 AM Your Time"
+    assert dates_said("9:30 am tokyo to here") == "6:00 AM Your Time"
+    assert dates_said("14:30 berlin in new york") == "8:30 AM in New York"
+    assert dates_said("3pm in tokyo") == "6:30 PM in Tokyo"
+    assert dates_noted("3pm in tokyo") == "On Tuesday, when it is 3:00 PM here"
+    assert dates_said("noon et to utc") == "5:00 PM in UTC"
+}
+
+test "days are moved and named" {
+    for (typed, wanted, about) in [
+        ("30 days from now", "Thursday, 28 January 2027", "In 30 days, 4 weeks and 2 days"), ("3 weeks ago", "Tuesday, 8 December 2026", "21 days ago, 3 weeks"), ("2 months from today", "Sunday, 28 February 2027", "In 61 days, 8 weeks and 5 days")
+        ("a week from now", "Tuesday, 5 January 2027", "In 7 days, 1 week"), ("in 3 days", "Friday, 1 January 2027", "In 3 days"), ("1 year and 2 months from now", "Tuesday, 29 February 2028", "In 427 days, 61 weeks"), ("10 days before 25 dec", "Wednesday, 15 December 2027", "In 351 days, 50 weeks and 1 day")
+        ("today + 45 days", "Friday, 12 February 2027", "In 45 days, 6 weeks and 3 days"), ("next friday", "Friday, 1 January 2027", "In 3 days"), ("next tuesday", "Tuesday, 5 January 2027", "In 7 days, 1 week"), ("last monday", "Monday, 28 December 2026", "Yesterday"), ("this sunday", "Sunday, 3 January 2027", "In 5 days")
+        ("today", "Tuesday, 29 December 2026", "Today, in week 53"), ("tomorrow", "Wednesday, 30 December 2026", "Tomorrow"), ("what day is 2027-01-01", "Friday, 1 January 2027", "In 3 days"), ("what day was 15 august 1947", "Friday, 15 August 1947", "28,991 days ago, 4,141 weeks and 4 days")
+        ("when is christmas", "Saturday, 25 December 2027", "In 361 days, 51 weeks and 4 days"), ("what day is 1/3/2027", "Monday, 1 March 2027", "In 62 days, 8 weeks and 6 days"), ("march 1st, 2027", "Monday, 1 March 2027", "In 62 days, 8 weeks and 6 days"), ("what day is it", "Tuesday, 29 December 2026", "Today, in week 53")
+        ("5 hours from now", "5:34 PM, Tuesday, 29 December 2026", "Today"), ("12 hours from now", "12:34 AM, Wednesday, 30 December 2026", "Tomorrow"), ("2027-03-01", "Monday, 1 March 2027", "In 62 days, 8 weeks and 6 days")
+    ] {
+        assert dates_said(typed) == wanted
+        assert dates_noted(typed) == about
+    }
+}
+
+test "days are counted" {
+    for (typed, wanted, about) in [
+        ("days until 25 dec", "361 Days", "51 weeks and 4 days, Saturday, 25 December 2027"), ("days until 2027-03-01", "62 Days", "8 weeks and 6 days, Monday, 1 March 2027"), ("how many days until new year?", "3 Days", "Friday, 1 January 2027")
+        ("days between 1 jan and 14 feb", "44 Days", "6 weeks and 2 days, 1 January 2026 to 14 February 2026"), ("days between 1 dec and 14 feb", "75 Days", "10 weeks and 5 days, 1 December 2026 to 14 February 2027"), ("days from 28 feb 2028 to 1 mar 2028", "2 Days", "28 February 2028 to 1 March 2028")
+        ("days since 15 aug 1947", "28,991 Days", "4,141 weeks and 4 days, Friday, 15 August 1947"), ("days since 25 dec", "4 Days", "Friday, 25 December 2026"), ("days until 29 feb", "427 Days", "61 weeks, Tuesday, 29 February 2028"), ("days until 20 dec 2026", "9 Days Ago", "1 week and 2 days, Sunday, 20 December 2026"), ("days until today", "Today", "Tuesday, 29 December 2026")
+        ("days until tomorrow", "1 Day", "Wednesday, 30 December 2026")
+    ] {
+        assert dates_said(typed) == wanted
+        assert dates_noted(typed) == about
+    }
+    assert dates_now("days since 15 aug 1947", dates_facts())[0].actions[0].does == .Copy("28991")
+}
+
+test "timestamps are read both ways" {
+    for typed in ["unix 1735689600", "1735689600", "timestamp 1735689600000"] {
+        assert dates_said(typed) == "5:30 AM, Wednesday, 1 January 2025"
+        assert dates_noted(typed) == "At UTC+5:30. In UTC it is 2025-01-01 00:00:00"
+    }
+    assert dates_now("1735689600", dates_facts())[0].actions[2].does == .Copy("2025-01-01T00:00:00Z")
+    assert dates_said("now in unix") == "1798527840"
+    assert dates_said("2027-01-01 in unix") == "1798741800"
+    // An Indian phone number is not a moment in 2282.
+    assert dates_said("9876543210") == "-"
+}
+
+test "timers are understood in the order people say them" {
+    for (typed, wanted) in [
+        ("timer 25 min", "1500 25 Minute Timer"), ("timer 1h 30m", "5400 1 Hour 30 Minute Timer"), ("timer 1h30m", "5400 1 Hour 30 Minute Timer"), ("25 min timer", "1500 25 Minute Timer"), ("timer 10 min tea", "600 tea"), ("10 min Tea timer", "600 Tea"), ("10 min timer for Tea", "600 Tea"), ("timer Tea Pot 10 min", "600 Tea Pot")
+        ("set a timer for 5 minutes", "300 5 Minute Timer"), ("start a 90s timer", "90 1 Minute 30 Second Timer"), ("timer 25", "1500 25 Minute Timer"), ("timer 1.5h", "5400 1 Hour 30 Minute Timer"), ("timer 1h30", "5400 1 Hour 30 Minute Timer"), ("timer half an hour", "1800 30 Minute Timer"), ("timer for an hour", "3600 1 Hour Timer"), ("25-minute timer", "1500 25 Minute Timer"), ("countdown 24 hours", "86400 24 Hour Timer")
+        ("pomodoro", "1500 Focus"), ("pomodoro 50", "3000 Focus"), ("timer 1 s", "1 1 Second Timer")
+    ] { assert dates_timed(typed) == wanted }
+    assert dates_said("timer 25 min") == "Start a 25 Minute Timer"
+    assert dates_noted("timer 25 min") == "Ends at 12:59 PM"
+    assert dates_noted("timer 12 hours") == "Ends at 12:34 AM tomorrow"
+    assert dates_said("timer 8 min eggs") == "Start an 8 Minute Timer: eggs"
+}
+
+test "an alarm waits for the next time the clock says so" {
+    assert dates_timed("alarm 7am") == "66360 Alarm"
+    assert dates_said("alarm 7am") == "Set an Alarm for 7:00 AM"
+    assert dates_noted("alarm 7am") == "Tomorrow, in 18 h 26 min"
+    let both = dates_now("alarm 7:30", dates_facts())
+    assert both.len() == 2
+    assert both[0].title == "Set an Alarm for 7:30 PM"
+    assert both[0].subtitle == "Today, in 6 h 56 min"
+    assert both[1].title == "Set an Alarm for 7:30 AM"
+    assert dates_now("alarm 19:30", dates_facts()).len() == 1
+    assert dates_timed("wake me up at 6:45 am gym") == "65460 gym"
+    assert dates_timed("set an alarm for 12:34 pm") == "86400 Alarm"
+}
+
+test "ordinary searches and impossible dates are left alone" {
+    for typed in [
+        "safari", "notes", "3d", "in design", "clock", "time", "timer", "time in", "time machine", "facetime", "new york times", "screen time", "time out", "tea 4 min", "timer 0 min", "timer 25 hours", "timer tea", "alarm", "alarm 25:00", "alarm 7", "pomodoro x", "tokyo", "days until", "days gone", "days to kill"
+        "what day is 30 feb 2027", "2027-02-30", "2027-13-01", "in 5 pounds", "5 miles in km", "99999999999 days from now", "1000000 years from now", "next cloud", "last pass", "this week", "march", "may 5", "10 downing street", "photos 2024", "the day after", "9am", "3pm in", "3pm nowhere in tokyo", "unix", "unix x", "version 1.2.2027", "9 days", "start", "set a", "wake me", "wake", "4 pm agency", "in 5 days time"
+    ] { assert dates_now(typed, dates_facts()).is_empty() }
+}
+
+test "the pomodoro can be found by name" {
+    let items = dates_commands()
+    assert items[0].title == "Start a Pomodoro"
+    assert items[0].actions[0].does == .Timer { seconds: 1500, label: "Focus" }
+}
+
+test "nothing typed can stop the time answers" (seed: u64, mut t: std.Tape) {
+    let parts = ["1", "25", "9999", "0", ".", ":", "-", "/", " ", " ", " in ", " and ", "timer ", "alarm ", "am", "pm", "min", "h", "days ", "until ", "from now", " ago", "next ", "friday", "feb", "tokyo", "time in ", "unix ", "months ", "years ", "é", "+", " before ", "christmas", "half an hour", "pomodoro ", "th", ",", "ist", "what day is ", "9223372036854775807"]
+    let text: str = ""
+    for _i in 0..t.pick(12) { text.push(parts[t.pick(parts.len())]) }
+    assert dates_now(text, dates_facts()).len() <= 2
+    assert dates_now("25 $text", Facts { now: 0, zone: -43200 }).len() <= 2
+    assert dates_now("timer $text", Facts { now: 9223372036854775807, zone: -1 }).is_empty()
+}

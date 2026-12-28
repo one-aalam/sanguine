@@ -1,0 +1,1170 @@
+/// The launcher's state and everything that changes it. Nothing here touches the machine: work to
+/// be done is left in `errands` and `jobs` for the main loop, which is also how the tests see it.
+namespace sanguine
+
+@derive(Eq, Show)
+pub enum Msg {
+    Typed(str),
+    Move(i64),
+    Page(i64),
+    /// Return, with the second action when `other` is true.
+    Choose { other: bool },
+    ChooseRow(u64),
+    ChooseAction(u64),
+    /// Command and a digit.
+    Quick(u64),
+    Actions,
+    Escape,
+    /// Backspace with nothing typed.
+    Erase,
+    Copy,
+    Toggle,
+    Shortcut(u64),
+    Focus(bool),
+    Wheel(i64),
+    LookUp(u64),
+    ClearNotice(u64),
+    /// The window was closed with the keyboard or by macOS.
+    Closed,
+    PollClipboard,
+    PollJobs,
+    Settings,
+    /// Makes the list on screen again.
+    Again,
+    /// A second has passed while a timer runs.
+    Tick,
+    Quit,
+    /// A snippet's shortcut was typed in some app. `letters` is how many to take back.
+    Expand { at: u64 },
+}
+
+/// Something only the main loop can do.
+@derive(Eq, Show)
+pub enum Errand {
+    Show,
+    WriteClipboard(str),
+    /// The same, but it never reaches the clipboard history.
+    WriteSecret(str),
+    /// Pastes into the app behind, and gives the clipboard back afterwards.
+    Insert { text: str, erase: u64 },
+    InsertSnippet { text: str, erase: u64 },
+    PutFiles { paths: Vec<str>, paste: bool },
+    PutPicture { path: str, paste: bool },
+    Login(bool),
+    Share(bool),
+    SaveRates,
+    Ring,
+    /// Fills in the date, time and clipboard first.
+    WriteSnippet(str),
+    /// Looks at the clipboard once, because someone is about to use it.
+    ReadClipboard,
+    SaveMemory,
+    SaveClips,
+    SaveSnippets,
+    SaveConfig,
+    ReadFiles,
+    Scaffold(str),
+    CheckClipboard,
+    Quit,
+}
+
+/// How a message at the foot of the panel should look.
+@derive(Copy, Eq, Show)
+pub enum Tone { Plain, Good, Bad }
+
+pub struct State {
+    pub paths: Paths,
+    pub config: Config = Config {},
+    pub memory: Memory = Memory {},
+    pub snippets: Snippets = Snippets {},
+    pub clips: Clips = Clips {},
+    pub themes: Vec<Theme> = built_in_themes(),
+    pub extensions: Vec<Extension> = [],
+    pub apps: Vec<Item> = [],
+    /// Everything that can be found from the first screen.
+    pub catalog: Vec<Item> = [],
+
+    pub shown: bool = false,
+    /// Drawing one picture off screen, then stopping.
+    pub picture: bool = false,
+    /// Where the countdown goes, once one is needed.
+    pub pill_at: Option<ui.app.Point> = .None,
+    /// Where the panel goes, worked out each time it opens.
+    pub origin: Option<ui.app.Point> = .None,
+    /// Drops focus changes that come from the panel itself appearing.
+    pub had_focus: bool = false,
+    pub mode: Mode = Mode.Root,
+    pub query: str = "",
+    pub rows: Vec<Item> = [],
+    pub at: u64 = 0,
+    /// The first row on screen.
+    pub top: u64 = 0,
+    pub menu: bool = false,
+    pub menu_at: u64 = 0,
+    /// The action waiting for a second Return.
+    pub confirming: Option<Action> = .None,
+    pub notice: str = "",
+    pub tone: Tone = .Plain,
+    pub notices: u64 = 0,
+
+    /// Letters to take back from the app behind before the next paste.
+    pub erase: u64 = 0,
+    pub rates: Rates = Rates {},
+    pub zone: i64 = 0,
+    pub at_login: bool = false,
+    /// The picture beside the selected row, and its size.
+    pub preview: ui.ImageId = ui.ImageId.none(),
+    pub preview_w: f32 = 0.0,
+    pub preview_h: f32 = 0.0,
+    pub previewed: str = "",
+    /// The built in list on screen.
+    pub source: Option<Source> = .None,
+
+    /// Goes up with every change of question, so late answers can be told apart.
+    pub turn: u64 = 0,
+    /// Lookups someone is waiting for, which keep the pulse moving.
+    pub waiting: u64 = 0,
+    /// Every job that hasn't come back yet.
+    pub busy: u64 = 0,
+    /// The rows of the extension or file search on screen, before filtering.
+    pub found: Vec<Item> = [],
+    /// The last rows of each extension command, shown at once while it runs again.
+    pub remembered: Map<str, Vec<Item>> = Map.new<str, Vec<Item>>(),
+    /// The address given to the first of two questions.
+    pub half_link: str = "",
+
+    pub dark: bool = true,
+    pub trying: str = "",
+    pub clipboard: str = "",
+    pub now: i64 = 0,
+    pub date: str = "",
+    pub time: str = "",
+    pub search_path: str = "",
+
+    /// Files with mistakes in them, which must not be saved over.
+    pub locked: Vec<str> = [],
+    /// What was wrong with the person's files, in words.
+    pub problems: Vec<str> = [],
+
+    pub errands: Vec<Errand> = [],
+    pub jobs: Vec<Job> = [],
+    matcher: fuzzy.Matcher = new_matcher(),
+}
+
+priv fn new_matcher() -> fuzzy.Matcher { fuzzy.Matcher.new(.Smart) }
+
+/// Rows that fit in the panel.
+pub const VISIBLE: u64 = 8
+priv const MOST_ROWS: u64 = 60
+/// How long to wait for typing to pause before asking another program.
+pub const PAUSE_MS: i64 = 110
+
+// ---- what is on screen ----
+
+/// The theme in use: the one being tried, or the chosen one, or the first built in.
+pub fn State.palette(s: State) -> Palette {
+    let wanted: view str = if !s.trying.is_empty() { s.trying } else if s.dark || !s.config.match_system { s.config.dark_theme } else { s.config.light_theme }
+    for t in s.themes { if t.id == wanted && t.palette() is .Some(p) { return p } }
+    let first = built_in_themes()
+    first[0].palette() ?? { return Palette { dark: true, paper: BLACK, ink: WHITE, quiet: WHITE, accent: WHITE, accent_ink: WHITE, selected: BLACK, line: WHITE, tile: BLACK, radius: 16.0, glass: 0.0, repaired: false } }
+}
+
+/// The typeface the theme in use asks for.
+pub fn State.font(s: State) -> str {
+    let wanted: view str = if !s.trying.is_empty() { s.trying } else if s.dark || !s.config.match_system { s.config.dark_theme } else { s.config.light_theme }
+    for t in s.themes { if t.id == wanted { return t.font.clone() } }
+    ""
+}
+
+priv const BLACK: Rgb = Rgb { r: 0.0, g: 0.0, b: 0.0 }
+priv const WHITE: Rgb = Rgb { r: 1.0, g: 1.0, b: 1.0 }
+
+/// Words for the empty search field.
+pub fn State.hint(s: State) -> str {
+    match s.mode {
+        .Root => "What do you need?"
+        .Files => "Find a file by name"
+        .Clips => "Search what you copied"
+        .Emoji => "Find an emoji"
+        .Snippets => "Find a snippet"
+        .Themes => "Find a theme"
+        .Settings => "Find a setting"
+        .Welcome => "What do you need?"
+        .Tool { .. } => if s.source is .Some(x) { x.hint.clone() } else { "Search" }
+        .Ext { ext, command } => s.command_title(ext, command)
+        .Prompt { ask, .. } => match ask {
+            .Alias => "A short word for it, then Return"
+            .SnippetName => "Name this snippet, then Return"
+            .LinkUrl => "Paste an address, with {query} where words go"
+            .LinkName => "Name it, or “name keyword” to start it by typing"
+            .InstallExtension => "https://github.com/someone/their-extension"
+            .NewExtension => "Name it with letters, digits and dashes"
+            .Hotkey => "opt+space, cmd+shift+k, f5 …"
+            .SnippetKey => "A shortcut such as :sig, then Return"
+        }
+    }
+}
+
+/// Where someone is, shown beside the search field. Nothing on the first screen.
+pub fn State.place(s: State) -> str {
+    match s.mode {
+        .Root => ""
+        .Files => "Files"
+        .Clips => "Clipboard"
+        .Emoji => "Emoji"
+        .Snippets => "Snippets"
+        .Themes => "Themes"
+        .Settings => "Settings"
+        .Welcome => ""
+        .Tool { .. } => if s.source is .Some(x) { x.title.clone() } else { "" }
+        .Ext { ext, .. } => {
+            for e in s.extensions { if e.id == ext { return e.manifest.name.clone() } }
+            ext.clone()
+        }
+        .Prompt { ask, .. } => match ask {
+            .Alias => "New Alias"
+            .SnippetName => "New Snippet"
+            .LinkUrl | .LinkName => "New Quicklink"
+            .InstallExtension => "Install"
+            .NewExtension => "New Extension"
+            .Hotkey => "Shortcut"
+            .SnippetKey => "Snippet Shortcut"
+        }
+    }
+}
+
+priv fn State.command_title(s: State, ext: str, command: str) -> str {
+    for e in s.extensions { if e.id == ext && e.command(command) is .Some(c) { return c.title.clone() } }
+    "Search"
+}
+
+pub fn State.selected(s: State) -> Option<Item> { s.rows.get_cloned(s.at) }
+
+/// Everything that can be done to the selected row: its own actions, then those every row has.
+pub fn State.actions(s: State) -> Vec<Action> {
+    let item = s.rows.get_cloned(s.at) ?? { return [] }
+    let out: Vec<Action> = item.actions.clone()
+    if out.is_empty() || !(s.mode is .Root) || item.kind is .Answer | .Note || item.id.starts_with("ask:") { return out }
+    let pinned = s.memory.is_pinned(item.id)
+    out.push(Action { title: if pinned { "Unpin" } else { "Pin to the Top" }, icon: if pinned { "pin.slash" } else { "pin" }, does: .TogglePin(item.id.clone()) })
+    let typed = s.query.trim().lower()
+    if s.alias_of(item.id) is .Some(a) {
+        out.push(Action { title: "Forget Alias “$a”", icon: "character.cursor.ibeam", does: .RemoveAlias(a.clone()) })
+    } else if !typed.is_empty() && typed.len() <= 12 && !typed.contains(" ") {
+        out.push(Action { title: "Always Open for “$typed”", icon: "character.cursor.ibeam", does: .Fill("alias:$typed:${item.id}") })
+    } else {
+        out.push(Action { title: "Give It an Alias", icon: "character.cursor.ibeam", does: .Enter(.Prompt { ask: .Alias, about: item.id.clone() }) })
+    }
+    out
+}
+
+priv fn State.alias_of(s: State, id: str) -> Option<str> {
+    let found: Option<str> = .None
+    s.config.aliases.for_each { word, target => if target == id { found = .Some(word.clone()) } }
+    found
+}
+
+// ---- working out the rows ----
+
+/// Puts together everything that can be found from the first screen. Called when files are read,
+/// never while typing.
+pub fn State.rebuild(mut s: State) {
+    let all: Vec<Item> = s.apps.clone()
+    all.append_move(command_items())
+    all.append_move(feature_commands())
+    for l in s.config.links {
+        let has_words = l.url.contains("{query}")
+        let item = Item.simple("link:${l.name}", l.name, if l.keyword.is_empty() { "" } else { "Type “${l.keyword}” and a space" }, .Link, icon_from(l.icon, "link"), "Open", .Fill("${l.keyword} "))
+        if !has_words || l.keyword.is_empty() { item.actions[0].does = .Url(l.address("")) }
+        all.push(move item)
+    }
+    for x in s.snippets.items { all.push(snippet_item(x)) }
+    for e in s.extensions {
+        for c in e.manifest.commands {
+            let item = Item.simple("command:${e.id}/${c.id}", c.title, if c.subtitle.is_empty() { e.manifest.name } else { c.subtitle }, .Extension, icon_from(c.icon, ""), "Open", .Enter(.Ext { ext: e.id.clone(), command: c.id.clone() }))
+            if c.icon.is_empty() { item.icon = icon_from(e.manifest.icon, "puzzlepiece.extension") }
+            if c.view is .action { item.actions[0] = Action { title: "Run", icon: "play", does: .RunExt { ext: e.id.clone(), command: c.id.clone(), value: "" } } }
+            item.keywords = "${c.keywords} ${e.manifest.name}"
+            all.push(item.also("Show Extension Folder", "folder", .Reveal(e.folder.clone())))
+        }
+    }
+    s.catalog = move all
+}
+
+priv fn snippet_item(x: Snippet) -> Item {
+    let item = Item.simple("snippet:${x.name}", x.name, one_line(x.text), .Snippet, .Symbol("text.quote"), "Paste", .Paste(x.text.clone()))
+        .also("Copy", "doc.on.doc", .Copy(x.text.clone()))
+        .also(if x.keyword.is_empty() { "Give It a Shortcut" } else { "Change Its Shortcut" }, "character.cursor.ibeam", .Enter(.Prompt { ask: .SnippetKey, about: x.name.clone() }))
+        .also("Delete Snippet", "trash", .RemoveSnippet(x.name.clone()))
+    item.keywords = x.keyword.clone()
+    item.accessory = x.keyword.clone()
+    item.detail = x.text.clone()
+    item.actions[3].confirm = true
+    item
+}
+
+/// The start of a text on one line.
+pub fn one_line(text: str) -> str {
+    let out: str = ""
+    let gap = false
+    for c in text.chars() {
+        if c == ' ' || c == '\n' || c == '\t' || c == '\r' { gap = !out.is_empty(); continue }
+        if gap { out.push(" "); gap = false }
+        out.push_char(c)
+        if out.len() > 120 { break }
+    }
+    out
+}
+
+/// Rows of a built in list: as they came for one that searches by itself, filtered here otherwise.
+priv fn State.tool_rows(mut s: State) -> Vec<Item> {
+    let live = if s.source is .Some(x) { x.live } else { false }
+    let all = s.found.clone()
+    let out = if live { all } else { s.filter(all) }
+    if out.is_empty() {
+        out.push(if s.waiting > 0 { Item.note("note:wait", "One moment", "", "hourglass") } else if s.query.trim().is_empty() { Item.note("note:none", "Nothing here right now", "", "checkmark.circle") } else { s.nothing_like("result") })
+    }
+    out
+}
+
+pub fn State.facts(s: State) -> Facts { Facts { now: s.now, zone: s.zone, home: s.paths.home.clone(), rates: s.rates.clone() } }
+
+/// Works out the rows for what is typed and where someone is.
+pub fn State.refresh(mut s: State) {
+    let rows: Vec<Item> = []
+    match s.mode.clone() {
+        .Root => rows = s.root_rows()
+        .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.found.clone() }
+        .Clips => rows = s.clip_rows()
+        .Emoji => rows = emoji_rows(s.query)
+        .Snippets => rows = s.snippet_rows()
+        .Themes => rows = s.theme_rows()
+        .Settings => { let all = s.setting_rows(); rows = s.filter(all); if rows.is_empty() { rows.push(s.nothing_like("setting")) } }
+        .Welcome => { rows = s.welcome_rows() }
+        .Tool { .. } => rows = s.tool_rows()
+        .Ext { ext, command } => rows = s.ext_rows(ext, command)
+        .Prompt { ask, about } => rows = s.prompt_rows(ask, about)
+    }
+    s.rows = move rows
+    if s.at >= s.rows.len() { s.at = if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
+    s.keep_in_view()
+    s.try_theme()
+}
+
+priv fn State.keep_in_view(mut s: State) {
+    if s.at < s.top { s.top = s.at }
+    if s.at >= s.top + VISIBLE { s.top = s.at + 1 - VISIBLE }
+    let last = if s.rows.len() > VISIBLE { s.rows.len() - VISIBLE } else { 0 }
+    if s.top > last { s.top = last }
+}
+
+/// Moving through the themes shows each one.
+priv fn State.try_theme(mut s: State) {
+    s.trying = ""
+    if s.mode is .Themes && s.rows.get_view(s.at) is .Some(row) && row.id.starts_with("theme:") { s.trying = row.id[6..row.id.len()].clone() }
+}
+
+priv fn State.root_rows(mut s: State) -> Vec<Item> {
+    let out: Vec<Item> = []
+    let typed = s.query.trim()
+    if typed.is_empty() {
+        let timers: Vec<Item> = []
+        for t in s.memory.timers {
+            let item = Item.simple("timer:${t.id}", if t.label.is_empty() { "Timer" } else { t.label }, "Ends at ${s.clock_at(t.ends)}", .Note, .Symbol("timer"), "Stop Timer", .StopTimer(t.id))
+            item.kind = .Command
+            item.accessory = countdown(t.ends - s.now)
+            item.actions[0].confirm = true
+            timers.push(move item)
+        }
+        let pins: u64 = 0
+        for h in at_rest(s.catalog, s.memory, s.now, VISIBLE) {
+            let item = s.catalog[h.at].clone()
+            if s.memory.is_pinned(item.id) { item.accessory = "Pinned"; pins += 1 }
+            out.push(move item)
+        }
+        // Below the pins, so what Return does on opening never changes under someone's hand.
+        for t in timers { let _ = try out.insert(pins, t.clone()); pins += 1 }
+        // Until there is something to remember, offer good places to start.
+        for name in ["command:clipboard", "command:files", "command:emoji", "command:themes", "command:snippets", "tile:left-half", "command:awake", "command:new-extension"] {
+            if out.len() >= VISIBLE { break }
+            if (out.any { x => x.id == name }) { continue }
+            for c in s.catalog { if c.id == name { out.push(c.clone()) } }
+        }
+        return out
+    }
+    if typed.starts_with(":") {
+        // A colon asks for a snippet or an emoji, as it does in chat apps.
+        let rest = typed[1..typed.len()].lower()
+        for x in s.snippets.items { if x.keyword.starts_with(typed) || (!rest.is_empty() && x.keyword.starts_with(rest)) { out.push(snippet_item(x)) } }
+        if !rest.is_empty() {
+            for e in emoji_rows(rest) { if out.len() < MOST_ROWS && e.kind is .Emoji { out.push(e.clone()) } }
+        }
+        if !out.is_empty() { return out }
+    }
+    let space = (try s.query.find(" ")).ok() ?? 0
+    if space > 0 {
+        let word = s.query[0..space].lower()
+        let rest = s.query[space..s.query.len()].trim()
+        for l in s.config.links {
+            if l.keyword == word && l.url.contains("{query}") {
+                out.push(Item.simple("ask:link:${l.name}", if rest.is_empty() { l.name } else { "${l.name}: $rest" }, if rest.is_empty() { "Keep typing" } else { "" }, .Link, icon_from(l.icon, "link"), "Search", .Url(l.address(rest))))
+            }
+        }
+    }
+    if answer(typed) is .Some(a) {
+        out.push(Item.simple("answer", a.shown, typed, .Answer, .Symbol("equal"), "Copy Answer", .Copy(a.plain.clone())).also("Paste Answer", "doc.on.clipboard", .Paste(a.plain.clone())))
+    }
+    out.append_move(feature_now(typed, s.facts()))
+    if is_web_address(typed) {
+        let url = if typed.contains("://") { typed.clone() } else { "https://$typed" }
+        out.push(Item.simple("ask:url", typed, "Open this address", .Link, .Symbol("safari"), "Open", .Url(url)))
+    }
+    for h in rank(mut s.matcher, s.catalog, Asked { query: typed.clone(), now: s.now }, s.memory, s.config.aliases, MOST_ROWS) {
+        let next = s.catalog[h.at].clone()
+        // An answer above may already offer the same thing.
+        if !out.any({ x => x.id == next.id || (x.title == next.title && x.actions == next.actions) }) { out.push(move next) }
+    }
+    out.push(Item.simple("ask:files", "Find files named “$typed”", "", .File, .Symbol("doc.text.magnifyingglass"), "Search", .Enter(.Files)))
+    out.push(Item.simple("ask:web", "Search the web for “$typed”", "", .Link, .Symbol("globe"), "Search", .Url(fill_address(s.config.web_search, typed))))
+    out
+}
+
+/// `7:05 PM` on this Mac's clock.
+priv fn State.clock_at(s: State, t: i64) -> str {
+    let day = std.num.max(t + s.zone, 0) % 86400
+    let m = (day % 3600) / 60
+    let h = day / 3600
+    "${if h % 12 == 0 { 12 } else { h % 12 }}:${if m < 10 { "0" } else { "" }}$m ${if h < 12 { "AM" } else { "PM" }}"
+}
+
+/// `example.com/page` or a full address, but not `notes.txt` or `3.14`.
+pub fn is_web_address(typed: str) -> bool {
+    if typed.contains(" ") { return false }
+    if typed.starts_with("https://") || typed.starts_with("http://") { return typed.len() > 10 }
+    let host = typed.split("/")[0].clone()
+    let parts = host.split(".")
+    if parts.len() < 2 || parts[0].is_empty() { return false }
+    let last = parts[parts.len() - 1].lower()
+    for tld in ["com", "org", "net", "dev", "io", "app", "in", "co", "ai", "edu", "gov", "uk", "me", "design", "studio", "xyz", "fm", "tv"] { if last == tld { return true } }
+    false
+}
+
+/// Keeps `items` that match what is typed, best first, or all of them in order.
+priv fn State.filter(mut s: State, items: Vec<Item>) -> Vec<Item> {
+    if s.query.trim().is_empty() { return items.clone() }
+    let out: Vec<Item> = []
+    let none: Map<str, str> = Map.new()
+    for h in rank(mut s.matcher, items, Asked { query: s.query.clone(), now: s.now }, Memory {}, none, MOST_ROWS) { out.push(items[h.at].clone()) }
+    out
+}
+
+priv fn State.nothing_like(s: State, what: str) -> Item { Item.note("note:none", "No $what like “${s.query.trim()}”", "Try fewer letters", "magnifyingglass") }
+
+priv fn State.clip_rows(mut s: State) -> Vec<Item> {
+    if !s.memory.keep_clips {
+        return [Item.simple("clips:on", "Turn on clipboard history", "What you copy is kept on this Mac only. Passwords marked as private are skipped.", .Note, .Symbol("doc.on.clipboard"), "Turn On", .KeepClips(true))]
+    }
+    let typed = s.query.trim().lower()
+    let out: Vec<Item> = []
+    for c in s.clips.items {
+        if !typed.is_empty() && !c.text.lower().contains(typed) { continue }
+        let link = c.picture.is_empty() && c.files.is_empty() && is_web_or_app_link(c.text) && !c.text.contains(" ") && !c.text.contains("\n")
+        let item = if !c.picture.is_empty() {
+            Item.simple("clip:${out.len()}", c.text, "", .Clip, .Symbol("photo"), "Paste", .PutPicture { path: c.picture.clone(), paste: true })
+                .also("Copy", "doc.on.doc", .PutPicture { path: c.picture.clone(), paste: false })
+                .also("Open", "arrow.up.right", .Open(c.picture.clone()))
+                .also("Show in Finder", "folder", .Reveal(c.picture.clone()))
+        } else if !c.files.is_empty() {
+            Item.simple("clip:${out.len()}", c.text, "", .Clip, .File(c.files[0].clone()), "Paste", .PutFiles { paths: c.files.clone(), paste: true })
+                .also("Copy", "doc.on.doc", .PutFiles { paths: c.files.clone(), paste: false })
+                .also("Open", "arrow.up.right", .Open(c.files[0].clone()))
+                .also("Show in Finder", "folder", .Reveal(c.files[0].clone()))
+                .also("Copy Path", "text.alignleft", .Copy(std.text.join(c.files, "\n")))
+        } else {
+            let plain = Item.simple("clip:${out.len()}", one_line(c.text), "", .Clip, .Symbol(if link { "link" } else { "text.alignleft" }), "Paste", .Paste(c.text.clone())).also("Copy", "doc.on.doc", .Copy(c.text.clone()))
+            if link { plain = (move plain).also("Open Link", "safari", .Url(c.text.trim())) }
+            if rgb_from(c.text) is .Some(_) { plain.icon = .Swatch(c.text.trim()) }
+            (move plain).also("Save as Snippet", "text.quote", .Enter(.Prompt { ask: .SnippetName, about: c.text.clone() }))
+        }
+        item = (move item).also("Forget This", "trash", .ForgetClip(c.key()))
+            .also("Clear All History", "trash.slash", .ClearClips)
+            .also("Turn Off History", "pause.circle", .KeepClips(false))
+        for i in 0..item.actions.len() { if item.actions[i].does is .ClearClips { item.actions[i].confirm = true } }
+        item.accessory = ago(c.at, s.now)
+        item.detail = if !c.picture.is_empty() { "" } else if !c.files.is_empty() { std.text.join(c.files, "\n") } else if c.text.len() > 3000 { "${c.text[0..c.text.floor_char_boundary(3000)]}…" } else { c.text.clone() }
+        out.push(move item)
+        if out.len() >= 100 { break }
+    }
+    if out.is_empty() {
+        out.push(if typed.is_empty() { Item.note("note:none", "Nothing yet", "Copy something and it will be here", "doc.on.clipboard").also("Turn Off History", "pause.circle", .KeepClips(false)) } else { s.nothing_like("copied text") })
+    }
+    out
+}
+
+priv fn State.snippet_rows(mut s: State) -> Vec<Item> {
+    let all: Vec<Item> = []
+    for x in s.snippets.items { all.push(snippet_item(x)) }
+    if all.is_empty() { return [Item.simple("snippets:first", "Save your first snippet", "Copy some text, then press Return here to name it", .Note, .Symbol("plus.square"), "New Snippet", .Enter(.Prompt { ask: .SnippetName, about: "" }))] }
+    let out = s.filter(all)
+    if out.is_empty() { out.push(s.nothing_like("snippet")) }
+    out
+}
+
+priv fn State.theme_rows(mut s: State) -> Vec<Item> {
+    let all: Vec<Item> = []
+    for t in s.themes {
+        let item = Item.simple("theme:${t.id}", t.name, if t.author.is_empty() { "" } else { "by ${t.author}" }, .Theme, .Symbol(if t.dark { "moon" } else { "sun.max" }), "Use Theme", .UseTheme(t.id.clone()))
+        if t.palette() is .Some(p) && p.repaired { item.subtitle = "Some colors were adjusted so words can be read" }
+        item.keywords = if t.dark { "dark" } else { "light" }
+        let used = t.id == s.config.dark_theme || (s.config.match_system && t.id == s.config.light_theme)
+        item.accessory = if used { if t.dark { "In use" } else { "In use by day" } } else if t.dark { "Dark" } else { "Light" }
+        all.push(move item)
+    }
+    let out = s.filter(all)
+    if out.is_empty() { out.push(s.nothing_like("theme")) }
+    out
+}
+
+priv fn State.ext_rows(mut s: State, ext: str, command: str) -> Vec<Item> {
+    if !s.memory.trusted.contains(ext) {
+        let by: str = ""
+        for e in s.extensions { if e.id == ext { by = if e.manifest.author.is_empty() { "Its author isn't named." } else { "Made by ${e.manifest.author}." } } }
+        let item = Item.simple("trust:$ext", "Let “${s.place()}” run on this Mac?", "$by Extensions can do anything you can, so only allow ones you trust.", .Note, .Symbol("hand.raised"), "Allow", .Trust { ext: ext.clone(), command: command.clone() })
+        for e in s.extensions { if e.id == ext { item = (move item).also("Look at Its Files First", "folder", .Reveal(e.folder.clone())) } }
+        return [item]
+    }
+    let live = s.live_search()
+    let all = s.found.clone()
+    let out = if live { all } else { s.filter(all) }
+    if out.is_empty() {
+        out.push(if s.waiting > 0 { Item.note("note:wait", "One moment", "", "hourglass") } else if live && s.query.trim().is_empty() { Item.note("note:type", "Type to search", "", "magnifyingglass") } else if s.query.trim().is_empty() { Item.note("note:none", "Nothing here right now", "", "checkmark.circle") } else { s.nothing_like("result") })
+    }
+    out
+}
+
+/// Whether the extension on screen looks things up as someone types.
+priv fn State.live_search(s: State) -> bool {
+    if s.mode is .Ext { ext, command } {
+        for e in s.extensions { if e.id == ext && e.command(command) is .Some(c) { return c.view is .search } }
+    }
+    false
+}
+
+priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
+    let (title, subtitle, verb, icon) = match ask {
+        .Alias => ("Give it a short word", "Typing that word will always bring it to the top", "Save Alias", "character.cursor.ibeam")
+        .SnippetName => ("Save this text as a snippet", "{date}, {time} and {clipboard} are filled in when you paste it", "Save Snippet", "text.quote")
+        .LinkUrl => ("Where should it go?", "Put {query} where the words you type belong", "Next", "link")
+        .LinkName => ("What is it called?", s.half_link.clone(), "Save Quicklink", "link")
+        .InstallExtension => ("Install an extension", "It is copied to your extensions folder. Nothing runs until you allow it.", "Install", "square.and.arrow.down")
+        .Hotkey => ("Which keys?", "Hold at least one of cmd, opt or ctrl. Now: ${hotkey_label(s.config.hotkey)}", "Use These", "command")
+        .SnippetKey => ("What should you type for “$about”?", "Start it with a colon so it never appears by accident", "Save Shortcut", "character.cursor.ibeam")
+        .NewExtension => ("Create an extension", "Makes a folder with a small working example and opens it", "Create", "hammer")
+    }
+    let item = Item.simple("prompt", title, subtitle, .Note, .Symbol(icon), verb, .Answer)
+    if ask is .SnippetName {
+        item.detail = if about.is_empty() { s.clipboard.clone() } else { about.clone() }
+        if item.detail.is_empty() { return [Item.note("prompt", "Copy some text first", "Then come back here to name it", "doc.on.clipboard")] }
+    }
+    [item]
+}
+
+/// Looks through emoji by the start of the words in their names.
+pub fn emoji_rows(query: str) -> Vec<Item> {
+    let typed = query.trim().lower()
+    let terms = typed.split(" ")
+    let out: Vec<Item> = []
+    let later: Vec<Item> = []
+    for l in EMOJI.lines() {
+        let a = (try l.find("|")).ok() ?? continue
+        let b = (try l.find_from("|", a + 1)).ok() ?? continue
+        let name = l[a + 1..b].clone()
+        let other = l[b + 1..l.len()].clone()
+        let fits = true
+        for t in terms { if !t.is_empty() && !starts_word(name, t) && !starts_word(other, t) { fits = false; break } }
+        if !fits { continue }
+        let face = l[0..a].clone()
+        let item = Item.simple("emoji:$face", name, other, .Emoji, .Emoji(face.clone()), "Paste", .Paste(face.clone())).also("Copy", "doc.on.doc", .Copy(face.clone()))
+        if typed.is_empty() || name.lower().starts_with(typed) { out.push(move item) } else { later.push(move item) }
+        if out.len() >= MOST_ROWS { break }
+    }
+    out.append_move(move later)
+    out.truncate(MOST_ROWS)
+    if out.is_empty() { out.push(Item.note("note:none", "No emoji like “$typed”", "Try a feeling or a thing", "face.smiling")) }
+    out
+}
+
+// ---- changes ----
+
+pub fn State.say(mut s: State, text: str, tone: Tone) {
+    s.notice = text.clone()
+    s.tone = tone
+    s.notices += 1
+}
+
+priv fn State.go(mut s: State, move mode: Mode, query: str) {
+    s.mode = move mode
+    s.query = query.clone()
+    s.at = 0
+    s.top = 0
+    s.menu = false
+    s.confirming = .None
+    s.found = []
+    s.source = .None
+    s.turn += 1
+}
+
+/// Puts the panel back to how it opens.
+pub fn State.reset(mut s: State) {
+    s.go(.Root, "")
+    s.trying = ""
+    s.refresh()
+}
+
+priv fn State.hide(mut s: State) {
+    s.shown = false
+    s.had_focus = false
+    s.reset()
+}
+
+/// Applies one message.
+pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    match move msg {
+        .Typed(text) => {
+            if s.mode is .Welcome && !text.is_empty() { s.memory.welcomed = true; s.errands.push(.SaveMemory); s.mode = .Root }
+            s.query = move text
+            s.at = 0
+            s.top = 0
+            s.menu = false
+            s.confirming = .None
+            if s.tone is .Bad { s.notice = ""; s.tone = .Plain }
+            let live_tool = s.source is .Some(x) && x.live && s.mode is .Tool { .. }
+            if s.mode is .Files || live_tool || s.live_search() {
+                s.turn += 1
+                if s.mode is .Files && s.query.trim().is_empty() { s.found = [] }
+                cmds.after(std.time.millis(PAUSE_MS), .LookUp(s.turn))
+            }
+            s.refresh()
+        }
+        .Move(by) => s.step(by)
+        .Page(by) => s.step(by * VISIBLE.to_i64())
+        .Wheel(by) => {
+            // Scrolls the list and leaves the selection on a row that can be seen.
+            let last = if s.rows.len() > VISIBLE { (s.rows.len() - VISIBLE).to_i64() } else { 0 }
+            s.top = std.num.clamp(s.top.to_i64() + by, 0, last).to_u64()
+            s.at = std.num.clamp(s.at, s.top, s.top + VISIBLE - 1)
+            if s.at >= s.rows.len() { s.at = if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
+            s.confirming = .None
+            s.try_theme()
+        }
+        .Choose { other } => {
+            let all = s.actions()
+            let which = if s.menu { s.menu_at } else if other { 1 } else { 0 }
+            if all.get_cloned(which) is .Some(a) { s.act(a) }
+        }
+        .ChooseRow(ix) => {
+            if s.menu { s.menu = false; return }
+            s.at = ix
+            if s.actions().get_cloned(0) is .Some(a) { s.act(a) }
+        }
+        .Quick(n) => {
+            if s.top + n < s.rows.len() && !s.menu {
+                s.at = s.top + n
+                if s.actions().get_cloned(0) is .Some(a) { s.act(a) }
+            }
+        }
+        .ChooseAction(ix) => {
+            s.menu_at = ix
+            if s.actions().get_cloned(ix) is .Some(a) { s.act(a) }
+        }
+        .Actions => {
+            s.menu = !s.menu && !s.actions().is_empty()
+            s.menu_at = 0
+            s.confirming = .None
+        }
+        .Copy => if s.selected() is .Some(item) {
+            for a in item.actions { if a.does is .Copy(_) { s.act(a.clone()); return } }
+        }
+        .Escape => {
+            if s.confirming is .Some(_) { s.confirming = .None } else if s.menu { s.menu = false } else if !s.query.is_empty() { s.go(s.mode.clone(), ""); s.reopen(); s.refresh() } else if !(s.mode is .Root) { s.reset() } else { s.hide() }
+        }
+        .Erase => if !(s.mode is .Root) { s.reset() }
+        .Toggle => if s.shown { s.hide() } else { s.show(mut cmds) }
+        .Shortcut(ix) => {
+            let keys = s.config.hotkeys.entries()
+            if ix >= keys.len() { return }
+            let id = keys[ix].1.clone()
+            for c in s.catalog {
+                if c.id != id || c.actions.is_empty() { continue }
+                let first = c.actions[0].clone()
+                if first.does is .Enter(_) | .RunExt { .. } | .Fill(_) || first.confirm { s.show(mut cmds) }
+                s.act(first)
+                return
+            }
+            s.show(mut cmds)
+            s.say("The shortcut ${hotkey_label(keys[ix].0)} points to “$id”, which isn't here any more.", .Bad)
+        }
+        // Off screen there is no focus to lose.
+        .Focus(yes) => if !s.picture {
+            if yes { s.had_focus = true } else if s.had_focus && s.shown { s.hide() }
+        }
+        .LookUp(turn) => if turn == s.turn { s.look_up() }
+        .ClearNotice(n) => if n == s.notices { s.notice = ""; s.tone = .Plain }
+        .Closed => s.hide()
+        .PollClipboard => s.errands.push(.CheckClipboard)
+        .PollJobs => {}
+        .Settings => {
+            if !s.shown { s.show(mut cmds) }
+            s.go(.Settings, "")
+            s.refresh()
+        }
+        .Again => if s.waiting == 0 { s.look_up() }
+        .Tick => s.errands.push(.Ring)
+        .Quit => s.errands.push(.Quit)
+        .Expand { at } => {
+            let keys = s.triggers()
+            if at >= keys.len() { return }
+            if keys[at] == EMOJI_TRIGGER { s.show(mut cmds); s.go(.Emoji, ""); s.refresh(); s.erase = EMOJI_TRIGGER.len(); return }
+            for x in s.snippets.items { if x.keyword == keys[at] { s.errands.push(.InsertSnippet { text: x.text.clone(), erase: letters_in(x.keyword) }); return } }
+        }
+    }
+}
+
+priv fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.reset()
+    if !s.memory.welcomed { s.go(.Welcome, ""); s.refresh() }
+    s.notice = ""
+    s.tone = .Plain
+    s.erase = 0
+    s.errands.push(.Show)
+    if s.config.online && s.now - s.rates.at > 6 * 3600 && !rates_argv().is_empty() { s.jobs.push(Job { tag: .Rates, argv: rates_argv(), timeout_ms: 20_000 }) }
+    if s.config.match_system { s.jobs.push(Job { tag: .Appearance, argv: appearance_argv(), timeout_ms: 2000 }) }
+    cmds.focus(FIELD)
+}
+
+/// Everything worth watching for while someone types elsewhere. Short ones would go off by accident.
+pub fn State.triggers(s: State) -> Vec<str> {
+    if !s.config.expand { return [] }
+    let out: Vec<str> = [EMOJI_TRIGGER]
+    for x in s.snippets.items { if x.keyword.len() >= 2 && !x.keyword.contains(" ") && !x.keyword.contains("\n") && !out.contains(x.keyword) { out.push(x.keyword.clone()) } }
+    out
+}
+
+/// Timers that have run out. They are taken off the list.
+pub fn State.ring(mut s: State) -> Vec<Running> {
+    let now = s.now
+    let over = s.memory.timers.filter { t => t.ends <= now }
+    if !over.is_empty() { s.memory.timers.retain { t => t.ends > now }; s.errands.push(.SaveMemory) }
+    if s.mode is .Root && s.query.is_empty() && s.shown { s.refresh() }
+    over
+}
+
+/// The search field, which keeps the keyboard at all times.
+pub const FIELD: ui.Id = ui.key("root").child("main").child("top").child("field")
+
+priv fn State.step(mut s: State, by: i64) {
+    s.confirming = .None
+    let count = if s.menu { s.actions().len() } else { s.rows.len() }
+    if count == 0 { return }
+    let from = (if s.menu { s.menu_at } else { s.at }).to_i64()
+    let last = count.to_i64() - 1
+    // One step past the end comes round to the start; a page stops there.
+    let to = if by == 1 && from == last { 0 } else if by == -1 && from == 0 { last } else { std.num.clamp(from + by, 0, last) }
+    if s.menu { s.menu_at = to.to_u64() } else { s.at = to.to_u64(); s.keep_in_view(); s.try_theme() }
+}
+
+/// Does one action, or asks once more first.
+priv fn State.act(mut s: State, move a: Action) {
+    if a.confirm && !(s.confirming is .Some(c) && c == a) {
+        s.confirming = .Some(move a)
+        return
+    }
+    s.confirming = .None
+    let item = s.selected()
+    // Only things that are always there are remembered, so typed words never end up in the file.
+    if s.mode is .Root && item is .Some(i) && s.catalog.any({ c => c.id == i.id }) && !(a.does is .TogglePin(_) | .RemoveAlias(_) | .Fill(_)) {
+        s.memory.note(i.id, s.query, s.now)
+        s.errands.push(.SaveMemory)
+    }
+    s.menu = false
+    match a.does {
+        .Open(_) | .Url(_) | .Reveal(_) | .System(_) | .Tile(_) | .QuitApp(_) => {
+            if argv_for(a.does) is .Some(argv) {
+                s.run_quietly(a.title, argv)
+                s.hide()
+            } else {
+                s.say("That can't be opened.", .Bad)
+            }
+        }
+        .Copy(text) => { s.put_on_clipboard(text, item); s.hide() }
+        .Paste(text) => {
+            s.errands.push(if item is .Some(i) && i.kind is .Snippet { .InsertSnippet { text: text.clone(), erase: s.erase } } else { .Insert { text: text.clone(), erase: s.erase } })
+            s.erase = 0
+            s.hide()
+        }
+        .PutFiles { paths, paste } => { s.errands.push(.PutFiles { paths: paths.clone(), paste }); s.hide() }
+        .PutPicture { path, paste } => { s.errands.push(.PutPicture { path: path.clone(), paste }); s.hide() }
+        .Set(name) => s.change_setting(name)
+        .Welcomed => { s.memory.welcomed = true; s.errands.push(.SaveMemory); s.reset() }
+        .Enter(mode) => {
+            let carry = if mode is .Files && s.mode is .Root && item is .Some(i) && i.id == "ask:files" { s.query.clone() } else { "" }
+            s.go(mode.clone(), carry)
+            if mode is .Prompt { ask, about } && ask is .SnippetName && about.is_empty() { s.errands.push(.ReadClipboard) }
+            s.reopen()
+            s.refresh()
+        }
+        .RunExt { ext, command, value } => {
+            if !s.memory.trusted.contains(ext) { s.go(.Ext { ext: ext.clone(), command: command.clone() }, ""); s.refresh(); return }
+            if s.ext_job(ext, command, value, .ExtAction { ext: ext.clone(), command: command.clone() }) is .Some(job) {
+                s.jobs.push(job)
+                s.waiting += 1
+            }
+        }
+        .Trust { ext, command } => {
+            s.memory.trusted.push(ext.clone())
+            s.errands.push(.SaveMemory)
+            for e in s.extensions { if e.id == ext && e.command(command) is .Some(c) && c.view is .action { s.reset(); s.act(Action { title: "Run", does: .RunExt { ext: ext.clone(), command: command.clone(), value: "" } }); return } }
+            s.reopen()
+            s.refresh()
+        }
+        .UseTheme(id) => {
+            for t in s.themes { if t.id == id { if t.dark || !s.config.match_system { s.config.dark_theme = id.clone() } else { s.config.light_theme = id.clone() } } }
+            s.errands.push(.SaveConfig)
+            let shows_now = s.palette().dark == s.dark || !s.config.match_system
+            s.refresh()
+            s.say(if shows_now { "Theme changed." } else { "Saved. You'll see it when macOS switches between light and dark." }, .Good)
+        }
+        .TogglePin(id) => { s.memory.toggle_pin(id); s.errands.push(.SaveMemory); s.refresh() }
+        .ForgetClip(text) => { s.clips.forget(text); s.errands.push(.SaveClips); s.refresh() }
+        .ClearClips => { s.clips = Clips {}; s.errands.push(.SaveClips); s.refresh(); s.say("Clipboard history cleared.", .Good) }
+        .KeepClips(keep) => {
+            s.memory.keep_clips = keep
+            s.errands.push(.SaveMemory)
+            if !keep { s.clips = Clips {}; s.errands.push(.SaveClips) }
+            s.refresh()
+            s.say(if keep { "On. Copy something and it will be here." } else { "Off, and what was kept has been erased." }, .Good)
+        }
+        .RemoveSnippet(name) => { s.snippets.items.retain { x => x.name != name }; s.errands.push(.SaveSnippets); s.rebuild(); s.refresh() }
+        .RemoveAlias(word) => { let _ = s.config.aliases.remove(word); s.errands.push(.SaveConfig); s.refresh(); s.say("Alias forgotten.", .Good) }
+        .Fill(text) => {
+            if text.starts_with("alias:") {
+                let rest = text[6..text.len()].clone()
+                let cut = (try rest.find(":")).ok() ?? { return }
+                s.config.aliases.insert(rest[0..cut].clone(), rest[cut + 1..rest.len()].clone())
+                s.errands.push(.SaveConfig)
+                s.refresh()
+                s.say("“${rest[0..cut]}” will always find it.", .Good)
+            } else {
+                s.go(.Root, text)
+                s.refresh()
+            }
+        }
+        .Answer => s.take_answer()
+        .Reload => { s.errands.push(.ReadFiles); s.reset(); s.say("Settings, themes and extensions reloaded.", .Good) }
+        .Quit => s.errands.push(.Quit)
+        .Run { argv, said, again } => {
+            if argv.is_empty() { return }
+            s.jobs.push(Job { tag: .Ran { what: a.title.clone(), said: said.clone(), again }, argv: argv.clone(), timeout_ms: 20_000 })
+            if said.is_empty() && !again { s.hide() } else { s.waiting += 1 }
+        }
+        .Timer { seconds, label } => {
+            let id: u64 = 1
+            for t in s.memory.timers { if t.id >= id { id = t.id + 1 } }
+            let ends = s.now + std.num.min(seconds, 86_400).to_i64()
+            s.memory.timers.push(Running { id, label: label.clone(), ends })
+            s.errands.push(.SaveMemory)
+            s.reset()
+            s.say("Started. It ends at ${s.clock_at(ends)}.", .Good)
+        }
+        .StopTimer(id) => { s.memory.timers.retain { t => t.id != id }; s.errands.push(.SaveMemory); s.reset(); s.say("Timer stopped.", .Good) }
+        .Nothing => {}
+    }
+}
+
+priv fn State.change_setting(mut s: State, name: str) {
+    match name {
+        "clips" => {
+            s.memory.keep_clips = !s.memory.keep_clips
+            if !s.memory.keep_clips { s.clips = Clips {}; s.errands.push(.SaveClips) }
+            s.errands.push(.SaveMemory)
+            s.say(if s.memory.keep_clips { "On. Copy something and it will be in Clipboard History." } else { "Off, and what was kept has been erased." }, .Good)
+        }
+        "login" => s.errands.push(.Login(!s.at_login))
+        "icloud" => s.errands.push(.Share(s.paths.shared.is_empty()))
+        "file" => { s.errands.push(.SaveConfig); s.run_quietly("Opening settings", ["/usr/bin/open", "-t", s.paths.at("config.json")]); s.hide() }
+        _ => if s.config.change(name) { s.errands.push(.SaveConfig) }
+    }
+    s.refresh()
+}
+
+/// A snippet's blanks are filled in on the way; any other text is taken as it is.
+priv fn State.put_on_clipboard(mut s: State, text: str, item: Option<Item>) {
+    s.errands.push(if item is .Some(i) && i.kind is .Snippet { .WriteSnippet(text.clone()) } else if item is .Some(i) && i.id.starts_with("answer:dev-password") { .WriteSecret(text.clone()) } else { .WriteClipboard(text.clone()) })
+}
+
+/// Uses the line someone typed for what it was asked for.
+priv fn State.take_answer(mut s: State) {
+    let .Prompt { ask, about } = s.mode.clone() else { return }
+    let typed = s.query.trim()
+    if typed.is_empty() { s.say("Type it above first.", .Bad); return }
+    match ask {
+        .Alias => {
+            s.config.aliases.insert(typed.lower(), about.clone())
+            s.errands.push(.SaveConfig)
+            s.reset()
+            s.say("“$typed” will always find it.", .Good)
+        }
+        .SnippetName => {
+            let text = if about.is_empty() { s.clipboard.clone() } else { about.clone() }
+            if text.is_empty() { return }
+            s.snippets.items.retain { x => x.name != typed }
+            s.snippets.items.push(Snippet { name: typed.clone(), text })
+            s.errands.push(.SaveSnippets)
+            s.rebuild()
+            s.go(.Snippets, "")
+            s.refresh()
+            s.say("Snippet saved.", .Good)
+        }
+        .Hotkey => {
+            if hotkey_from(typed) is .None { s.say("That isn't a shortcut I know. Try opt+space or cmd+shift+k.", .Bad); return }
+            s.config.hotkey = typed.lower()
+            s.errands.push(.SaveConfig)
+            s.go(.Settings, "")
+            s.refresh()
+            s.say("${hotkey_label(typed)} opens Sanguine now.", .Good)
+        }
+        .SnippetKey => {
+            if typed.contains(" ") || typed.len() < 2 { s.say("Use two or more letters and no spaces.", .Bad); return }
+            for x in s.snippets.items { if x.name != about && !x.keyword.is_empty() && (x.keyword.starts_with(typed) || typed.starts_with(x.keyword)) { s.say("That starts like ${x.keyword}, so one would hide the other.", .Bad); return } }
+            for i in 0..s.snippets.items.len() { if s.snippets.items[i].name == about { s.snippets.items[i].keyword = typed.clone() } }
+            s.errands.push(.SaveSnippets)
+            s.rebuild()
+            s.go(.Snippets, "")
+            s.refresh()
+            s.say(if s.config.expand { "Type $typed in any app to paste it." } else { "Saved. Turn on Expand Snippets Anywhere in Settings to use it in any app." }, .Good)
+        }
+        .LinkUrl => {
+            let url = if typed.contains(":") { typed.clone() } else { "https://$typed" }
+            if !is_web_or_app_link(url) { s.say("That doesn't look like an address.", .Bad); return }
+            s.half_link = url
+            s.go(.Prompt { ask: .LinkName, about: "" }, "")
+            s.refresh()
+        }
+        .LinkName => {
+            let words = typed.split(" ")
+            let keyword: str = ""
+            let name = typed.clone()
+            if words.len() > 1 {
+                keyword = words[words.len() - 1].lower()
+                name = typed[0..typed.len() - keyword.len()].trim()
+            }
+            s.config.links.retain { l => l.name != name }
+            s.config.links.push(Link { name, url: s.half_link.clone(), keyword })
+            s.errands.push(.SaveConfig)
+            s.rebuild()
+            s.reset()
+            s.say("Quicklink saved.", .Good)
+        }
+        .InstallExtension => {
+            let name = name_from_url(typed) ?? { s.say("Use an https address that ends in the extension's name.", .Bad); return }
+            for e in s.extensions { if e.id == name { s.say("There is already an extension called $name.", .Bad); return } }
+            let argv = install_argv(typed, std.path.join(s.paths.at("extensions"), name)) ?? { s.say("Only https addresses can be installed.", .Bad); return }
+            s.jobs.push(Job { tag: .Install { name: name.clone() }, argv, timeout_ms: 60_000 })
+            s.waiting += 1
+            s.say("Getting $name…", .Plain)
+        }
+        .NewExtension => {
+            if !is_plain_name(typed) { s.say("Use only letters, digits, - and _.", .Bad); return }
+            s.errands.push(.Scaffold(typed.clone()))
+        }
+    }
+}
+
+// ---- asking other programs ----
+
+priv fn State.run_quietly(mut s: State, what: str, move argv: Vec<str>) { s.jobs.push(Job { tag: .Quiet { what: what.clone() }, argv: move argv }) }
+
+/// Starts what a place needs when it opens.
+priv fn State.reopen(mut s: State) {
+    if s.mode is .Files { s.look_up(); return }
+    if s.mode is .Tool { id } {
+        if s.remembered.get_view("tool:$id") is .Some(old) { s.found = old.to_owned() }
+        s.look_up()
+        return
+    }
+    if s.mode is .Ext { ext, command } && s.memory.trusted.contains(ext) {
+        if s.remembered.get_view("$ext/$command") is .Some(old) { s.found = old.to_owned() }
+        s.look_up()
+    }
+}
+
+priv fn State.look_up(mut s: State) {
+    match s.mode.clone() {
+        .Tool { id } => {
+            s.source = feature_source(id, s.query.trim(), s.facts())
+            if s.source is .Some(x) {
+                if x.argv.is_empty() { s.found = feature_read(id, "", s.facts()); return }
+                s.jobs.push(Job { tag: .Tool { id: id.clone(), turn: s.turn }, argv: x.argv.clone(), timeout_ms: x.timeout_ms })
+                s.waiting += 1
+            }
+        }
+        .Files => {
+            let typed = s.query.trim()
+            if typed.len() < 2 { return }
+            s.jobs.push(Job { tag: .Files { turn: s.turn }, argv: files_argv(typed), timeout_ms: 6000 })
+            s.waiting += 1
+        }
+        .Ext { ext, command } => {
+            if !s.memory.trusted.contains(ext) { return }
+            if s.ext_job(ext, command, "", .Ext { ext: ext.clone(), command: command.clone(), turn: s.turn }) is .Some(job) {
+                s.jobs.push(job)
+                s.waiting += 1
+            }
+        }
+        _ => {}
+    }
+}
+
+priv fn State.ext_job(s: State, ext: str, command: str, value: str, move tag: Tag) -> Option<Job> {
+    for e in s.extensions {
+        if e.id != ext { continue }
+        let c = e.command(command) ?? { return .None }
+        let query = if s.mode is .Ext { .. } { s.query.trim() } else { "" }
+        return .Some(Job {
+            tag: move tag
+            argv: e.argv(Request { command: command.clone(), query, action: value.clone() })
+            timeout_ms: std.num.clamp(c.timeout_ms, 200, 60_000)
+            folder: e.folder.clone()
+            path: s.search_path.clone()
+        })
+    }
+    .None
+}
+
+/// Takes in one finished job.
+pub fn State.take(mut s: State, move d: Done) {
+    let unseen = d.tag is .Quiet { .. } | .Appearance | .Rates | .Preview { .. } || (d.tag is .Ran { said, again, .. } && said.is_empty() && !again)
+    if !unseen && s.waiting > 0 { s.waiting -= 1 }
+    match d.tag {
+        .Quiet { what } => if !d.ok {
+            let why = s.explain(d.err)
+            if !s.shown { s.errands.push(.Show) }
+            s.say("$what didn't work. $why", .Bad)
+        }
+        .Files { turn } => {
+            if turn != s.turn { return }
+            s.found = file_items(d.out, s.paths.home)
+            if s.found.is_empty() { s.found.push(s.nothing_like("file")) }
+            s.refresh()
+        }
+        .Ext { ext, command, turn } => {
+            let icon: str = "puzzlepiece.extension"
+            for e in s.extensions { if e.id == ext { icon = e.manifest.icon.clone() } }
+            match move read_done(d) {
+                .Ok(r) => {
+                    let items = r.to_items(ext, command, icon)
+                    if s.live_search() == false { s.remembered.insert("$ext/$command", items.clone()) }
+                    if turn != s.turn { return }
+                    s.found = move items
+                    if !r.message.is_empty() { s.say(r.message, .Plain) }
+                }
+                .Err(e) => { if turn != s.turn { return }; s.say(e.advice(), .Bad) }
+            }
+            s.refresh()
+        }
+        .ExtAction { ext, command } => match move read_done(d) {
+            .Ok(r) => {
+                // Rows that come back replace the ones on screen, so a list can change in place.
+                if !r.items.is_empty() && s.mode == (Mode.Ext { ext: ext.clone(), command: command.clone() }) { s.found = r.to_items(ext, command, "puzzlepiece.extension"); s.refresh() }
+                if r.message.is_empty() { if r.items.is_empty() { s.hide() } } else { s.say(r.message, .Good) }
+            }
+            .Err(e) => s.say(e.advice(), .Bad)
+        }
+        .Install { name } => {
+            if d.ok {
+                s.errands.push(.ReadFiles)
+                s.go(.Root, name)
+                s.say("Installed $name. Open it to allow it to run.", .Good)
+            } else {
+                s.say(if d.timed_out { "That took too long. Check your connection and try again." } else { "Couldn't get it: ${first_line(d.err)}" }, .Bad)
+            }
+        }
+        .Tool { id, turn } => {
+            if turn != s.turn || s.mode != (Mode.Tool { id: id.clone() }) { return }
+            let keep = if s.selected() is .Some(i) { i.id.clone() } else { "" }
+            let rows = feature_read(id, d.out, s.facts())
+            if rows.is_empty() && !d.ok { rows.push(Item.note("note:none", if d.timed_out { "That took too long" } else { "That didn't work" }, if d.timed_out { "Try again in a moment" } else { s.explain(d.err) }, "exclamationmark.triangle")) }
+            if d.ok && !id.starts_with("password") && !id.starts_with("translate") { s.remembered.insert("tool:$id", rows.clone()) }
+            s.found = move rows
+            s.refresh()
+            // A list that refreshes by itself keeps the row someone was on.
+            for i in 0..s.rows.len() { if s.rows[i].id == keep { s.at = i; s.keep_in_view(); break } }
+        }
+        .Ran { what, said, again } => {
+            if d.ok {
+                if !said.is_empty() { s.say(said, .Good) }
+                if again { s.look_up() }
+            } else {
+                if !s.shown { s.errands.push(.Show) }
+                s.say("$what didn't work. ${s.explain(d.err)}", .Bad)
+            }
+        }
+        .Rates => if d.ok && rates_read(d.out, s.now) is .Some(r) {
+            s.rates = r
+            s.errands.push(.SaveRates)
+            if s.mode is .Root && !s.query.is_empty() { s.refresh() }
+        }
+        // The main loop loads the picture.
+        .Preview { .. } => {}
+        // The setting only exists while dark mode is on.
+        .Appearance => { s.dark = d.ok && d.out.contains("Dark") }
+    }
+}
+
+/// Turns a program's complaint into something to do, when it is one of the usual ones.
+priv fn State.explain(_s: State, err: str) -> str {
+    if err.contains("not allowed") || err.contains("1002") || err.contains("-1719") || err.contains("-1743") || err.contains("-25211") {
+        return "macOS needs your permission. Open Privacy & Security and allow Sanguine under Accessibility and Automation."
+    }
+    first_line(err)
+}
+
+/// The file the reading pane should picture, or nothing.
+pub fn State.wants_preview(s: State) -> str {
+    if !s.shown && !s.picture { return "" }
+    let item = s.rows.get_cloned(s.at) ?? { return "" }
+    match s.mode {
+        .Files => if item.icon is .File(path) { path.clone() } else { "" }
+        .Clips => if item.actions.is_empty() { "" } else if item.actions[0].does is .PutPicture { path, .. } { path.clone() } else if item.icon is .File(path) { path.clone() } else { "" }
+        _ => ""
+    }
+}
+
+priv fn read_done(d: Done) -> Result<Reply, ExtError> {
+    if d.timed_out { return .Err(.Said { message: "It took too long to answer, so it was stopped." }) }
+    if !d.ok { return .Err(.Said { message: "It stopped with an error. ${first_line(d.err)}" }) }
+    try read_reply(d.out)
+}
+
+/// Turns the paths Spotlight lists into rows.
+pub fn file_items(out: str, home: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for l in out.lines() {
+        if !l.starts_with("/") { continue }
+        let path = l.clone()
+        let slash: u64 = 0
+        for i in 0..path.len() { if path.byte(i) == '/' { slash = i } }
+        let folder = path[0..slash].clone()
+        if folder.starts_with(home) { folder = "~${folder[home.len()..folder.len()]}" }
+        rows.push(Item.simple("file:$path", path[slash + 1..path.len()].clone(), folder, .File, .File(path.clone()), "Open", .Open(path.clone()))
+            .also("Show in Finder", "folder", .Reveal(path.clone()))
+            .also("Copy Path", "doc.on.doc", .Copy(path.clone())))
+    }
+    rows
+}
+
+priv fn letters_in(text: str) -> u64 {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1 }
+    n
+}

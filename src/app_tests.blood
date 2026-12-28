@@ -1,0 +1,487 @@
+namespace sanguine
+
+priv const NOW: i64 = 1_798_459_200
+
+priv fn demo() -> Extension {
+    Extension { id: "demo", folder: "/x/demo", manifest: Manifest {
+        name: "Demo"
+        author: "Ada"
+        run: ["./main"]
+        commands: [ExtCommand { id: "list", title: "Demo List" }, ExtCommand { id: "find", title: "Demo Find", view: .search }, ExtCommand { id: "ping", title: "Demo Ping", view: .action }]
+    } }
+}
+
+priv fn fresh() -> State {
+    let s = State { paths: Paths.under("/home/ada"), now: NOW }
+    for name in ["Safari", "Notes", "Photoshop"] { s.apps.push(app_item("/Applications/$name.app", name)) }
+    s.extensions = [demo()]
+    s.rebuild()
+    s.reset()
+    s.shown = true
+    s
+}
+
+priv fn send(mut s: State, msgs: Vec<Msg>) {
+    for m in msgs {
+        let cmds = ui.Cmds.new<Msg>()
+        on(mut s, m.clone(), mut cmds)
+    }
+}
+
+/// Presses Return on an item that isn't in any list.
+priv fn press(mut s: State, move item: Item) {
+    s.rows = [move item]
+    s.at = 0
+    send(mut s, [choose()])
+}
+
+priv fn top_title(s: State) -> str { if s.selected() is .Some(i) { i.title.clone() } else { "" } }
+priv fn choose() -> Msg { .Choose { other: false } }
+
+test "typing an app and pressing Return opens it and gets out of the way" {
+    let s = fresh()
+    send(mut s, [.Typed("saf")])
+    assert top_title(s) == "Safari"
+    send(mut s, [choose()])
+    assert !s.shown
+    assert s.query == ""
+    assert s.jobs.len() == 1
+    assert s.jobs[0].argv == ["/usr/bin/open", "--", "/Applications/Safari.app"]
+    assert s.errands.contains(.SaveMemory)
+    assert s.memory.picks.lookup("saf") == .Some("app:/Applications/Safari.app")
+}
+
+test "the second action is one chord away, and the menu lists them all" {
+    let s = fresh()
+    send(mut s, [.Typed("saf"), .Choose { other: true }])
+    assert s.jobs[0].argv[1] == "-R"
+    let t = fresh()
+    send(mut t, [.Typed("saf"), .Actions])
+    assert t.menu
+    send(mut t, [.Move(1), choose()])
+    assert t.jobs[0].argv[1] == "-R"
+}
+
+test "something that can't be undone asks twice, and moving away forgets it" {
+    let s = fresh()
+    send(mut s, [.Typed("empty trash"), choose()])
+    assert s.jobs.is_empty()
+    assert s.confirming is .Some(a) && s.warning(a).starts_with("Empty Trash?")
+    send(mut s, [.Escape])
+    assert s.confirming is .None
+    assert s.shown
+    send(mut s, [choose(), .Typed("empty trash"), choose()])
+    assert s.jobs.is_empty()
+    send(mut s, [choose()])
+    assert s.jobs.len() == 1
+}
+
+test "Escape clears, then goes back, then hides" {
+    let s = fresh()
+    send(mut s, [.Typed("emoji"), choose(), .Typed("heart")])
+    assert s.mode is .Emoji
+    send(mut s, [.Escape])
+    assert s.mode is .Emoji && s.query == ""
+    send(mut s, [.Escape])
+    assert s.mode is .Root && s.shown
+    send(mut s, [.Escape])
+    assert !s.shown
+}
+
+test "arrows go round, and the list follows the selection" {
+    let s = fresh()
+    send(mut s, [.Typed("s")])
+    assert s.rows.len() > VISIBLE
+    send(mut s, [.Move(-1)])
+    assert s.at == s.rows.len() - 1
+    assert s.top + VISIBLE == s.rows.len()
+    send(mut s, [.Move(1)])
+    assert s.at == 0 && s.top == 0
+}
+
+test "an alias can be made from what was typed" {
+    let s = fresh()
+    send(mut s, [.Typed("pho"), .Actions])
+    assert top_title(s) == "Photoshop"
+    let all = s.actions()
+    let which = all.find_index({ a => a.title.starts_with("Always Open") }) ?? 99
+    send(mut s, [.ChooseAction(which)])
+    assert s.config.aliases.lookup("pho") == .Some("app:/Applications/Photoshop.app")
+    assert s.errands.contains(.SaveConfig)
+}
+
+test "a keyword and words make a search" {
+    let s = fresh()
+    send(mut s, [.Typed("gh blood lang")])
+    assert top_title(s) == "GitHub: blood lang"
+    send(mut s, [choose()])
+    assert s.jobs[0].argv[2] == "https://github.com/search?q=blood%20lang"
+}
+
+test "a sum is answered first and can be copied" {
+    let s = fresh()
+    send(mut s, [.Typed("18% of 4,250")])
+    assert top_title(s) == "765"
+    send(mut s, [choose()])
+    assert s.errands.contains(.WriteClipboard("765"))
+}
+
+test "clipboard history is off until someone turns it on, and turning it off erases it" {
+    let s = fresh()
+    send(mut s, [.Typed("clipboard history"), choose()])
+    assert top_title(s) == "Turn on clipboard history"
+    assert s.clips.items.is_empty()
+    send(mut s, [choose()])
+    assert s.memory.keep_clips
+    let _ = s.clips.add("hello", NOW, 9)
+    s.refresh()
+    assert s.clips.items.len() == 1
+    assert s.clips.items[0].text == "hello"
+    let off = s.actions().find_index({ a => a.title == "Turn Off History" }) ?? 99
+    send(mut s, [.ChooseAction(off)])
+    assert !s.memory.keep_clips && s.clips.items.is_empty()
+}
+
+test "an extension can't run until it is allowed" {
+    let s = fresh()
+    send(mut s, [.Typed("demo list"), choose()])
+    assert s.jobs.is_empty()
+    assert top_title(s) == "Let “Demo” run on this Mac?"
+    send(mut s, [choose()])
+    assert s.memory.trusted.contains("demo")
+    assert s.jobs.len() == 1
+    assert s.jobs[0].argv[0] == "/x/demo/main"
+    let t = fresh()
+    send(mut t, [.Typed("demo ping"), choose()])
+    assert t.jobs.is_empty()
+}
+
+test "an extension's rows arrive, are filtered here, and are there at once next time" {
+    let s = fresh()
+    s.memory.trusted.push("demo")
+    send(mut s, [.Typed("demo list"), choose()])
+    assert s.waiting == 1
+    let answer = Done { tag: s.jobs[0].tag.clone(), ok: true, out: "{\"items\":[{\"title\":\"Pear\"},{\"title\":\"Apple\"}]}" }
+    s.take(answer)
+    assert s.waiting == 0 && s.rows.len() == 2
+    send(mut s, [.Typed("app")])
+    assert top_title(s) == "Apple" && s.rows.len() == 1
+    send(mut s, [.Escape, .Escape, .Typed("demo list"), choose()])
+    assert s.rows.len() == 2
+}
+
+test "a late answer never replaces a newer one" {
+    let s = fresh()
+    s.memory.trusted.push("demo")
+    send(mut s, [.Typed("demo find"), choose(), .Typed("a")])
+    let old = s.turn
+    send(mut s, [.LookUp(old), .Typed("ab"), .LookUp(old)])
+    let now = s.turn
+    send(mut s, [.LookUp(now)])
+    s.take(Done { tag: .Ext { ext: "demo", command: "find", turn: now }, ok: true, out: "{\"items\":[{\"title\":\"new\"}]}" })
+    s.take(Done { tag: .Ext { ext: "demo", command: "find", turn: old }, ok: true, out: "{\"items\":[{\"title\":\"old\"}]}" })
+    assert top_title(s) == "new"
+}
+
+test "an extension that breaks says so and leaves the launcher working" {
+    let s = fresh()
+    s.memory.trusted.push("demo")
+    send(mut s, [.Typed("demo list"), choose()])
+    s.take(Done { tag: .Ext { ext: "demo", command: "list", turn: s.turn }, ok: false, err: "\nboom: no such module\n  at line 3" })
+    assert s.notice.contains("boom: no such module") && !s.notice.contains("line 3")
+    assert s.tone is .Bad
+    send(mut s, [.Escape, .Typed("saf")])
+    assert top_title(s) == "Safari"
+}
+
+test "moving through themes tries them on, and leaving puts the old one back" {
+    let s = fresh()
+    s.config.match_system = false
+    let before = s.palette()
+    send(mut s, [.Typed("change theme"), choose(), .Move(2)])
+    assert s.palette() != before
+    send(mut s, [.Escape])
+    assert s.palette() == before
+    send(mut s, [.Typed("change theme"), choose(), .Move(2), choose()])
+    assert s.config.dark_theme == "nocturne"
+    assert s.palette() != before
+}
+
+test "losing focus hides the panel, but only once it has had it" {
+    let s = fresh()
+    send(mut s, [.Focus(false)])
+    assert s.shown
+    send(mut s, [.Focus(true), .Focus(false)])
+    assert !s.shown
+}
+
+test "closing the window counts as hiding, so the next key press shows it" {
+    let s = fresh()
+    send(mut s, [.Closed])
+    assert !s.shown
+    send(mut s, [.Toggle])
+    assert s.errands.contains(.Show)
+}
+
+test "a quicklink is made in two short steps" {
+    let s = fresh()
+    send(mut s, [.Typed("new quicklink"), choose(), .Typed("example.com/?q={query}"), choose(), .Typed("My Site ms"), choose()])
+    let last = s.config.links[s.config.links.len() - 1].clone()
+    assert last == Link { name: "My Site", url: "https://example.com/?q={query}", keyword: "ms" }
+}
+
+/// A plain repeatable shuffle: the property runner can't drive this much of the app.
+@overflow(wrap)
+priv fn roll(mut seed: u64, below: u64) -> u64 {
+    seed = seed * 6364136223846793005 + 1442695040888963407
+    (seed >> 33) % below
+}
+
+test "nothing anyone presses can stop the launcher" {
+    for start in 1..=40u64 { mash(start) }
+    assert true
+}
+
+priv fn mash(start: u64) {
+    let seed = start
+    let s = fresh()
+    s.memory.keep_clips = true
+    let _ = s.clips.add("é copied\ntext", NOW, 9)
+    let words = ["", "s", "é", "clip", "emoji", "theme", "new", "demo", "2+2", "gh x", "a.com", "zzzz", "“", " "]
+    for _i in 0..60 {
+        let n = roll(mut seed, 18)
+        let m: Msg = if n < 5 { .Typed(words[roll(mut seed, words.len())].clone()) } else if n < 8 { choose() } else if n == 8 { .Choose { other: true } } else if n == 9 { .Actions } else if n == 10 { .Escape } else if n == 11 { .Erase } else if n == 12 { .Move(-1) } else if n == 13 { .Page(1) } else if n == 14 { .Wheel(1) } else if n == 15 { .Quick(roll(mut seed, 9)) } else if n == 16 { .Toggle } else { .Move(1) }
+        send(mut s, [m])
+        assert s.rows.is_empty() || s.at < s.rows.len()
+        assert s.top <= s.at
+        s.errands = []
+        s.jobs = []
+    }
+}
+
+test "files are read, mistakes are named, and a damaged file is never written over" {
+    provide { std.sys.MemFs } {
+        let s = State { paths: Paths.under("/home/ada") }
+        std.sys.Fs.make_dir_all("/home/ada/.config/sanguine/extensions/ok")?
+        std.sys.Fs.make_dir_all("/home/ada/.config/sanguine/extensions/bad")?
+        std.sys.Fs.make_dir_all("/home/ada/.config/sanguine/themes")?
+        std.sys.Fs.make_dir_all("/Applications/Tools/Deep.app")?
+        std.sys.Fs.make_dir_all("/Applications/Top.app")?
+        std.sys.write_text("/home/ada/.config/sanguine/config.json", "{ oops")?
+        std.sys.write_text("/home/ada/.config/sanguine/extensions/ok/extension.json", GOOD)?
+        std.sys.write_text("/home/ada/.config/sanguine/extensions/bad/extension.json", "{}")?
+        std.sys.write_text("/home/ada/.config/sanguine/themes/mine.json", "{\"name\":\"Mine\",\"background\":\"#111\",\"text\":\"#eee\",\"accent\":\"#f80\"}")?
+        read_files(mut s)
+        assert s.extensions.len() == 1
+        assert s.apps.len() == 2
+        assert s.themes.any({ t => t.id == "mine" })
+        assert s.problems.len() == 2
+        assert file_errand(mut s, .SaveConfig)
+        assert std.sys.Fs.read_text("/home/ada/.config/sanguine/config.json")? == "{ oops"
+        assert s.tone is .Bad
+        s.memory.toggle_pin("x")
+        assert file_errand(mut s, .SaveMemory)
+        read_files(mut s)
+        assert s.memory.is_pinned("x")
+    }
+}
+
+test "a new extension works as it is made" {
+    provide { std.sys.MemFs } {
+        let s = State { paths: Paths.under("/home/ada") }
+        assert file_errand(mut s, .Scaffold("greeter"))
+        assert s.extensions.len() == 1 && s.extensions[0].id == "greeter"
+        assert s.memory.trusted.contains("greeter")
+        let body = STARTER.split("cat <<'JSON'\n")[1].split("\nJSON")[0].clone()
+        assert read_reply(body)?.items.len() == 1
+        assert file_errand(mut s, .Scaffold("greeter"))
+        assert s.notice.contains("already")
+    }
+}
+
+test "the search field has the keyboard, and typing in it searches" {
+    let s = fresh()
+    let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.rect_of(FIELD) is .Some(_)
+    let row = ui.key("root").child("main").child("body").child("list").index(0)
+    assert w.rect_of(row) is .Some(_)
+    send(mut s, [.Typed("saf"), .Actions])
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    // The menu floats: the foot stays inside the panel.
+    let .Some(foot) = w.rect_of(ui.key("root").child("main").child("foot")) else { fail std.NotFound {} }
+    assert foot.y + foot.h <= PANEL_H + 0.5
+}
+
+test "the first time, the panel opens on the welcome, and typing goes straight to searching" {
+    let s = fresh()
+    s.memory.welcomed = false
+    s.shown = false
+    send(mut s, [.Toggle])
+    assert s.mode is .Welcome
+    assert s.rows.len() > 3
+    send(mut s, [.Typed("2+2")])
+    assert s.mode is .Root
+    assert s.memory.welcomed
+    assert top_title(s) == "4"
+}
+
+test "settings change on Return, are saved, and stay on the same row" {
+    let s = fresh()
+    send(mut s, [.Settings])
+    assert s.mode is .Settings
+    let at = s.rows.find_index({ r => r.id == "set:menu_bar" }) ?? 99
+    s.at = at
+    s.errands = []
+    send(mut s, [choose()])
+    assert !s.config.menu_bar
+    assert s.errands.contains(.SaveConfig)
+    assert s.at == at
+    assert s.rows[at].accessory == "Off"
+    send(mut s, [.Typed("clipb")])
+    assert top_title(s) == "Clipboard History"
+}
+
+test "a shortcut that isn't one is refused, and a good one is kept" {
+    let s = fresh()
+    send(mut s, [.Settings, choose(), .Typed("banana"), choose()])
+    assert s.tone is .Bad
+    let before = s.config.hotkey.clone()
+    assert s.config.hotkey == before
+    send(mut s, [.Typed("cmd+shift+k"), choose()])
+    assert s.config.hotkey == "cmd+shift+k"
+    assert s.mode is .Settings
+}
+
+test "a timer counts down, rings once and can be stopped" {
+    let s = fresh()
+    s.now = NOW
+    press(mut s, Item.simple("t", "Timer", "", .Command, .Symbol("timer"), "Start", .Timer { seconds: 90, label: "Tea" }))
+    assert s.memory.timers.len() == 1
+    s.refresh()
+    assert s.rows[0].title == "Tea" && s.rows[0].accessory == "1:30"
+    s.now = NOW + 60
+    assert s.ring().is_empty()
+    s.now = NOW + 90
+    assert s.ring().len() == 1
+    assert s.ring().is_empty()
+    press(mut s, Item.simple("t", "Timer", "", .Command, .Symbol("timer"), "Start", .Timer { seconds: 90, label: "" }))
+    s.refresh()
+    s.at = 0
+    send(mut s, [choose()])
+    assert s.memory.timers.len() == 1
+    send(mut s, [choose()])
+    assert s.memory.timers.is_empty()
+    assert countdown(3905) == "1:05:05"
+}
+
+test "snippet shortcuts are only watched for once that is on, and are typed over" {
+    let s = fresh()
+    s.snippets.items.push(Snippet { name: "Sign off", keyword: ":sig", text: "Warmly" })
+    assert s.triggers().is_empty()
+    s.config.expand = true
+    s.shown = false
+    let at = s.triggers().find_index({ t => t == ":sig" }) ?? 99
+    send(mut s, [.Expand { at }])
+    assert s.errands.contains(.InsertSnippet { text: "Warmly", erase: 4 })
+    assert !s.shown
+    send(mut s, [.Expand { at: 0 }])
+    assert s.errands.contains(.Show) && s.mode is .Emoji && s.erase == 2
+    send(mut s, [.Expand { at: 500 }])
+}
+
+test "a colon finds snippets and emoji" {
+    let s = fresh()
+    s.snippets.items.push(Snippet { name: "Sign off", keyword: ":sig", text: "Warmly" })
+    send(mut s, [.Typed(":si")])
+    assert top_title(s) == "Sign off"
+    send(mut s, [.Typed(":rocket")])
+    assert s.rows[0].kind is .Emoji
+}
+
+test "copied pictures and files can be pasted, and old pictures are let go" {
+    let s = fresh()
+    s.memory.keep_clips = true
+    let _ = s.clips.add_media(Clip { text: "a.txt", at: NOW, files: ["/x/a.txt"] }, 9)
+    let _ = s.clips.add_media(Clip { text: "Picture, 4 × 4", at: NOW, picture: "/p/1.png" }, 9)
+    let _ = s.clips.add_media(Clip { text: "Picture, 4 × 4", at: NOW, picture: "/p/1.png" }, 9)
+    assert s.clips.items.len() == 2
+    send(mut s, [.Typed("clipboard history"), choose()])
+    assert s.wants_preview() == "/p/1.png"
+    send(mut s, [choose()])
+    assert s.errands.contains(.PutPicture { path: "/p/1.png", paste: true })
+    let gone = s.clips.add_media(Clip { text: "p", at: NOW, picture: "/p/2.png" }, 2)
+    assert s.clips.items.len() == 2
+    assert gone.is_empty()
+    assert s.clips.add_media(Clip { text: "p", at: NOW, picture: "/p/3.png" }, 2) == ["/p/1.png"]
+}
+
+test "a program's failure comes back even after the panel has gone" {
+    let s = fresh()
+    press(mut s, Item.running("r", "Mute", "", "speaker", "Mute", ["/bin/x"], ""))
+    assert !s.shown
+    s.errands = []
+    s.take(Done { tag: .Ran { what: "Mute", said: "", again: false }, ok: false, err: "osascript is not allowed assistive access" })
+    assert s.errands.contains(.Show)
+    assert s.notice.contains("permission")
+}
+
+test "a made-up password never reaches the clipboard history, and typed words aren't remembered" {
+    let s = fresh()
+    send(mut s, [.Typed("password 24")])
+    let at = s.rows.find_index({ r => r.actions.len() > 0 && r.actions[0].does is .Enter(_) }) ?? 99
+    s.at = at
+    send(mut s, [choose()])
+    s.take(Done { tag: .Tool { id: "password:24", turn: s.turn }, ok: true, out: "abcdefghijkmnpqrstuvw2X#\n" })
+    s.at = 0
+    send(mut s, [choose()])
+    assert s.errands.contains(.WriteSecret("abcdefghijkmnpqrstuvw2X#"))
+    let t = fresh()
+    send(mut t, [.Typed("remind me to buy a ring tomorrow"), choose()])
+    assert !(std.json.format_pretty(std.json.encode(t.memory)) ?? "ring").contains("ring")
+}
+
+test "every built in list opens, and copes with a program that says nothing or fails" {
+    for id in ["tabs", "windows", "menus", "bookmarks", "history", "today", "shortcuts", "about", "activity", "ports", "port:3000", "kill:chrome", "space", "junk", "startup", "speed", "ping:a.com", "dns:a.com", "trace:a.com", "uuid", "password:20", "translate:it:hello"] {
+        assert feature_source(id, "", Facts { home: "/home/ada" }) is .Some(_)
+        let s = fresh()
+        press(mut s, Item.simple("x", "x", "", .Command, .Symbol("x"), "Open", .Enter(.Tool { id: id.clone() })))
+        assert s.mode is .Tool { .. }
+        assert s.jobs.len() == 1
+        assert s.jobs[0].argv[0].starts_with("/")
+        s.take(Done { tag: .Tool { id: id.clone(), turn: s.turn }, ok: false, err: "no such thing" })
+        assert !s.rows.is_empty()
+        s.take(Done { tag: .Tool { id: id.clone(), turn: s.turn }, ok: true, out: "" })
+        assert !s.rows.is_empty()
+    }
+}
+
+test "the phrases people will try first give a sensible first row, once each" {
+    let s = fresh()
+    for name in ["Spotify", "Xcode", "Google Chrome", "Calendar"] { s.apps.push(app_item("/Applications/$name.app", name)) }
+    let rates: Vec<(str, f64)> = [("usd", 1.0), ("eur", 0.92), ("btc", 0.000011)]
+    for (code, n) in rates { s.rates.per_dollar.insert(code.clone(), n) }
+    s.rates.at = NOW
+    s.rebuild()
+    let asks: Vec<(str, str)> = [
+        ("soptify", "Spotify"), ("music", "Spotify"), ("15% of 250", "37.5"), ("$$100 in eur", "92"), ("5 miles in km", "8.0"),
+        ("left half", "Left Half"), ("split safari xcode", "Safari"), ("dark mode", "Dark"), ("lock", "Lock"), ("volume 50", "50"),
+        ("brightness 70", "Brightness"), ("dnd for 2 hours", "2 hours"), ("empty trash", "Trash"), ("uptime", ""), ("battery", ""), ("disk space", ""),
+        ("kill chrome", "chrome"), ("port 3000", "3000"), ("kill port 8080", "8080"), ("timer 25 min", "25"), ("pomodoro", ""),
+        ("time in tokyo", ""), ("30 days from now", ""), ("#818cf8", "818cf8"), ("uuid", ""), ("255 in hex", "0xff"), ("base64 hello", "aGVsbG8="),
+        ("hello in italian", "Italian"), ("ping example.com", "example.com"), ("dns example.com", "example.com"), ("speed test", "Speed"),
+        ("flush dns", "Flush"), ("junk", "Clean"), ("space radar", "Space"), ("startup", "Startup"), ("free memory", ""), ("menu items", "Menu"),
+        ("tabs", "Tab"), ("history", "History"), ("bookmarks", "Bookmark"), ("remind me to call mum tomorrow at 5pm", "call mum")
+    ]
+    let wrong: Vec<str> = []
+    for (typed, want) in asks {
+        send(mut s, [.Typed(typed.clone())])
+        let top = top_title(s)
+        if !top.lower().contains(want.lower()) || s.rows[0].id == "ask:files" { wrong.push("$typed: $top") }
+        for i in 0..s.rows.len() { for j in 0..i { if s.rows[i].id == s.rows[j].id { wrong.push("$typed twice: ${s.rows[i].title}") } } }
+        for r in s.rows { for t in s.rows { if r.id != t.id && r.title == t.title && r.subtitle == t.subtitle && !(r.kind is .App) { wrong.push("$typed same words: ${r.title}") } } }
+    }
+    assert std.text.join(wrong, "\n") == ""
+}

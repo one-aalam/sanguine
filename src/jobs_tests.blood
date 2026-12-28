@@ -1,0 +1,21 @@
+/// Starts real, harmless programs, to check the edge the other tests stand in for.
+namespace sanguine
+
+test "a program's answer comes back whole" {
+    provide { std.sys.SystemProcess } {
+        let d = carry_out(Job { tag: .Appearance, argv: ["/bin/sh", "-c", "printf '%s|%s' \"$$1\" \"$$PATH\"", "x", "a \"b\" $$c;"], path: "/one:/usr/bin:/bin" })
+        assert d.ok
+        assert d.out == "a \"b\" $$c;|/one:/usr/bin:/bin"
+    }
+}
+
+test "a program that fails, hangs or isn't there is reported, never lost" {
+    provide { std.sys.SystemProcess } {
+        let bad = carry_out(Job { tag: .Appearance, argv: ["/bin/sh", "-c", "echo sorry >&2; exit 3"] })
+        assert !bad.ok && first_line(bad.err) == "sorry"
+        let slow = carry_out(Job { tag: .Appearance, argv: ["/bin/sh", "-c", "sleep 20"], timeout_ms: 150 })
+        assert !slow.ok && slow.timed_out
+        let none = carry_out(Job { tag: .Appearance, argv: ["/no/such/program"] })
+        assert !none.ok && !none.err.is_empty()
+    }
+}

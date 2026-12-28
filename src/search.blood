@@ -1,0 +1,227 @@
+/// Finds and orders items. Runs on every keystroke, so it looks at everything and copies nothing.
+namespace sanguine
+
+/// One match: where it is in the list searched, and how good it is.
+@derive(Copy, Eq, Show)
+pub struct Hit { pub at: u64, pub score: i64 }
+
+/// What someone has typed, and what is known about them.
+pub struct Asked { pub query: str, pub now: i64 }
+
+/// An alias or a remembered pick should win over any spelling, but not hide other matches.
+priv const ALIAS_POINTS: i64 = 100_000
+priv const PICK_POINTS: i64 = 70
+/// Taken from a match that needed a typo forgiven, so it comes after every ordinary one.
+priv const TYPO_POINTS: i64 = 50_000
+/// Longer words than this are not checked for typos.
+priv const TYPO_LONGEST: u64 = 28
+
+/// The best `limit` items for `asked`, best first. Ties keep the order of `items`.
+pub fn rank(mut m: fuzzy.Matcher, items: [Item], asked: Asked, memory: Memory, aliases: Map<str, str>, limit: u64) -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    let query = asked.query.trim().lower()
+    if query.is_empty() { return hits }
+    let terms = query.split(" ")
+    terms.retain { t => !t.is_empty() }
+    let alias = aliases.lookup(query) ?? ""
+    let pick = memory.picks.lookup(query) ?? ""
+    // Whether something fits with no letter out of place. If so, nobody needs a guess.
+    let sure = false
+    for i in 0..items.len {
+        let named = !alias.is_empty() && items[i].id == alias
+        let score: i64 = 0
+        if score_item(mut m, items[i], query, terms) is .Some(found) {
+            score = found.score
+            if found.sure { sure = true }
+        } else if !named { continue }
+        if named { score += ALIAS_POINTS; sure = true }
+        if !pick.is_empty() && items[i].id == pick { score += PICK_POINTS }
+        score += memory.warmth(items[i].id, asked.now)
+        hits.push(Hit { at: i, score })
+    }
+    if !sure { add_near_misses(mut m, items, asked.now, terms, memory, pick, mut hits) }
+    hits.sort_by { (a: Hit, b: Hit) -> Ordering => if a.score == b.score { a.at.cmp(b.at) } else { b.score.cmp(a.score) } }
+    if hits.len() > limit { hits.truncate(limit) }
+    hits
+}
+
+/// How well something fits, and whether it does so without a stray letter.
+@derive(Copy)
+priv struct Fit { score: i64, sure: bool }
+
+/// Every term must be found: loosely in the title, or as the start of a word in the keywords.
+priv fn score_item(mut m: fuzzy.Matcher, item: Item, query: str, terms: Vec<str>) -> Option<Fit> {
+    let total: i64 = 0
+    let sure = true
+    for term in terms {
+        let fit = score_term(mut m, item, term) ?? { return .None }
+        total += fit.score
+        if !fit.sure { sure = false }
+    }
+    let title = item.title.len().to_i64()
+    // A whole or leading match is what people nearly always mean.
+    let plain = item.title.lower()
+    if plain == query { total += 60 } else if plain.starts_with(query) { total += 30 }
+    .Some(Fit { score: total * 4 - std.num.min(title, 60) / 4, sure })
+}
+
+/// Letters scattered through a title are noise. Each run of matched letters should start a word;
+/// one run that doesn't is forgiven in longer terms, which is what a missed letter looks like.
+priv fn score_term(mut m: fuzzy.Matcher, item: Item, term: str) -> Option<Fit> {
+    if m.match_indices(term, item.title) is .Some(hit) {
+        let loose = loose_runs(item.title, hit.positions)
+        if hit.score >= 0 && loose <= (if term.len() > 2 { 1 } else { 0 }) { return .Some(Fit { score: hit.score, sure: loose == 0 }) }
+    }
+    if starts_word(item.keywords, term) { return .Some(Fit { score: term.len().to_i64() * 12, sure: true }) }
+    .None
+}
+
+priv fn loose_runs(title: str, positions: Vec<u64>) -> u64 {
+    let loose: u64 = 0
+    for i in 0..positions.len() {
+        let p = positions[i]
+        if i > 0 && positions[i - 1] + 1 == p { continue }
+        if !begins_word(title, p) { loose += 1 }
+    }
+    loose
+}
+
+/// Adds items whose title has a word that was nearly typed. `hits` holds the ordinary matches,
+/// still in the order of `items`.
+priv fn add_near_misses(mut m: fuzzy.Matcher, items: [Item], now: i64, terms: Vec<str>, memory: Memory, pick: str, mut hits: Vec<Hit>) {
+    let allowed: Vec<u64> = []
+    let hope = false
+    for term in terms {
+        let n = typos_allowed(term)
+        if n > 0 { hope = true }
+        allowed.push(n)
+    }
+    if !hope { return }
+    let ordinary = hits.len()
+    let next: u64 = 0
+    for i in 0..items.len {
+        if next < ordinary && hits[next].at == i { next += 1; continue }
+        let total: i64 = 0
+        let all = for t in 0..terms.len() {
+            // A single term has already been looked for the ordinary way.
+            if terms.len() > 1 && score_term(mut m, items[i], terms[t]) is .Some(fit) { total += fit.score; continue }
+            let wrong = typos_in(items[i].title, terms[t], allowed[t]) ?? { break false }
+            total += terms[t].len().to_i64() * 12 - wrong.to_i64() * 20
+        } else { true }
+        if !all { continue }
+        let score = total * 4 - std.num.min(items[i].title.len().to_i64(), 60) / 4 - TYPO_POINTS + memory.warmth(items[i].id, now)
+        if !pick.is_empty() && items[i].id == pick { score += PICK_POINTS }
+        hits.push(Hit { at: i, score })
+    }
+}
+
+/// One wrong letter in a word of 4 or 5, two in a longer one, and none in anything shorter or in
+/// something that isn't a plain word.
+priv fn typos_allowed(term: str) -> u64 {
+    if term.len() > TYPO_LONGEST { return 0 }
+    let letters: u64 = 0
+    for i in 0..term.len() {
+        let c = term.byte(i)
+        if c >= 'a' && c <= 'z' { letters += 1 } else if c < '0' || c > '9' { return 0 }
+    }
+    if letters < 4 { 0 } else if letters < 6 { 1 } else { 2 }
+}
+
+/// The fewest typos that turn `term` into some word of `title`, if that is no more than `most`.
+priv fn typos_in(title: str, term: str, most: u64) -> Option<u64> {
+    if most == 0 { return .None }
+    let best = most + 1
+    let from: u64 = 0
+    while from < title.len() {
+        if !in_word(title.byte(from)) { from += 1; continue }
+        let end = from + 1
+        while end < title.len() && in_word(title.byte(end)) { end += 1 }
+        let long = end - from
+        if long <= term.len() + most && term.len() <= long + most && opens_alike(title, from, long, term) {
+            best = std.num.min(best, typos_between(title, from, long, term))
+        }
+        from = end
+    }
+    if best <= most { .Some(best) } else { .None }
+}
+
+priv fn low(c: u8) -> u8 { if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+
+priv fn in_word(c: u8) -> bool { (c >= '0' && c <= '9') || (c | 32 >= 'a' && c | 32 <= 'z') || c >= 128 }
+
+/// People get the first letter right, or swap it with the second.
+priv fn opens_alike(title: str, from: u64, long: u64, term: str) -> bool {
+    let first = low(title.byte(from))
+    if first == term.byte(0) { return true }
+    long > 1 && term.len() > 1 && first == term.byte(1) && low(title.byte(from + 1)) == term.byte(0)
+}
+
+/// Letters missing, extra, wrong or swapped with a neighbour between `term` and the word of
+/// `long` bytes at `from`. Both must be shorter than 32.
+priv fn typos_between(title: str, from: u64, long: u64, term: str) -> u64 {
+    let above: [u64; 32] = [0; 32]
+    let last: [u64; 32] = [0; 32]
+    for j in 0..long + 1 { last[j] = j }
+    for i in 1..term.len() + 1 {
+        let row: [u64; 32] = [0; 32]
+        row[0] = i
+        let typed = term.byte(i - 1)
+        for j in 1..long + 1 {
+            let c = low(title.byte(from + j - 1))
+            let cost = std.num.min(last[j - 1] + (if c == typed { 0 } else { 1 }), std.num.min(last[j], row[j - 1]) + 1)
+            if i > 1 && j > 1 && typed == low(title.byte(from + j - 2)) && term.byte(i - 2) == c { cost = std.num.min(cost, above[j - 2] + 1) }
+            row[j] = cost
+        }
+        above = last
+        last = row
+    }
+    last[long]
+}
+
+priv fn begins_word(title: str, at: u64) -> bool {
+    if at == 0 { return true }
+    let before = title.byte(at - 1)
+    let here = title.byte(at)
+    let letter = (before | 32 >= 'a' && before | 32 <= 'z') || before >= 128
+    !letter || (here >= 'A' && here <= 'Z' && !(before >= 'A' && before <= 'Z'))
+}
+
+/// Whether some word of `text` starts with `term`, whatever the case.
+pub fn starts_word(text: str, term: str) -> bool {
+    if term.is_empty() || text.len() < term.len() { return false }
+    let i: u64 = 0
+    while i + term.len() <= text.len() {
+        if (i == 0 || text.byte(i - 1) == ' ') && same_letters(text, i, term) { return true }
+        i += 1
+    }
+    false
+}
+
+priv fn same_letters(text: str, at: u64, term: str) -> bool {
+    for j in 0..term.len() {
+        if low(text.byte(at + j)) != term.byte(j) { return false }
+    }
+    true
+}
+
+/// What to show before anything is typed: pinned first, then what is used most.
+pub fn at_rest(items: [Item], memory: Memory, now: i64, limit: u64) -> Vec<Hit> {
+    let hits: Vec<Hit> = []
+    for i in 0..items.len {
+        let warm = memory.warmth(items[i].id, now)
+        let pin = place_of(memory.pins, items[i].id)
+        if pin is .Some(p) {
+            hits.push(Hit { at: i, score: 1_000_000 - p.to_i64() })
+        } else if warm > 0 {
+            hits.push(Hit { at: i, score: warm })
+        }
+    }
+    hits.sort_by { (a: Hit, b: Hit) -> Ordering => if a.score == b.score { a.at.cmp(b.at) } else { b.score.cmp(a.score) } }
+    if hits.len() > limit { hits.truncate(limit) }
+    hits
+}
+
+priv fn place_of(list: Vec<str>, id: str) -> Option<u64> {
+    for i in 0..list.len() { if list[i] == id { return .Some(i) } }
+    .None
+}

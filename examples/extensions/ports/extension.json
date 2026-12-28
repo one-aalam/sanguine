@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "name": "Ports",
+  "description": "See which programs are listening on this Mac, and stop one",
+  "author": "Sanguine contributors",
+  "version": "0.1.0",
+  "icon": "network",
+  "run": ["/usr/bin/python3", "./main.py"],
+  "commands": [
+    { "id": "list", "title": "Listening Ports", "subtitle": "What is using localhost", "keywords": "localhost server port kill" }
+  ]
+}

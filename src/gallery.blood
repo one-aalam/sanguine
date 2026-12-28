@@ -1,0 +1,136 @@
+/// Draws every screen to a picture, without a window, so a change can be looked at.
+///
+///   blood run sanguine.gallery.main -- FOLDER
+namespace sanguine.gallery
+
+/// Made-up things to list. Nothing here comes from the person's own files.
+priv fn sample() -> sanguine.State {
+    let s = sanguine.State { paths: sanguine.Paths.under("/Users/you"), now: 1_798_459_200, date: "28 December 2026", time: "18:40" }
+    for name in ["Safari", "Calendar", "Calculator", "Notes", "Music", "Photos", "Terminal", "System Settings", "Maps", "Mail"] {
+        let folder = if name == "Safari" { "/Applications" } else if name == "Terminal" { "/System/Applications/Utilities" } else { "/System/Applications" }
+        s.apps.push(sanguine.app_item("$folder/$name.app", name))
+    }
+    s.memory.pins = ["app:/Applications/Safari.app", "app:/System/Applications/Notes.app"]
+    for id in ["app:/System/Applications/Calendar.app", "app:/System/Applications/Utilities/Terminal.app", "tile:left-half", "command:emoji"] { s.memory.note(id, "", s.now - 4000) }
+    s.memory.keep_clips = true
+    for t in ["https://blood-lang.org", "Meet at the ghat at six. Bring the blue umbrella, the forecast has changed its mind twice today.", "fn greet() -> str {\n    \"hello\"\n}", "+44 20 7946 0958", "Dil-e-nadan tujhe hua kya hai"] { let _ = s.clips.add(t, s.now - 300 * (6 - s.clips.items.len().to_i64()), 50) }
+    s.snippets.items = [sanguine.Snippet { name: "Sign-off", text: "Warmly,\nAda\n{date}", keyword: "bye" }, sanguine.Snippet { name: "Address", text: "221B Baker Street\nLondon NW1", keyword: "addr" }]
+    s.extensions = [sanguine.Extension { id: "ports", folder: "/x", manifest: sanguine.Manifest { name: "Ports", author: "the Sanguine contributors", run: ["./p"], commands: [sanguine.ExtCommand { id: "list", title: "What's Listening", icon: "network" }] } }]
+    s.memory.welcomed = true
+    s.rates.at = s.now
+    let rates: Vec<(str, f64)> = [("usd", 1.0), ("eur", 0.92), ("inr", 85.0), ("btc", 0.000011)]
+    for (code, n) in rates { s.rates.per_dollar.insert(code.clone(), n) }
+    s.shown = true
+    s.rebuild()
+    s.reset()
+    s
+}
+
+priv fn tell(mut s: sanguine.State, msgs: Vec<sanguine.Msg>) {
+    for m in msgs {
+        let cmds = ui.Cmds.new<sanguine.Msg>()
+        sanguine.on(mut s, m.clone(), mut cmds)
+    }
+}
+
+/// The window's drawing, or the countdown's when the picture is of that.
+priv fn paint(s: sanguine.State, mut v: ui.View<sanguine.Msg>) {
+    if s.pill_at is .Some(_) { sanguine.draw_pill(s, mut v) } else { sanguine.draw(s, mut v) }
+}
+
+/// Draws one state to `path`. Returns whether a picture was made.
+priv fn shoot(mut s: sanguine.State, path: str) -> bool needs { ui.WindowHost } {
+    let pill = path.ends_with("pill.png")
+    if pill { s.pill_at = .Some(ui.app.Point.new(0.0, 0.0)) }
+    let (wide, high) = if pill { (sanguine.PILL_W, sanguine.PILL_H) } else { (sanguine.PANEL_W, sanguine.PANEL_H) }
+    let sh = ui.Window.open(wide, high, "Sanguine", .Dark, .Headless { scale: .Retina2x })
+    if !sh.is_open() { return false }
+    if !s.wants_preview().is_empty() {
+        let dots: Vec<u8> = []
+        for y in 0..90u64 { for x in 0..160u64 { dots.push((90 + x).to_u8()); dots.push((60 + y).to_u8()); dots.push(120); dots.push(255) } }
+        s.preview = sh.upload_image(dots.view_of(), 160, 90)
+        s.preview_w = 1600.0
+        s.preview_h = 900.0
+        s.previewed = s.wants_preview()
+    }
+    let w = ui.Scene.open<sanguine.Msg>(1024, wide, high)
+    let ok = false
+    // Two frames: text is measured in the first and settles in the second.
+    for i in 0..3u64 {
+        w.input_with(mut s, .Tick { now_ns: 500_000_000 + i * 400_000_000 }, paint, { mut st, move msg, move cmds => sanguine.on(mut st, move msg, mut cmds); cmds })
+        w.invalidate()
+        let kind = w.step_host_with(s, mut sh, paint)
+        let _ = sh.present_offscreen(mut w, kind, w.wants_frame())
+    }
+    ok = sh.screenshot(path)
+    sh.close()
+    ok
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let args = std.os.args()
+    let to = if args.is_empty() { "." } else { args[0].clone() }
+    let failed: u64 = 0
+    provide { ui.WindowHost } {
+        for (name, msgs) in scenes() {
+            let s = sample()
+            if name == "welcome" { s.memory.welcomed = false; let c = ui.Cmds.new<sanguine.Msg>(); s.shown = false; sanguine.on(mut s, .Toggle, mut c); s.shown = true } else { tell(mut s, msgs) }
+            if name.starts_with("ext") {
+                s.memory.trusted.push("ports")
+                tell(mut s, msgs)
+                s.jobs = []
+                s.query = ""
+                s.take(sanguine.Done { tag: .Ext { ext: "ports", command: "list", turn: s.turn }, ok: true, out: PORTS })
+            }
+            if name.starts_with("timer") { s.memory.timers = [sanguine.Running { id: 1, label: "Tea", ends: s.now + 252 }]; s.refresh() }
+            if name.starts_with("picture") {
+                let _ = s.clips.add_media(sanguine.Clip { text: "2 files: Contract.pdf, Site plan.png", at: s.now - 60, files: ["/Users/you/Contract.pdf", "/Users/you/Site plan.png"] }, 50)
+                let _ = s.clips.add_media(sanguine.Clip { text: "Picture, 1600 × 900", at: s.now, picture: "/p.png" }, 50)
+                s.refresh()
+            }
+            if name.starts_with("busy") { s.waiting = 1 }
+            if name.starts_with("theme-") { s.config.match_system = false; s.config.dark_theme = name[6..name.len()].clone() }
+            if !shoot(mut s, std.path.join(to, "$name.png")) { failed += 1; std.sys.Stdio.eprintln("no picture of $name") }
+        }
+    }
+    if failed == 0 { 0 } else { 1 }
+}
+
+priv const PORTS: str = """
+{"items":[{"title":"3000","subtitle":"node","icon":"network","accessory":"pid 8123","detail":"node server.js\\nStarted 2 h ago in ~/Code/site","actions":[{"title":"Open in Browser","type":"url","value":"http://localhost:3000"},{"title":"Copy Address","type":"copy","value":"localhost:3000"}]},{"title":"5432","subtitle":"postgres","icon":"cylinder.split.1x2","accessory":"pid 611","detail":"postgres","actions":[{"title":"Copy Address","type":"copy","value":"localhost:5432"}]}]}
+"""
+
+priv fn scenes() -> Vec<(str, Vec<sanguine.Msg>)> {
+    let out: Vec<(str, Vec<sanguine.Msg>)> = [
+        ("home", [])
+        ("welcome", [])
+        ("settings", [.Settings])
+        ("timer-home", [])
+        ("timer-pill", [])
+        ("picture", [.Typed("clipboard hist"), .Choose { other: false }])
+        ("colon", [.Typed(":rock")])
+        ("now-typo", [.Typed("calender")])
+        ("now-split", [.Typed("split safari notes")])
+        ("now-color", [.Typed("#818cf8")])
+        ("now-translate", [.Typed("hello in italian")])
+        ("now-kill", [.Typed("kill chrome")])
+        ("now-volume", [.Typed("volume 50")])
+        ("now-money", [.Typed("$$100 in eur")])
+        ("now-zone", [.Typed("time in tokyo")])
+        ("now-timer", [.Typed("timer 25 min")])
+        ("now-date", [.Typed("30 days from now")])
+        ("search", [.Typed("ca")])
+        ("sum", [.Typed("18% of 4,250")])
+        ("menu", [.Typed("saf"), .Actions, .Move(1)])
+        ("confirm", [.Typed("empty trash"), .Choose { other: false }])
+        ("clips", [.Typed("clipboard hist"), .Choose { other: false }, .Move(1)])
+        ("emoji", [.Typed("emoji"), .Choose { other: false }, .Typed("heart")])
+        ("themes", [.Typed("change theme"), .Choose { other: false }])
+        ("allow", [.Typed("listening"), .Choose { other: false }])
+        ("ext", [.Typed("listening"), .Choose { other: false }])
+        ("busy", [.Typed("find files"), .Choose { other: false }, .Typed("invoice")])
+        ("nothing", [.Typed("snippets"), .Choose { other: false }, .Typed("zzz")])
+    ]
+    for id in ["ivory", "nocturne", "moss", "graphite", "marigold", "sky", "paper"] { out.push(("theme-$id", [.Typed("s")])) }
+    out
+}

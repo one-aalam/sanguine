@@ -1,0 +1,224 @@
+/// What the launcher can do by itself, and the exact programs it uses to do it.
+namespace sanguine
+
+/// A system command: its name, how it is found, and the program that carries it out.
+priv struct System { name: str, title: str, icon: str, keywords: str, confirm: bool = false, script: str }
+
+priv fn systems() -> Vec<System> {
+    [
+        System { name: "lock", title: "Lock Screen", icon: "lock", keywords: "secure away", script: "tell application \"System Events\" to keystroke \"q\" using {control down, command down}" }
+        System { name: "sleep", title: "Sleep", icon: "moon.zzz", keywords: "suspend", script: "tell application \"System Events\" to sleep" }
+        System { name: "display-off", title: "Turn Display Off", icon: "display", keywords: "screen sleep black", script: "do shell script \"pmset displaysleepnow\"" }
+        System { name: "awake", title: "Keep Awake for an Hour", icon: "cup.and.saucer", keywords: "caffeine caffeinate insomnia", script: "do shell script \"caffeinate -dt 3600 >/dev/null 2>&1 &\"" }
+        System { name: "screen-saver", title: "Start Screen Saver", icon: "sparkles.tv", keywords: "", script: "tell application \"System Events\" to start current screen saver" }
+        System { name: "dark-mode", title: "Switch Light and Dark Mode", icon: "circle.lefthalf.filled", keywords: "toggle appearance theme night", script: "tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode" }
+        System { name: "mute", title: "Mute or Unmute", icon: "speaker.slash", keywords: "sound volume silence toggle", script: "set volume output muted (not (output muted of (get volume settings)))" }
+        System { name: "volume-up", title: "Volume Up", icon: "speaker.wave.3", keywords: "sound louder", script: "set volume output volume ((output volume of (get volume settings)) + 10)" }
+        System { name: "volume-down", title: "Volume Down", icon: "speaker.wave.1", keywords: "sound quieter", script: "set volume output volume ((output volume of (get volume settings)) - 10)" }
+        System { name: "eject", title: "Eject All Disks", icon: "eject", keywords: "usb drive unmount", script: "tell application \"Finder\" to eject (every disk whose ejectable is true)" }
+        System { name: "empty-trash", title: "Empty Trash", icon: "trash", keywords: "bin delete", confirm: true, script: "tell application \"Finder\" to empty trash" }
+        System { name: "restart", title: "Restart", icon: "arrow.clockwise", keywords: "reboot", confirm: true, script: "tell application \"System Events\" to restart" }
+        System { name: "shut-down", title: "Shut Down", icon: "power", keywords: "turn off", confirm: true, script: "tell application \"System Events\" to shut down" }
+        System { name: "log-out", title: "Log Out", icon: "rectangle.portrait.and.arrow.right", keywords: "sign out", confirm: true, script: "tell application \"System Events\" to log out" }
+    ]
+}
+
+/// A place to put the front window, as shares of the screen: left, top, width, height.
+priv struct Tile { name: str, title: str, icon: str, x: str, y: str, w: str, h: str }
+
+priv fn tiles() -> Vec<Tile> {
+    [
+        Tile { name: "left-half", title: "Left Half", icon: "rectangle.lefthalf.filled", x: "0", y: "0", w: "0.5", h: "1" }
+        Tile { name: "right-half", title: "Right Half", icon: "rectangle.righthalf.filled", x: "0.5", y: "0", w: "0.5", h: "1" }
+        Tile { name: "top-half", title: "Top Half", icon: "rectangle.tophalf.filled", x: "0", y: "0", w: "1", h: "0.5" }
+        Tile { name: "bottom-half", title: "Bottom Half", icon: "rectangle.bottomhalf.filled", x: "0", y: "0.5", w: "1", h: "0.5" }
+        Tile { name: "maximize", title: "Maximize", icon: "rectangle.fill", x: "0", y: "0", w: "1", h: "1" }
+        Tile { name: "center", title: "Center", icon: "rectangle.center.inset.filled", x: "0.15", y: "0.1", w: "0.7", h: "0.8" }
+        Tile { name: "left-third", title: "Left Third", icon: "rectangle.leftthird.inset.filled", x: "0", y: "0", w: "0.3333", h: "1" }
+        Tile { name: "middle-third", title: "Middle Third", icon: "rectangle.split.3x1", x: "0.3333", y: "0", w: "0.3334", h: "1" }
+        Tile { name: "right-third", title: "Right Third", icon: "rectangle.rightthird.inset.filled", x: "0.6667", y: "0", w: "0.3333", h: "1" }
+        Tile { name: "top-left", title: "Top Left Quarter", icon: "rectangle.inset.topleft.filled", x: "0", y: "0", w: "0.5", h: "0.5" }
+        Tile { name: "top-right", title: "Top Right Quarter", icon: "rectangle.inset.topright.filled", x: "0.5", y: "0", w: "0.5", h: "0.5" }
+        Tile { name: "bottom-left", title: "Bottom Left Quarter", icon: "rectangle.inset.bottomleft.filled", x: "0", y: "0.5", w: "0.5", h: "0.5" }
+        Tile { name: "bottom-right", title: "Bottom Right Quarter", icon: "rectangle.inset.bottomright.filled", x: "0.5", y: "0.5", w: "0.5", h: "0.5" }
+    ]
+}
+
+/// Finds the screen the front window is on, then moves the window to its share of it.
+/// The four shares arrive as arguments, so nothing is pasted into the script.
+priv const TILE_SCRIPT: str = """
+ObjC.import("AppKit");
+function run(a) {
+  const [fx, fy, fw, fh] = a.map(Number);
+  const p = Application("System Events").processes.whose({ frontmost: true })[0];
+  const w = p.windows[0];
+  const [wx, wy] = w.position(), [ww, wh] = w.size();
+  const all = $.NSScreen.screens.js, top = all[0].frame.size.height;
+  const areas = all.map(s => { const v = s.visibleFrame; return { x: v.origin.x, y: top - v.origin.y - v.size.height, w: v.size.width, h: v.size.height }; });
+  const cx = wx + ww / 2, cy = wy + wh / 2;
+  const s = areas.find(r => cx >= r.x && cx < r.x + r.w && cy >= r.y && cy < r.y + r.h) || areas[0];
+  const pos = [Math.round(s.x + s.w * fx), Math.round(s.y + s.h * fy)];
+  w.position = pos;
+  w.size = [Math.round(s.w * fw), Math.round(s.h * fh)];
+  w.position = pos;
+}
+"""
+
+/// macOS programs are named by their full path, so a changed `PATH` can't swap them.
+priv fn osascript(script: str) -> Vec<str> { ["/usr/bin/osascript", "-e", script.clone()] }
+
+/// The program that carries out `d`, or `.None` when the launcher does it itself.
+pub fn argv_for(d: Do) -> Option<Vec<str>> {
+    match d {
+        // `--` keeps a path that starts with a dash from being read as an option.
+        .Open(path) => .Some(["/usr/bin/open", "--", path.clone()])
+        .Url(url) => if is_web_or_app_link(url) { .Some(["/usr/bin/open", "--", url.clone()]) } else { .None }
+        .Reveal(path) => .Some(["/usr/bin/open", "-R", "--", path.clone()])
+        .System(name) => {
+            for s in systems() { if s.name == name { return .Some(osascript(s.script)) } }
+            .None
+        }
+        .Tile(name) => {
+            for t in tiles() {
+                if t.name == name {
+                    return .Some(["/usr/bin/osascript", "-l", "JavaScript", "-e", TILE_SCRIPT, t.x.clone(), t.y.clone(), t.w.clone(), t.h.clone()])
+                }
+            }
+            .None
+        }
+        .QuitApp(path) => .Some(["/usr/bin/osascript", "-e", "on run argv\ntell application (item 1 of argv) to quit\nend run", path.clone()])
+        _ => .None
+    }
+}
+
+/// Addresses must name their scheme, and `file:` is left to `Open`, so a link can't pose as a path.
+pub fn is_web_or_app_link(url: str) -> bool {
+    let colon = (try url.find(":")).ok() ?? { return false }
+    if colon == 0 { return false }
+    for i in 0..colon {
+        let c = url.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (i > 0 && ((c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.'))
+        if !ok { return false }
+    }
+    let scheme = url[0..colon].lower()
+    scheme != "file" && scheme != "javascript" && scheme != "data"
+}
+
+/// Draws any file Quick Look understands into a folder, as a PNG.
+pub fn preview_argv(path: str, folder: str) -> Vec<str> { ["/usr/bin/qlmanage", "-t", "-s", "640", "-o", folder.clone(), path.clone()] }
+/// A notification with a sound. The words arrive as arguments.
+pub fn notify_argv(title: str, text: str) -> Vec<str> {
+    ["/usr/bin/osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv) sound name \"Glass\"\nend run", title.clone(), text.clone()]
+}
+pub fn appearance_argv() -> Vec<str> { ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"] }
+
+/// Asks Spotlight for files by name. The words arrive as an argument and are never read as a script.
+pub fn files_argv(query: str) -> Vec<str> {
+    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null | /usr/bin/grep -v '/Library/' | /usr/bin/head -n 60", "find", query.clone()]
+}
+
+/// Copies an extension from Git into a new folder. Only `https:` addresses are taken.
+pub fn install_argv(url: str, folder: str) -> Option<Vec<str>> {
+    if !url.starts_with("https://") || url.contains(" ") { return .None }
+    .Some(["/usr/bin/git", "clone", "--depth", "1", "--", url.clone(), folder.clone()])
+}
+
+/// A name for the folder, from the end of the address.
+pub fn name_from_url(url: str) -> Option<str> {
+    let parts = url.trim().split("/")
+    parts.retain { p => !p.is_empty() }
+    if parts.len() < 3 { return .None }
+    let last = parts[parts.len() - 1].clone()
+    if last.ends_with(".git") { last = last[0..last.len() - 4].clone() }
+    if last.starts_with("sanguine-") { last = last[9..last.len()].clone() }
+    if is_plain_name(last) { .Some(move last) } else { .None }
+}
+
+/// Every command built into the launcher, as items.
+pub fn command_items() -> Vec<Item> {
+    let out: Vec<Item> = [
+        entry("clipboard", "Clipboard History", "What you copied", "doc.on.clipboard", "paste copied recent", .Enter(.Clips))
+        entry("files", "Find Files", "Search your home folder by name", "doc.text.magnifyingglass", "search documents spotlight", .Enter(.Files))
+        entry("emoji", "Emoji", "Find one and paste it", "face.smiling", "symbols smiley", .Enter(.Emoji))
+        entry("snippets", "Snippets", "Text you use often", "text.quote", "templates phrases", .Enter(.Snippets))
+        entry("themes", "Change Theme", "See each one as you move", "paintpalette", "appearance colors look", .Enter(.Themes))
+        entry("new-snippet", "New Snippet from Clipboard", "Keeps the text you copied last", "plus.square", "create add", .Enter(.Prompt { ask: .SnippetName, about: "" }))
+        entry("new-link", "New Quicklink", "A web address with a place for words", "link.badge.plus", "create add bookmark search", .Enter(.Prompt { ask: .LinkUrl, about: "" }))
+        entry("install-extension", "Install Extension from Git", "Paste its https address", "square.and.arrow.down", "add plugin community", .Enter(.Prompt { ask: .InstallExtension, about: "" }))
+        entry("new-extension", "Create Extension", "Starts a folder that already works", "hammer", "plugin develop make", .Enter(.Prompt { ask: .NewExtension, about: "" }))
+        entry("settings", "Settings", "Shortcut, theme, login and more", "gearshape", "preferences options configure setup", .Enter(.Settings))
+        entry("reload", "Reload Settings and Extensions", "Reads your files again", "arrow.triangle.2.circlepath", "refresh", .Reload)
+        entry("quit", "Quit Sanguine", "", "xmark.circle", "exit close", .Quit)
+    ]
+    for s in systems() {
+        let item = entry(s.name, s.title, "", s.icon, s.keywords, .System(s.name.clone()))
+        item.actions[0].confirm = s.confirm
+        out.push(move item)
+    }
+    for t in tiles() {
+        out.push(Item {
+            id: "tile:${t.name}"
+            title: t.title.clone()
+            subtitle: "Move this window"
+            kind: .Command
+            icon: .Symbol(t.icon.clone())
+            keywords: "window tile snap resize move"
+            actions: [Action { title: "Move Window", does: .Tile(t.name.clone()), icon: "macwindow" }]
+        })
+    }
+    for pane in panes() {
+        let at = (try pane.find("|")).ok() ?? continue
+        let icon_at = (try pane.find_from("|", at + 1)).ok() ?? continue
+        let title = pane[0..at].clone()
+        out.push(Item {
+            id: "setting:$title"
+            title
+            subtitle: "System Settings"
+            kind: .Setting
+            icon: .Symbol(pane[icon_at + 1..pane.len()].clone())
+            keywords: "settings preferences"
+            actions: [Action { title: "Open", does: .Url("x-apple.systempreferences:${pane[at + 1..icon_at]}") }]
+        })
+    }
+    out
+}
+
+priv fn entry(name: str, title: str, subtitle: str, icon: str, keywords: str, move does: Do) -> Item {
+    Item {
+        id: "command:$name"
+        title: title.clone()
+        subtitle: subtitle.clone()
+        kind: .Command
+        icon: .Symbol(icon.clone())
+        keywords: keywords.clone()
+        actions: [Action { title: if does is .Enter(_) { "Open" } else { "Run" }, does: move does }]
+    }
+}
+
+/// Title, address and symbol of each settings page.
+priv fn panes() -> Vec<str> {
+    [
+        "Wi-Fi|com.apple.wifi-settings-extension|wifi"
+        "Bluetooth|com.apple.BluetoothSettings|dot.radiowaves.left.and.right"
+        "Network|com.apple.Network-Settings.extension|network"
+        "Notifications|com.apple.Notifications-Settings.extension|bell"
+        "Sound|com.apple.Sound-Settings.extension|speaker.wave.2"
+        "Focus|com.apple.Focus-Settings.extension|moon"
+        "Appearance|com.apple.Appearance-Settings.extension|circle.lefthalf.filled"
+        "Accessibility|com.apple.Accessibility-Settings.extension|accessibility"
+        "Privacy & Security|com.apple.settings.PrivacySecurity.extension|hand.raised"
+        "Desktop & Dock|com.apple.Desktop-Settings.extension|dock.rectangle"
+        "Displays|com.apple.Displays-Settings.extension|display"
+        "Wallpaper|com.apple.Wallpaper-Settings.extension|photo"
+        "Battery|com.apple.Battery-Settings.extension|battery.100"
+        "Keyboard|com.apple.Keyboard-Settings.extension|keyboard"
+        "Trackpad|com.apple.Trackpad-Settings.extension|rectangle.and.hand.point.up.left"
+        "Mouse|com.apple.Mouse-Settings.extension|computermouse"
+        "Printers & Scanners|com.apple.Print-Scan-Settings.extension|printer"
+        "Login Items|com.apple.LoginItems-Settings.extension|list.bullet"
+        "Software Update|com.apple.Software-Update-Settings.extension|gear.badge"
+        "Storage|com.apple.settings.Storage|internaldrive"
+        "Date & Time|com.apple.Date-Time-Settings.extension|calendar.badge.clock"
+        "Sharing|com.apple.Sharing-Settings.extension|person.2"
+    ]
+}

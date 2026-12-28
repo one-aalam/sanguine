@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "name": "Howrah Dusk",
+  "author": "Sanguine contributors",
+  "dark": true,
+  "background": "#17141f",
+  "text": "#f4eee6",
+  "muted": "#aea3b5",
+  "accent": "#ff9d5c",
+  "selection": "#35283d",
+  "border": "#302a3b",
+  "radius": 20,
+  "glass": 0.16
+}

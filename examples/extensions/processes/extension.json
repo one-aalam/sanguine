@@ -1,0 +1,12 @@
+{
+  "protocol": 1,
+  "name": "Busy Programs",
+  "description": "What is using the processor right now",
+  "author": "Sanguine contributors",
+  "version": "0.1.0",
+  "icon": "gauge.with.needle",
+  "run": ["/bin/sh", "./main.sh"],
+  "commands": [
+    { "id": "top", "title": "Busy Programs", "subtitle": "What is using the processor", "keywords": "cpu slow fan activity monitor" }
+  ]
+}

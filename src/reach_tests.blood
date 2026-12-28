@@ -1,0 +1,177 @@
+namespace sanguine
+
+priv const REACH_FACTS: Facts = Facts { now: 1_800_000_000, home: "/Users/ada" }
+
+priv fn reach_argv_of(d: Do) -> Vec<str> { match d { .Run { argv, .. } => argv.clone(), _ => [] } }
+
+/// Whether these are the arguments that follow the script.
+priv fn reach_same(argv: Vec<str>, wanted: Vec<str>) -> bool {
+    if argv.len() != wanted.len() + 5 { return false }
+    for i in 0..wanted.len() { if argv[i + 5] != wanted[i] { return false } }
+    true
+}
+
+test "every command opens a list that has a program to run" {
+    let seen: Set<str> = Set.new()
+    for item in reach_commands() {
+        assert seen.insert(item.id.clone())
+        let id = match item.actions[0].does { .Enter(.Tool { id }) => id.clone(), _ => "" }
+        let s = reach_source(id, "", REACH_FACTS) ?? { assert false; return }
+        assert s.argv[0].starts_with("/")
+        assert !s.live && !s.title.is_empty() && !s.hint.is_empty()
+    }
+    assert seen.len() == 5
+    assert reach_source("nonsense", "", REACH_FACTS) is .None
+    assert reach_now("safari", REACH_FACTS).is_empty()
+}
+
+test "nothing runs before the home folder is known" {
+    for id in ["bookmarks", "history"] {
+        let s = reach_source(id, "", Facts {}) ?? { assert false; return }
+        assert s.argv.is_empty()
+        let known = reach_source(id, "", REACH_FACTS) ?? { assert false; return }
+        assert known.argv[known.argv.len() - 1] == "/Users/ada"
+    }
+}
+
+test "typed words never reach a script" {
+    for id in ["tabs", "windows", "menus", "bookmarks", "history"] {
+        assert reach_source(id, "\"; rm -rf ~", REACH_FACTS) == reach_source(id, "", REACH_FACTS)
+    }
+}
+
+test "tabs show their site and browser, and go back to the right place" {
+    let out = """
+{"title":"Blood \\"0.0.25\\"\\nnotes","url":"https://www.blood-lang.org/docs/std?q=secret","app":"Google Chrome","window":"771","tab":2}
+{"title":"","url":"","app":"Safari","window":"5","tab":0}
+{"app":"Arc","problem":"automation"}
+{"app":"Vivaldi","problem":"other"}
+"""
+    let rows = reach_read("tabs", out, REACH_FACTS)
+    assert rows.len() == 4
+    assert rows[0].title == "Blood \"0.0.25\" notes"
+    assert rows[0].subtitle == "blood-lang.org"
+    assert rows[0].accessory == "Google Chrome"
+    assert rows[0].icon == .Symbol("globe")
+    assert starts_word(rows[0].keywords, "docs") && !rows[0].keywords.contains("secret")
+    let go = reach_argv_of(rows[0].actions[0].does)
+    assert reach_same(go, ["show", "Google Chrome", "771", "2", "https://www.blood-lang.org/docs/std?q=secret"])
+    assert rows[0].actions[1].does == .Copy("https://www.blood-lang.org/docs/std?q=secret")
+    assert rows[0].actions[2].title == "Close Tab"
+    assert reach_argv_of(rows[0].actions[2].does)[5] == "close"
+    assert rows[1].title == "New Tab"
+    assert rows[1].actions.len() == 1
+    assert rows[2].title == "Arc isn't shared with Sanguine"
+    assert argv_for(rows[2].actions[0].does) is .Some(_)
+    assert rows[3].title == "Vivaldi didn't answer"
+}
+
+test "the same page twice gives two rows with their own ids, the same each time" {
+    let one = "{\"title\":\"A\",\"url\":\"https://a.com\",\"app\":\"Safari\",\"window\":\"1\",\"tab\":0}\n"
+    let rows = reach_read("tabs", "$one$one", REACH_FACTS)
+    assert rows.len() == 2 && rows[0].id != rows[1].id
+    assert rows[0].id == reach_read("tabs", one, REACH_FACTS)[0].id
+    assert !rows[0].id.contains("a.com")
+}
+
+test "windows have the icon of their app and can be shown, minimized and closed" {
+    let out = """
+{"title":"Budget.numbers","app":"Numbers","bundle":"/Applications/Numbers.app","pid":812,"at":0,"minimized":false,"kind":"AXStandardWindow"}
+{"title":"","app":"Terminal","bundle":"","pid":99,"at":1,"minimized":true,"kind":"AXStandardWindow"}
+"""
+    let rows = reach_read("windows", out, REACH_FACTS)
+    assert rows.len() == 2
+    assert rows[0].icon == .File("/Applications/Numbers.app")
+    assert rows[0].subtitle == "Numbers" && rows[0].accessory == "Window"
+    let go = reach_argv_of(rows[0].actions[0].does)
+    assert reach_same(go, ["show", "812", "0", "Budget.numbers"])
+    assert rows[0].actions[1].title == "Minimize" && rows[0].actions[2].title == "Close Window"
+    assert rows[1].title == "Terminal" && rows[1].accessory == "Minimized"
+    assert reach_read("windows", "{\"problem\":\"access\"}", REACH_FACTS)[0].title == "Sanguine needs Accessibility access"
+}
+
+test "menu items show their path and keys, and are chosen by name" {
+    let out = """
+{"app":"Preview","pid":42,"levels":["File","Export","PDF"],"key":"e","mods":3,"glyph":0}
+{"app":"Preview","pid":42,"levels":["File","Export","PDF"],"key":"","mods":0,"glyph":0}
+{"app":"Preview","pid":42,"levels":["Go","Back"],"key":"","mods":0,"glyph":100}
+{"app":"Preview","pid":42,"levels":["Go"],"key":"","mods":0,"glyph":0}
+"""
+    let rows = reach_read("menus", out, REACH_FACTS)
+    assert rows.len() == 2
+    assert rows[0].title == "PDF"
+    assert rows[0].subtitle == "File › Export › PDF"
+    assert rows[0].accessory == "⌥⇧⌘E"
+    assert starts_word(rows[0].keywords, "export")
+    let go = reach_argv_of(rows[0].actions[0].does)
+    assert reach_same(go, ["42", "File", "Export", "PDF"])
+    assert rows[1].accessory == "⌘←"
+}
+
+test "shortcuts read the way menus draw them" {
+    for (key, mods, glyph, wanted) in [("O", 0i64, 0i64, "⌘O"), ("s", 1, 0, "⇧⌘S"), ("h", 2, 0, "⌥⌘H"), ("f", 4, 0, "⌃⌘F"), ("a", 5, 0, "⌃⇧⌘A"), ("x", 8, 0, "X"), ("\t", 12, 0, "⌃⇥"), ("", 8, 115, "F5"), ("", 0, 23, "⌘⌫"), ("", 0, 0, ""), ("f", 24, 0, ""), ("f", -1, 0, ""), (" ", 0, 0, "⌘Space"), ("é", 0, 0, "⌘É"), ("\u{F700}", 2, 0, "⌥⌘↑")] {
+        assert reach_shortcut(key, mods, glyph) == wanted
+    }
+}
+
+test "bookmarks keep only web addresses, once each" {
+    let out = """
+{"title":"Docs","url":"https://docs.example.com/a-b","app":"Arc","folder":"Work"}
+{"title":"Again","url":"https://docs.example.com/a-b","app":"Safari","folder":""}
+{"title":"Run me","url":"javascript:alert(1)","app":"Arc","folder":""}
+{"title":"Local","url":"file:///etc/passwd","app":"Arc","folder":""}
+{"title":"","url":"HTTP://plain.example","app":"Safari","folder":""}
+"""
+    let rows = reach_read("bookmarks", out, REACH_FACTS)
+    assert rows.len() == 2
+    assert rows[0].subtitle == "docs.example.com in Work" && rows[0].accessory == "Arc"
+    assert rows[0].actions[0].does == .Url("https://docs.example.com/a-b")
+    assert starts_word(rows[0].keywords, "work")
+    assert rows[1].title == "plain.example"
+}
+
+test "history is newest first and says when" {
+    let out = """
+{"title":"Older","url":"https://a.com/","app":"Safari","at":1799990000}
+{"title":"Newer","url":"https://b.com/","app":"Vivaldi","at":1799999400}
+{"title":"Older still","url":"https://b.com/","app":"Safari","at":1799000000}
+"""
+    let rows = reach_read("history", out, REACH_FACTS)
+    assert rows.len() == 2
+    assert rows[0].title == "Newer" && rows[0].accessory == "10 min ago"
+    assert rows[1].title == "Older" && rows[1].accessory == "2 h ago"
+}
+
+test "a page can't dress up its title or its address" {
+    let out = "{\"title\":\"\\u202egpj.exe\\u0000 \\u001b[31mhi\\u2028there\",\"url\":\"https://www.apple.com@evil.example\\\\\\\\x/login\",\"app\":\"Arc\",\"window\":\"1\",\"tab\":0}"
+    let rows = reach_read("tabs", out, REACH_FACTS)
+    assert rows.len() == 1
+    assert rows[0].title == "gpj.exe [31mhi there"
+    assert rows[0].subtitle == "evil.example"
+    let long: str = ""
+    for _i in 0..500 { long.push("é") }
+    let cut = reach_read("tabs", "{\"title\":\"$long\",\"app\":\"Arc\",\"window\":\"1\"}", REACH_FACTS)
+    assert cut[0].title.len() < 210 && cut[0].title.ends_with("…")
+}
+
+test "a broken line loses only itself" {
+    let good = "{\"title\":\"A\",\"url\":\"https://a.com\",\"app\":\"Arc\",\"window\":\"1\",\"tab\":0}"
+    assert reach_read("tabs", "oops\n{\"title\":\n[]\n{\"tab\":-1}\n$good\n{\"title\":\"cut sh", REACH_FACTS).len() == 1
+    for id in ["tabs", "windows", "menus", "bookmarks", "history", "nonsense"] {
+        assert reach_read(id, "", REACH_FACTS).is_empty()
+        assert reach_read(id, "\n\n", REACH_FACTS).is_empty()
+        assert reach_read(id, "{}", REACH_FACTS).is_empty()
+    }
+}
+
+test "nothing a program prints can stop the launcher" (seed: u64, mut t: std.Tape) {
+    let parts = ["{", "}", "\"title\":", "\"url\":", "\"at\":", "\"pid\":", "\"levels\":[", "]", ",", "\"é\"", "\"https://\"", "\"://@?#\"", "\"http://a?b://c\"", "\"app\":\"Arc\"", "\"window\":\"1\"", "-9223372036854775808", "9223372036854775807", "1e999", "null", "\\u0000", "\"", "\n", "\u{202E}", "🩸"]
+    let urls = ["", ":", "://", "é://é", "http://", "https://@", "https://é@é?é", "a?://b", "https://www.", "https:/é/", "😀😀😀"]
+    let text: str = ""
+    for _i in 0..t.pick(30) { text.push(parts[t.pick(parts.len())]) }
+    let url = urls[t.pick(urls.len())].clone()
+    let at = parts[15 + t.pick(2)].clone()
+    text.push("\n{\"title\":\"x\",\"url\":\"$url\",\"app\":\"Arc\",\"window\":\"1\",\"pid\":1,\"at\":$at,\"mods\":$at,\"glyph\":$at,\"key\":\"$url\",\"levels\":[\"$url\",\"\",\"y\"]}")
+    for id in ["tabs", "windows", "menus", "bookmarks", "history"] { let _ = reach_read(id, text, REACH_FACTS) }
+    assert reach_read("windows", text, REACH_FACTS).len() > 0
+}

@@ -1,0 +1,54 @@
+/// The shape every built in feature has, so each can live in its own file.
+///
+/// A feature `x` offers up to four functions:
+///
+///     x_commands() -> Vec<Item>                              rows that can be found by name
+///     x_now(query, facts) -> Vec<Item>                       answers while typing, instantly
+///     x_source(id, query, facts) -> Option<Source>           a list some program has to make
+///     x_read(id, out, facts) -> Vec<Item>                    that program's output as rows
+///
+/// All of them are pure. `features.blood` is the one place that joins them together.
+namespace sanguine
+
+/// What a feature may know. Nothing in here has to be waited for.
+@derive(Eq, Show)
+pub struct Facts {
+    /// Seconds since 1970, in UTC.
+    pub now: i64 = 0,
+    /// Seconds to add to UTC for the time on this Mac's clock.
+    pub zone: i64 = 0,
+    pub home: str = "",
+    pub rates: Rates = Rates {},
+}
+
+/// What one US dollar buys, by lower case code: `{"eur": 0.92, "btc": 0.000011}`.
+@derive(std.Json, Eq, Show)
+pub struct Rates { pub version: u64 = 1, pub at: i64 = 0, pub per_dollar: Map<str, f64> = Map.new<str, f64>() }
+
+/// A list some program has to make. Opened with `Do.Enter(Mode.Tool { id })`; an id may carry
+/// more after a colon, such as `port:3000`.
+@derive(Eq, Show)
+pub struct Source {
+    /// Shown beside the search field.
+    pub title: str,
+    /// Shown inside the empty search field.
+    pub hint: str,
+    /// The program and its arguments, by full path. Typed words go in as arguments, never into a
+    /// script. Empty means there is nothing to run yet.
+    pub argv: Vec<str> = [],
+    /// Runs again as someone types. Otherwise it runs once and the rows are filtered here.
+    pub live: bool = false,
+    pub timeout_ms: u64 = 8000,
+    /// Runs again this often while it is on screen, for things that change. 0 is never.
+    pub again_ms: u64 = 0,
+}
+
+/// An item whose first action runs a program and says something when it has worked.
+pub fn Item.running(id: str, title: str, subtitle: str, icon: str, verb: str, move argv: Vec<str>, said: str) -> Item {
+    Item.simple(id, title, subtitle, .Command, .Symbol(icon.clone()), verb, .Run { argv: move argv, said: said.clone(), again: false })
+}
+
+/// An answer that can be copied or pasted. `plain` is what goes on the clipboard.
+pub fn Item.answer(id: str, shown: str, about: str, icon: str, plain: str) -> Item {
+    Item.simple("answer:$id", shown, about, .Answer, .Symbol(icon.clone()), "Copy", .Copy(plain.clone())).also("Paste", "doc.on.clipboard", .Paste(plain.clone()))
+}

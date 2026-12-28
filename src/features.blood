@@ -1,0 +1,51 @@
+/// Joins the built in features together. Adding one means adding its functions here.
+/// `tool.blood` says what each function does.
+namespace sanguine
+
+pub fn feature_commands() -> Vec<Item> {
+    let out = control_commands()
+    out.append_move(dates_commands())
+    out.append_move(reach_commands())
+    out.append_move(procs_commands())
+    out.append_move(care_commands())
+    out.append_move(dev_commands())
+    out.append_move(translate_commands())
+    out
+}
+
+/// Answers to what is typed. Runs on every key, so nothing here may take its time.
+pub fn feature_now(query: str, facts: Facts) -> Vec<Item> {
+    let out = money_now(query, facts)
+    out.append_move(dates_now(query, facts))
+    out.append_move(reach_now(query, facts))
+    out.append_move(control_now(query, facts))
+    out.append_move(procs_now(query, facts))
+    out.append_move(care_now(query, facts))
+    out.append_move(dev_now(query, facts))
+    out.append_move(translate_now(query, facts))
+    out
+}
+
+/// How to get the rows of one list. The first feature that knows the id answers.
+pub fn feature_source(id: str, query: str, facts: Facts) -> Option<Source> {
+    if reach_source(id, query, facts) is .Some(x) { return .Some(x) }
+    if control_source(id, query, facts) is .Some(x) { return .Some(x) }
+    if procs_source(id, query, facts) is .Some(x) { return .Some(x) }
+    if care_source(id, query, facts) is .Some(x) { return .Some(x) }
+    if dev_source(id, query, facts) is .Some(x) { return .Some(x) }
+    translate_source(id, query, facts)
+}
+
+/// Reads what a list's program said, by asking the feature that offered it.
+pub fn feature_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    if reach_source(id, "", facts) is .Some(_) { return reach_read(id, out, facts) }
+    if control_source(id, "", facts) is .Some(_) { return control_read(id, out, facts) }
+    if procs_source(id, "", facts) is .Some(_) { return procs_read(id, out, facts) }
+    if care_source(id, "", facts) is .Some(_) { return care_read(id, out, facts) }
+    if dev_source(id, "", facts) is .Some(_) { return dev_read(id, out, facts) }
+    translate_read(id, out, facts)
+}
+
+/// How to fetch exchange rates, and how to read them.
+pub fn rates_argv() -> Vec<str> { money_argv() }
+pub fn rates_read(out: str, now: i64) -> Option<Rates> { money_read(out, now) }

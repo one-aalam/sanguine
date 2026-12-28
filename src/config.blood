@@ -1,0 +1,205 @@
+/// The files a person can read, edit and take away: settings, snippets, and what the launcher has
+/// learned. Every field has a default, so a file may say as little as it likes.
+namespace sanguine
+
+/// A web address with a name, and `{query}` where the typed words go.
+@derive(std.Json, Eq, Show)
+pub struct Link {
+    pub name: str,
+    pub url: str,
+    /// A short word that starts it: `g cats` searches Google for cats.
+    pub keyword: str = "",
+    pub icon: str = "link",
+}
+
+/// `config.json`.
+@derive(std.Json, Eq, Show)
+pub struct Config {
+    pub version: u64 = 1,
+    /// The keys that show and hide the launcher from any app.
+    pub hotkey: str = "opt+space",
+    /// Follows macOS between `light_theme` and `dark_theme`. When off, `dark_theme` always applies.
+    pub match_system: bool = true,
+    pub dark_theme: str = "sanguine",
+    pub light_theme: str = "ivory",
+    /// Where words go when nothing else fits.
+    pub web_search: str = "https://duckduckgo.com/?q={query}",
+    pub links: Vec<Link> = default_links(),
+    /// A word for an item, by its id: `{"ps": "app:/Applications/Photoshop.app"}`.
+    pub aliases: Map<str, str> = Map.new<str, str>(),
+    /// More system-wide keys, each opening an item by its id: `{"cmd+shift+v": "command:clipboard"}`.
+    pub hotkeys: Map<str, str> = Map.new<str, str>(),
+    /// More folders to look for apps in.
+    pub app_folders: Vec<str> = [],
+    /// Fetches exchange rates. Nothing about the person is sent.
+    pub online: bool = true,
+    /// Snippet shortcuts typed in any app are replaced by the snippet.
+    pub expand: bool = false,
+    pub menu_bar: bool = true,
+    /// Shows a running timer at the top of the screen.
+    pub timer_pill: bool = true,
+    /// How many copied texts to keep.
+    pub clip_limit: u64 = 200,
+}
+
+pub fn default_links() -> Vec<Link> {
+    [
+        Link { name: "Google", keyword: "g", url: "https://www.google.com/search?q={query}", icon: "magnifyingglass" }
+        Link { name: "GitHub", keyword: "gh", url: "https://github.com/search?q={query}", icon: "chevron.left.forwardslash.chevron.right" }
+        Link { name: "Wikipedia", keyword: "w", url: "https://en.wikipedia.org/w/index.php?search={query}", icon: "book" }
+        Link { name: "YouTube", keyword: "yt", url: "https://www.youtube.com/results?search_query={query}", icon: "play.rectangle" }
+        Link { name: "Maps", keyword: "map", url: "https://maps.apple.com/?q={query}", icon: "map" }
+        Link { name: "Translate", keyword: "tr", url: "https://translate.google.com/?sl=auto&tl=en&text={query}", icon: "character.bubble" }
+    ]
+}
+
+/// The address of `link` with `query` put in, escaped so words can't change where it leads.
+pub fn Link.address(link: Link, query: str) -> str { fill_address(link.url, query) }
+
+pub fn fill_address(url: str, query: str) -> str {
+    let safe: str = ""
+    std.url.encode_component(mut safe, query)
+    url.replace("{query}", safe)
+}
+
+/// A text kept for pasting.
+@derive(std.Json, Eq, Show)
+pub struct Snippet { pub name: str, pub text: str, pub keyword: str = "" }
+
+/// `snippets.json`.
+@derive(std.Json, Eq, Show)
+pub struct Snippets { pub version: u64 = 1, pub items: Vec<Snippet> = [] }
+
+/// Puts today's date and time, the clipboard and the typed words into a snippet.
+pub fn Snippet.fill(s: Snippet, date: str, time: str, clipboard: str) -> str {
+    // The clipboard goes in last, so text inside it is never treated as a placeholder.
+    s.text.replace("{date}", date).replace("{time}", time).replace("{clipboard}", clipboard)
+}
+
+/// How often and how lately an item was chosen.
+@derive(std.Json, Copy, Eq, Show)
+pub struct Use { pub count: u64 = 0, pub last: i64 = 0 }
+
+/// `state/memory.json`: what the launcher has learned. Safe to delete.
+@derive(std.Json, Eq, Show)
+pub struct Memory {
+    pub version: u64 = 1,
+    pub used: Map<str, Use> = Map.new<str, Use>(),
+    /// The last thing chosen for some typed letters.
+    pub picks: Map<str, str> = Map.new<str, str>(),
+    pub pins: Vec<str> = [],
+    /// Extensions allowed to run.
+    pub trusted: Vec<str> = [],
+    pub keep_clips: bool = false,
+    pub welcomed: bool = false,
+    pub timers: Vec<Running> = [],
+}
+
+/// A timer that is counting down. It survives Sanguine being closed.
+@derive(std.Json, Eq, Show)
+pub struct Running { pub id: u64, pub label: str, pub ends: i64 }
+
+/// `24:59`, or `1:04:59` past an hour.
+pub fn countdown(seconds: i64) -> str {
+    let s = std.num.max(seconds, 0)
+    let two = "${if s % 60 < 10 { "0" } else { "" }}${s % 60}"
+    if s < 3600 { return "${s / 60}:$two" }
+    let m = (s % 3600) / 60
+    "${s / 3600}:${if m < 10 { "0" } else { "" }}$m:$two"
+}
+
+/// How many learned entries to keep, so the file never grows without end.
+priv const MEMORY_LIMIT: u64 = 600
+
+/// Remembers that `id` was chosen after typing `query`.
+pub fn Memory.note(mut m: Memory, id: str, query: str, now: i64) {
+    let before = m.used.lookup(id) ?? Use {}
+    m.used.insert(id.clone(), Use { count: before.count + 1, last: now })
+    let typed = query.trim().lower()
+    if !typed.is_empty() && typed.len() <= 24 { m.picks.insert(typed, id.clone()) }
+    if m.used.len() > MEMORY_LIMIT { m.forget_oldest() }
+    if m.picks.len() > MEMORY_LIMIT { m.picks = Map.new() }
+}
+
+priv fn Memory.forget_oldest(mut m: Memory) {
+    let oldest: str = ""
+    let at: i64 = std.i64.MAX
+    m.used.for_each { id, u => if u.last < at { at = u.last; oldest = id.clone() } }
+    let _ = m.used.remove(oldest)
+}
+
+/// Points earned by use: many visits count for more, and old ones fade over weeks.
+pub fn Memory.warmth(m: Memory, id: str, now: i64) -> i64 {
+    let u = m.used.lookup(id) ?? { return 0 }
+    let often = std.num.min(u.count, 12).to_i64() * 2
+    let age = now - u.last
+    let recent: i64 = if age < 3600 { 16 } else if age < 86400 { 12 } else if age < 604800 { 7 } else if age < 2592000 { 3 } else { 0 }
+    if recent == 0 { often / 3 } else { often + recent }
+}
+
+pub fn Memory.is_pinned(m: Memory, id: str) -> bool { m.pins.contains(id) }
+
+pub fn Memory.toggle_pin(mut m: Memory, id: str) {
+    if m.pins.contains(id) { m.pins.retain { p => p != id } } else { m.pins.push(id.clone()) }
+}
+
+/// `state/clips.json`: texts copied while history is on, newest first.
+@derive(std.Json, Eq, Show)
+pub struct Clips { pub version: u64 = 1, pub items: Vec<Clip> = [] }
+
+@derive(std.Json, Eq, Show)
+pub struct Clip {
+    /// What was copied. For pictures and files, a line that names them.
+    pub text: str,
+    pub at: i64 = 0,
+    /// Where a copied picture is kept.
+    pub picture: str = "",
+    pub files: Vec<str> = [],
+}
+
+/// What makes one copied thing the same as another.
+pub fn Clip.key(c: Clip) -> str {
+    if !c.picture.is_empty() { c.picture.clone() } else if !c.files.is_empty() { std.text.join(c.files, "\n") } else { c.text.clone() }
+}
+
+/// Adds a picture or files at the top. Returns the pictures that fell off the end, to be deleted.
+pub fn Clips.add_media(mut c: Clips, move clip: Clip, limit: u64) -> Vec<str> {
+    let key = clip.key()
+    c.items.retain { one => one.key() != key }
+    let _ = try c.items.insert(0, move clip)
+    let gone: Vec<str> = []
+    let pictures: u64 = 0
+    for i in 0..c.items.len() {
+        if c.items[i].picture.is_empty() { continue }
+        pictures += 1
+        // Pictures are large, so fewer are kept.
+        if i >= limit || pictures > MAX_PICTURES { gone.push(c.items[i].picture.clone()) }
+    }
+    c.items.retain { one => one.picture.is_empty() || !gone.contains(one.picture) }
+    if c.items.len() > limit { c.items.truncate(limit) }
+    gone
+}
+
+pub const MAX_PICTURES: u64 = 30
+
+/// Copied texts longer than this are left out: they are data, not something to look back for.
+pub const CLIP_MAX_BYTES: u64 = 100_000
+
+/// Adds a copied text at the top. Copying the same thing again moves it up instead of repeating it.
+pub fn Clips.add(mut c: Clips, text: str, now: i64, limit: u64) -> bool {
+    if text.trim().is_empty() || text.len() > CLIP_MAX_BYTES { return false }
+    if c.items.get_view(0) is .Some(top) && top.text == text { return false }
+    c.items.retain { one => one.text != text }
+    let _ = try c.items.insert(0, Clip { text: text.clone(), at: now })
+    if c.items.len() > limit { c.items.truncate(limit) }
+    true
+}
+
+pub fn Clips.forget(mut c: Clips, key: str) { c.items.retain { one => one.key() != key } }
+
+/// How long ago, in as few words as possible.
+pub fn ago(then: i64, now: i64) -> str {
+    let s = now - then
+    if then <= 0 { return "" }
+    if s < 60 { "just now" } else if s < 3600 { "${s / 60} min ago" } else if s < 86400 { "${s / 3600} h ago" } else if s < 172800 { "yesterday" } else { "${s / 86400} days ago" }
+}

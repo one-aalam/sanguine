@@ -1,0 +1,201 @@
+namespace sanguine
+
+priv fn care_opens(typed: str) -> str {
+    let rows = care_now(typed, Facts {})
+    if rows.is_empty() { return "-" }
+    if rows[0].actions[0].does is .Enter(.Tool { id }) { id.clone() } else { "?" }
+}
+
+priv fn care_home() -> Facts { Facts { home: "/Users/mina" } }
+
+test "a host is taken from what people type or paste" {
+    for (typed, id) in [("ping example.com", "ping:example.com"), ("PING Example.COM", "ping:example.com"), ("ping https://example.com/a?b=c", "ping:example.com"), ("ping example.com:8080", "ping:example.com"), ("ping 192.168.1.1", "ping:192.168.1.1"), ("ping 2606:4700::1111", "ping:2606:4700::1111"), ("ping ::1", "ping:::1"), ("dns example.com.", "dns:example.com"), ("lookup example.com", "dns:example.com"), ("dns lookup example.com", "dns:example.com"), ("traceroute my-mac.local", "trace:my-mac.local"), ("ping localhost", "ping:localhost")] {
+        assert care_opens(typed) == id
+    }
+}
+
+test "nothing but a plain host reaches a program" {
+    for bad in ["-c", "-c5.example.com", "a.com;boom", "a.com boom", "$$(boom).com", "a..com", "a-.com", ".com", "@8.8.8.8", "+trace.com", "a_b.com", "é.com", "`x`.com", "1.2.3", "1.2.3.999", "1.2.3.99999999999", "example.com:99999", "zz::1", "a:::1", "https://", ""] {
+        assert care_opens("ping $bad") == "-"
+        for kind in ["ping", "dns", "trace"] { assert care_source("$kind:$bad", "", care_home()) is .None }
+    }
+}
+
+test "ordinary searches bring up nothing about the network" {
+    for typed in ["safari", "notes", "3d", "in design", "", "ping", "ping pong", "dns", "trace", "digital", "dig dug", "lookup", "space", "free", "é"] { assert care_opens(typed) == "-" }
+}
+
+test "asking to free memory leads to what is using it" {
+    assert care_opens("free memory") == "activity:memory"
+    assert care_opens("Purge") == "activity:memory"
+    assert procs_source("activity:memory", "", Facts {}) is .Some(_)
+}
+
+test "the host is its own argument" {
+    let ping = care_source("ping:example.com", "", care_home()) ?? { assert false; return }
+    assert ping.argv[4] == "example.com"
+    assert !ping.argv[2].contains("example")
+    let six = care_source("ping:::1", "", care_home()) ?? { assert false; return }
+    assert six.argv[2].contains("ping6")
+    let near = care_source("dns:nas.local", "", care_home()) ?? { assert false; return }
+    assert near.argv[0] == "/usr/bin/dscacheutil"
+}
+
+priv const PING_SAMPLE: str = """
+PING example.com (93.184.215.14): 56 data bytes
+64 bytes from 93.184.215.14: icmp_seq=0 ttl=56 time=11.632 ms
+64 bytes from 93.184.215.14: icmp_seq=1 ttl=56 time=9.04 ms
+Request timeout for icmp_seq 2
+64 bytes from 93.184.215.14: icmp_seq=3 ttl=56 time=12.9 ms
+
+--- example.com ping statistics ---
+5 packets transmitted, 3 packets received, 40.0% packet loss
+round-trip min/avg/max/stddev = 9.040/11.190/12.900/1.605 ms
+"""
+
+test "a ping is summed up first" {
+    let rows = care_read("ping:example.com", PING_SAMPLE, care_home())
+    assert rows.len() == 4
+    assert rows[0].title == "11 ms on Average"
+    assert rows[0].subtitle == "3 of 5 answered · 93.184.215.14"
+    assert rows[0].actions[0].does == .Copy("11 ms")
+    assert rows[2].title == "9.0 ms"
+    let six = care_read("ping:::1", "16 bytes from ::1, icmp_seq=0 hlim=64 time=0.074 ms\n5 packets transmitted, 1 packets received, 80.0% packet loss\nround-trip min/avg/max/std-dev = 0.074/0.074/0.074/0.000 ms\n", care_home())
+    assert six[0].subtitle == "1 of 5 answered · ::1"
+}
+
+test "a ping without an answer says why" {
+    assert care_read("ping:nope.example", "ping: cannot resolve nope.example: Unknown host\n", care_home())[0].title == "There is no nope.example"
+    assert care_read("ping:a.example", "PING a.example (10.0.0.9): 56 data bytes\nRequest timeout for icmp_seq 0\n\n5 packets transmitted, 0 packets received, 100.0% packet loss\n", care_home())[0].title == "No answer from a.example"
+}
+
+test "every kind of record is read" {
+    let out = "www.example.com.\t300\tIN\tCNAME\texample.com.\nexample.com.\t\t300\tIN\tA\t93.184.215.14\nwww.example.com.\t300\tIN\tCNAME\texample.com.\nexample.com.\t300\tIN\tAAAA\t2606:2800::1\nexample.com.\t300\tIN\tMX\t10 mail.example.com.\nexample.com.\t300\tIN\tTXT\t\"v=spf1 \" \"-all\"\nexample.com.\t300\tIN\tNS\ta.iana-servers.net.\nexample.com. 300 IN RRSIG A 13 2\n"
+    let rows = care_read("dns:www.example.com", out, care_home())
+    assert rows.len() == 6
+    assert rows[0].title == "example.com"
+    assert rows[1].title == "93.184.215.14"
+    assert rows[1].accessory == "A"
+    assert rows[3].title == "mail.example.com"
+    assert rows[3].subtitle == "Mail server, order 10"
+    assert rows[4].title == "v=spf1 -all"
+    assert care_read("dns:x.local", "name: x.local\nipv6_address: fe80::1\n\nname: x.local\nip_address: 192.168.1.9\n", care_home()).len() == 2
+    assert care_read("dns:no.example", "", care_home())[0].title == "Nothing is listed for no.example"
+    assert care_read("dns:no.example", ";; connection timed out; no servers could be reached\n", care_home())[0].title == "No name server answered"
+}
+
+test "the way to a host is numbered, and says whether it got there" {
+    let out = "traceroute to example.com (93.184.215.14), 20 hops max, 40 byte packets\n 1  192.168.1.1  3.123 ms\n 2  *\n 3  93.184.215.14  11.632 ms\n"
+    let rows = care_read("trace:example.com", out, care_home())
+    assert rows.len() == 4
+    assert rows[0].title == "1. 192.168.1.1"
+    assert rows[0].accessory == "3.1 ms"
+    assert rows[1].title == "2. No answer"
+    assert rows[3].title == "Reached example.com"
+    assert care_read("trace:a.example", "traceroute to a.example (1.2.3.4), 20 hops max\n 1  *\n", care_home())[1].title == "Didn't hear back from a.example"
+    assert care_read("trace:a.example", "traceroute: unknown host a.example\n", care_home())[0].title == "Couldn't find a way to a.example"
+}
+
+test "a speed test is read however its numbers are written" {
+    let out = """
+{
+  "base_rtt" : 23.416666030883789,
+  "dl_throughput" : 312456789,
+  "interface_name" : "en0",
+  "responsiveness" : 1234.5,
+  "ul_throughput" : 48123456
+}
+"""
+    let rows = care_read("speed", out, care_home())
+    assert rows.len() == 4
+    assert rows[0].title == "312.5 Mbps"
+    assert rows[1].title == "48.1 Mbps"
+    assert rows[2].title == "23 ms"
+    assert rows[3].title == "1235 RPM"
+    assert care_read("speed", "{\"dl_throughput\":1500000}", care_home())[0].title == "1.5 Mbps"
+    assert care_read("speed", "{\"error_code\" : -1009}", care_home())[0].kind is .Note
+}
+
+test "big folders can be opened up, files can't" {
+    let out = "52428800\t/Users/mina/Library/\n9765625\t/Users/mina/Pictures/Photos Library.photoslibrary/\n4096000\t/Users/mina/Downloads/big film.mov\n99\t/etc/passwd\npartial\n"
+    let rows = care_read("space", out, care_home())
+    assert rows.len() == 4
+    assert rows[0].title == "Library"
+    assert rows[0].subtitle == "~"
+    assert rows[0].accessory == "53.7 GB"
+    assert rows[0].actions[0].does == .Enter(.Tool { id: "space:/Users/mina/Library" })
+    assert rows[1].actions[0].title == "Show in Finder"
+    assert rows[2].actions[0].does == .Reveal("/Users/mina/Downloads/big film.mov")
+    assert rows[2].accessory == "4.2 GB"
+    assert rows[3].kind is .Note
+}
+
+test "looking inside never leaves the home folder" {
+    assert care_source("space:/Users/mina/Movies", "", care_home()) is .Some(_)
+    for bad in ["/", "/Users/mina", "/Users/mina/", "/Users/minaret/x", "/Users/mina/../other", "/Users/mina/a/..", "relative", "", "-x"] { assert care_source("space:$bad", "", care_home()) is .None }
+    for id in ["space", "space:/x", "junk", "startup"] { assert care_source(id, "", Facts {}) is .None }
+}
+
+test "only things that come back by themselves are offered for the Trash" {
+    let out = "900000\t/Users/mina/Library/Caches/Homebrew\n800000\t/Users/mina/Library/Caches/com.spotify.client\n700000\t/Users/mina/Library/Caches/com.apple.Safari\n600000\t/Users/mina/Documents/Novel\n500000\t/Users/mina/Library/Caches\n400000\t/Users/mina/Library/Caches/a/b\n300000\t/Users/mina/Library/Caches/../../Documents\n200000\t/Users/mina/Downloads/App 2.DMG\n100000\t/Users/mina/Downloads/thesis.docx\n90000\t/Users/mina/.npm/_cacache\n80000\t/Users/mina/Library/Caches/..\n"
+    let rows = care_read("junk", out, care_home())
+    assert rows.len() == 4
+    assert rows[0].title == "Homebrew"
+    assert rows[1].title == "com.spotify.client"
+    assert rows[2].title == "App 2.DMG"
+    for r in rows {
+        assert r.actions[0].title == "Move to Trash"
+        assert r.actions[0].confirm
+        let .Run { argv, .. } = r.actions[0].does else { assert false; return }
+        assert argv[0] == "/usr/bin/osascript"
+        assert argv.len() == 4
+        assert argv[3].starts_with("/Users/mina/")
+        assert !argv[2].contains("mina")
+    }
+}
+
+test "startup items say what they run, and only the person's own can be switched" {
+    let out = "agent\t/Users/mina/Library/LaunchAgents/com.a.helper.plist\tcom.a.helper\t/Users/mina/bin/helper\nagent\t/Users/mina/Library/LaunchAgents/b.plist\tcom.b.off\t\nagent\t/Library/LaunchAgents/com.c.plist\tcom.c\t/opt/c\nagent\t/Users/mina/Library/LaunchAgents/d.plist\t../..\t/x\nagent\t/Users/mina/Library/LaunchAgents/s.plist\tdev.sanguine.launcher\t/x\nagent\t/Users/mina/Library/LaunchAgents/e.plist\t\t/x\noff:com.b.off\nlogin\tRectangle\t/Applications/Rectangle.app\nlogin\tGone\tmissing value\n"
+    let rows = care_read("startup", out, care_home())
+    assert rows.len() == 8
+    assert rows[0].subtitle == "Runs ~/bin/helper"
+    assert rows[0].actions[1].title == "Turn Off"
+    assert rows[0].actions[1].confirm
+    let .Run { argv, .. } = rows[0].actions[1].does else { assert false; return }
+    assert argv[4] == "com.a.helper"
+    assert rows[1].accessory == "Off"
+    assert rows[1].actions[1].title == "Turn On"
+    assert rows[2].actions[1].title == "Copy Name"
+    assert rows[3].actions[1].title == "Copy Name"
+    let .Run { argv: own, .. } = rows[4].actions[1].does else { assert false; return }
+    assert own[5] == "keep"
+    assert rows[5].title == "Rectangle"
+    assert rows[6].actions.len() == 1
+    assert rows[7].title == "Open Login Items Settings"
+    assert !care_label_ok("")
+    assert !care_label_ok("...")
+}
+
+test "every row about looking after the Mac leads somewhere" {
+    for c in care_commands() {
+        match c.actions[0].does {
+            .Enter(.Tool { id }) => assert care_source(id, "", care_home()) is .Some(_)
+            .Run { argv, .. } => assert argv[0].starts_with("/")
+            .Fill(text) => assert text.ends_with(" ")
+            _ => assert false
+        }
+    }
+}
+
+test "no odd output about care can stop the launcher" (seed: u64, mut t: std.Tape) {
+    let parts = ["ping ", "dns ", "bytes from ", " bytes from ", "time=", "packets transmitted", "round-trip", " = ", "/", "\t", "\n", " ", "12.5", "99999999999999999999", "/Users/mina/", "Library/Caches/", "Downloads/", ".dmg", "agent", "login", "off:", "partial", "IN", "TXT", "MX", "\"", "\"dl_throughput\"", ":", "é", "*", "traceroute to ", "(", ")", "ip_address:", ".", "-", "com.apple.", "1e999"]
+    let text: str = ""
+    for _i in 0..t.pick(50) { text.push(parts[t.pick(parts.len())]) }
+    assert care_now(text, care_home()).len() <= 1
+    for id in ["speed", "space", "junk", "startup", "ping:x", "dns:x", "trace:x", "space:$text", "ping:$text", text.clone()] {
+        let _ = care_source(id, "", care_home())
+        let _ = care_read(id, text, care_home())
+        for r in care_read("junk", "2048\t/Users/mina/$text", care_home()) { for a in r.actions { if a.does is .Run { .. } { assert a.confirm } } }
+        let _ = care_read(id, "12\t/Users/mina/$text", care_home())
+    }
+}

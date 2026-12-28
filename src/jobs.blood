@@ -1,0 +1,70 @@
+/// Work done away from the window, so typing never waits for another program.
+namespace sanguine
+
+/// Which question an answer belongs to.
+@derive(Eq, Show)
+pub enum Tag {
+    /// Nothing is shown unless it fails.
+    Quiet { what: str },
+    Files { turn: u64 },
+    Ext { ext: str, command: str, turn: u64 },
+    ExtAction { ext: str, command: str },
+    Install { name: str },
+    /// The rows of a built in list; see `tool.blood`.
+    Tool { id: str, turn: u64 },
+    /// A program one of those rows started.
+    Ran { what: str, said: str, again: bool },
+    /// A picture of a file, for the reading pane.
+    Preview { path: str, folder: str },
+    Rates,
+    Appearance,
+}
+
+@derive(Eq, Show)
+pub struct Job { pub tag: Tag, pub argv: Vec<str>, pub timeout_ms: u64 = 10_000, pub folder: str = "", pub path: str = "" }
+
+@derive(Eq, Show)
+pub struct Done { pub tag: Tag, pub ok: bool, pub out: str = "", pub err: str = "", pub timed_out: bool = false }
+
+/// The most one program's answer may hold.
+priv const MAX_OUTPUT: u64 = 4_000_000
+
+/// Runs one job to its end. Every failure becomes an answer, so none is lost.
+pub fn carry_out(move job: Job) -> Done needs { std.sys.Process } {
+    if job.argv.is_empty() { return Done { tag: job.tag, ok: false, err: "nothing to run" } }
+    let cmd = std.sys.command(job.argv[0])
+    if !job.path.is_empty() {
+        // Apps start with a short PATH, without the places Homebrew and friends install to.
+        cmd = std.sys.command("/usr/bin/env")
+        cmd.args.push("PATH=${job.path}")
+        cmd.args.push(job.argv[0].clone())
+    }
+    for i in 1..job.argv.len() { cmd.args.push(job.argv[i].clone()) }
+    cmd.cwd = job.folder
+    cmd.timeout_ns = job.timeout_ms * 1_000_000
+    match move (try std.sys.Process.run_status(cmd)) {
+        .Ok(o) => {
+            let ok = o.status is .Code(0) && !o.timed_out
+            if o.stdout.len() > MAX_OUTPUT { return Done { tag: job.tag, ok: false, err: "it answered with far too much text" } }
+            Done { tag: job.tag, ok, out: o.stdout.clone(), err: o.stderr.clone(), timed_out: o.timed_out }
+        }
+        // Running out of time comes back as an error, with whatever was printed lost.
+        .Err(e) => Done { tag: job.tag, ok: false, err: "$e", timed_out: e.kind is .TimedOut }
+    }
+}
+
+/// Takes jobs until the queue closes.
+pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { std.sys.Process } {
+    while (try jobs.recv()).ok() is .Some(job) {
+        let _ = done.try_send(carry_out(job.clone()))
+    }
+}
+
+/// One line of an error message, short enough for the foot of the panel.
+pub fn first_line(text: str) -> str {
+    for l in text.trim().lines() {
+        let one = l.trim()
+        if !one.is_empty() { return if one.len() > 160 { "${one[0..one.floor_char_boundary(160)]}…" } else { one } }
+    }
+    ""
+}

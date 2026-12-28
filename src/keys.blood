@@ -1,0 +1,58 @@
+/// Reads key names such as `cmd+shift+v` into what macOS wants for a system-wide key.
+namespace sanguine
+
+@derive(Copy, Eq, Show)
+pub struct Hotkey { pub code: u32, pub cmd: bool = false, pub shift: bool = false, pub opt: bool = false, pub ctrl: bool = false }
+
+/// `.None` when a key isn't known, or when nothing is held with it: a bare letter can't be taken
+/// from every other app.
+pub fn hotkey_from(text: str) -> Option<Hotkey> {
+    let out = Hotkey { code: 999 }
+    for part in text.lower().split("+") {
+        let one = part.trim()
+        match one {
+            "cmd" | "command" | "⌘" => out.cmd = true
+            "shift" | "⇧" => out.shift = true
+            "opt" | "option" | "alt" | "⌥" => out.opt = true
+            "ctrl" | "control" | "⌃" => out.ctrl = true
+            _ => {
+                if out.code != 999 { return .None }
+                out.code = key_code(one) ?? { return .None }
+            }
+        }
+    }
+    let function_key = out.code >= 96 && out.code <= 122
+    if out.code == 999 || !(out.cmd || out.opt || out.ctrl || function_key) { return .None }
+    .Some(out)
+}
+
+/// The physical key's number on a Mac keyboard.
+priv fn key_code(name: str) -> Option<u32> {
+    let table = "a:0 s:1 d:2 f:3 h:4 g:5 z:6 x:7 c:8 v:9 b:11 q:12 w:13 e:14 r:15 y:16 t:17 1:18 2:19 3:20 4:21 6:22 5:23 =:24 9:25 7:26 -:27 8:28 0:29 ]:30 o:31 u:32 [:33 i:34 p:35 return:36 enter:36 l:37 j:38 ':39 k:40 ;:41 \\:42 ,:43 /:44 n:45 m:46 .:47 tab:48 space:49 `:50 left:123 right:124 down:125 up:126 f1:122 f2:120 f3:99 f4:118 f5:96 f6:97 f7:98 f8:100 f9:101 f10:109 f11:103 f12:111"
+    for pair in table.split(" ") {
+        let cut = (try pair.find_from(":", 1)).ok() ?? continue
+        if pair[0..cut] == name { return .Some((std.num.parse_u64(pair[cut + 1..pair.len()]) ?? { return .None }).to_u32()) }
+    }
+    .None
+}
+
+/// The same keys as people read them, `⌥Space`.
+pub fn hotkey_label(text: str) -> str {
+    let out: str = ""
+    for part in text.lower().split("+") {
+        let one = part.trim()
+        out.push(match one {
+            "cmd" | "command" => "⌘"
+            "shift" => "⇧"
+            "opt" | "option" | "alt" => "⌥"
+            "ctrl" | "control" => "⌃"
+            "space" => "Space"
+            "left" => "←"
+            "right" => "→"
+            "up" => "↑"
+            "down" => "↓"
+            _ => one.upper()
+        })
+    }
+    out
+}
