@@ -6,6 +6,8 @@ Thank you for looking. Small, finished things are the most welcome.
 
 - A theme: one JSON file in `examples/themes`. See [docs/THEMES.md](docs/THEMES.md).
 - An extension: a folder in `examples/extensions`. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md). The gate holds it to the strict check.
+- A translation: read one of the files in `languages` in a language you grew up with, and fix what sounds wrong. See [docs/LANGUAGES.md](docs/LANGUAGES.md).
+- Your extension in the directory: one entry in `directory/extensions.json`. See [Getting it listed](docs/EXTENSIONS.md#getting-it-listed).
 - A unit or a settings page: one line in `src/calc.blood` or `src/builtin.blood`, and a line in its test.
 
 **Setting up**

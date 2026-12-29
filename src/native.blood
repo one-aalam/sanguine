@@ -6,7 +6,9 @@ pub extern service Mac {
     fn clip_count() -> i64 = "sg_clip_count"
     /// 1 when what was copied is marked as a secret, or as not worth keeping.
     fn clip_private() -> i32 = "sg_clip_private"
-    fn menu_bar(host: u64, on: i32) -> i32 = "sg_menu_bar"
+    /// Shows the menu bar icon with these three titles, one to a line: show, settings, quit. Nothing
+    /// to say takes the icon away.
+    fn menu_bar(host: u64, titles: [u8]) -> i32 = "sg_menu_bar"
     /// Takes back `erase` letters, then pastes `text`, or the clipboard as it is when `text` is
     /// empty. Returns 0 when macOS hasn't allowed Sanguine to type.
     fn insert(erase: i32, text: [u8]) -> i32 = "sg_insert"

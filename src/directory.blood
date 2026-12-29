@@ -1,0 +1,199 @@
+/// The extension directory: one JSON file in a Git repository. A listing names a repository and the
+/// exact commit that was looked at, so what is fetched is what was reviewed, byte for byte.
+///
+/// Nothing is fetched until someone opens *Browse Extensions*, and nothing that is installed runs
+/// until they allow it.
+namespace sanguine
+
+pub const DIRECTORY: str = "directory"
+pub const DIRECTORY_URL: str = "https://raw.githubusercontent.com/one-aalam/sanguine/main/directory/extensions.json"
+
+/// `directory/extensions.json`.
+@derive(std.Json, Eq, Show)
+pub struct Listing { pub version: u64 = 1, pub extensions: Vec<Listed> = [] }
+
+/// One extension in the directory.
+@derive(std.Json, Eq, Show)
+pub struct Listed {
+    /// The name its folder gets, which is its id from then on.
+    pub id: str,
+    pub name: str,
+    pub description: str = "",
+    pub author: str = "",
+    pub version: str = "",
+    pub icon: str = "puzzlepiece.extension",
+    pub keywords: str = "",
+    /// The https address of the repository.
+    pub git: str,
+    /// All 40 letters and digits of the commit.
+    pub commit: str,
+    /// The folder inside the repository. Empty is the repository itself.
+    pub path: str = "",
+    pub online: Vec<str> = [],
+    pub needs: Vec<Need> = [],
+}
+
+/// What is wrong with a listing, or nothing. The launcher leaves out one with trouble.
+pub fn Listed.trouble(l: Listed) -> str {
+    if !is_plain_name(l.id) { return "id may only have letters, digits, - and _" }
+    if l.name.trim().is_empty() { return "it has no name" }
+    if !is_git_address(l.git) { return "git has to be a plain https address" }
+    if !is_commit(l.commit) { return "commit has to be all 40 letters and digits of one" }
+    if !l.path.is_empty() {
+        for part in l.path.split("/") {
+            if part.is_empty() || part.starts_with(".") || part.starts_with("-") || part.contains("\\") { return "path has to be a plain folder inside the repository" }
+        }
+    }
+    for h in l.online { if !is_host(h) { return "online lists host names such as api.example.com, not “$h”" } }
+    ""
+}
+
+/// What a person adding to the directory should also fix.
+priv fn Listed.advice(l: Listed) -> str {
+    if l.description.trim().is_empty() { "say what it does in description" } else if l.author.trim().is_empty() { "name its author" } else if l.version.trim().is_empty() { "give its version" } else { "" }
+}
+
+priv fn is_commit(text: str) -> bool {
+    if text.len() != 40 { return false }
+    for i in 0..40 { let c = text.byte(i); if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) { return false } }
+    true
+}
+
+/// An https address with a host and a path, and no user name, spaces or odd characters in it.
+priv fn is_git_address(url: str) -> bool {
+    if !url.starts_with("https://") || url.len() > 300 { return false }
+    for i in 0..url.len() {
+        let c = url.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '/' || c == ':' || c == '~'
+        if !ok { return false }
+    }
+    let rest = url[8..url.len()].clone()
+    let cut = (try rest.find("/")).ok() ?? { return false }
+    cut > 0 && cut + 1 < rest.len()
+}
+
+/// Reads a directory, and says what is wrong with it. Listings with trouble aren't returned.
+pub fn read_listing(text: str) -> (Vec<Listed>, Vec<str>) {
+    let all = std.json.decode<Listing>(text) catch { e => return ([], [json_mistake(text, e)]) }
+    let good: Vec<Listed> = []
+    let wrong: Vec<str> = []
+    if all.version > 1 { return ([], ["it is written for a newer Sanguine"]) }
+    let seen: Set<str> = Set.new()
+    for l in all.extensions {
+        let why = l.trouble()
+        if why.is_empty() && !seen.insert(l.id.lower()) { why = "another one has the same id" }
+        if why.is_empty() { good.push(l.clone()) } else { wrong.push("${l.id}: $why") }
+    }
+    (good, wrong)
+}
+
+/// Every reason a directory file shouldn't be published yet, for `sanguine check --directory`.
+pub fn listing_faults(text: str) -> Vec<str> {
+    let (good, wrong) = read_listing(text)
+    let before: str = ""
+    for l in good {
+        let why = l.advice()
+        if !why.is_empty() { wrong.push("${l.id}: $why") }
+        if l.id.lower() < before { wrong.push("${l.id}: keep the list in order of id, so two changes rarely collide") }
+        before = l.id.lower()
+    }
+    wrong
+}
+
+/// The page that shows an extension's files at that commit, for the hosts that have one.
+pub fn Listed.files_url(l: Listed) -> str {
+    let repo = if l.git.ends_with(".git") { l.git[0..l.git.len() - 4].clone() } else { l.git.clone() }
+    let tail = if l.path.is_empty() { l.commit.clone() } else { "${l.commit}/${l.path}" }
+    if repo.starts_with("https://github.com/") { "$repo/tree/$tail" } else if repo.starts_with("https://gitlab.com/") { "$repo/-/tree/$tail" } else if repo.starts_with("https://codeberg.org/") { "$repo/src/commit/$tail" } else { repo }
+}
+
+/// Gets one commit into a hidden folder, and moves the extension into place only once it is whole.
+/// One that is already there goes to the Trash through Finder. Everything arrives as arguments.
+priv const GET_SCRIPT: str = """
+set -eu
+url=$$1 commit=$$2 path=$$3 to=$$4 trash=$$5
+export GIT_TERMINAL_PROMPT=0
+new=$$(mktemp -d "$${to%/*}/.getting-XXXXXX")
+trap 'rm -rf -- "$$new"' EXIT
+git init -q "$$new/all"
+git -C "$$new/all" fetch -q --depth 1 -- "$$url" "$$commit"
+git -C "$$new/all" checkout -q FETCH_HEAD
+root=$$(cd "$$new/all" && pwd -P)
+from=$$(cd "$$new/all/$$path" 2>/dev/null && pwd -P) || { echo 'That folder is not in the repository.' >&2; exit 1; }
+case $$from/ in "$$root"/*) ;; *) echo 'That folder leads outside the repository.' >&2; exit 1 ;; esac
+[ -f "$$from/extension.json" ] || { echo 'There is no extension.json there.' >&2; exit 1; }
+rm -rf -- "$$root/.git"
+if [ -e "$$to" ] || [ -L "$$to" ]; then
+  [ -n "$$trash" ] || { echo 'There is already an extension with that name.' >&2; exit 1; }
+  [ ! -L "$$to" ] || { echo "That extension is a link to a folder of yours, so it was left alone." >&2; exit 1; }
+  /usr/bin/osascript -e "$$trash" "$$to" >/dev/null
+fi
+mv -- "$$from" "$$to"
+"""
+
+/// The program that puts a listed extension at `folder`. Replacing one has to be asked for.
+pub fn get_argv(l: Listed, folder: str, replace: bool) -> Option<Vec<str>> {
+    if !l.trouble().is_empty() { return .None }
+    .Some(["/bin/sh", "-c", GET_SCRIPT, "get", l.git.clone(), l.commit.clone(), l.path.clone(), folder.clone(), if replace { FILES_TRASH } else { "" }])
+}
+
+pub fn directory_commands() -> Vec<Item> {
+    let item = Item.simple("command:directory", "Browse Extensions", "Fetches the list from its Git repository", .Command, .Symbol("square.grid.2x2"), "Open", .Enter(.Tool { id: DIRECTORY }))
+    item.keywords = "store directory plugins find install update community"
+    [item]
+}
+
+pub fn directory_source(id: str, _query: str, facts: Facts) -> Option<Source> {
+    if id != DIRECTORY { return .None }
+    let at: view str = facts.directory
+    // A path is for trying a listing before it is published.
+    let argv: Vec<str> = if at.starts_with("/") { ["/bin/cat", at.to_owned()] } else if at.starts_with("https://") && !at.contains(" ") { ["/usr/bin/curl", "-q", "-sSfL", "--proto", "=https", "--tlsv1.2", "--max-filesize", "4000000", "--max-time", "12", "--", at.to_owned()] } else { [] }
+    .Some(Source { title: "Directory", hint: "Find an extension", argv, timeout_ms: 15_000 })
+}
+
+/// The listings as rows: what can be updated first, then the rest in their own order.
+pub fn directory_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    if id != DIRECTORY { return [] }
+    if !facts.directory.starts_with("/") && !facts.directory.starts_with("https://") { return [Item.note("note:none", "The directory's address isn't one", "In the settings file, directory has to start with https://", "exclamationmark.triangle")] }
+    if out.trim().is_empty() { return [] }
+    let (all, wrong) = read_listing(out)
+    if all.is_empty() {
+        return [if wrong.is_empty() { Item.note("note:none", "Nothing is listed yet", "", "square.grid.2x2") } else { Item.note("note:none", "The directory can't be read", wrong[0], "exclamationmark.triangle") }]
+    }
+    let first: Vec<Item> = []
+    let rest: Vec<Item> = []
+    for l in all {
+        let (item, old) = l.row(facts.have.lookup(l.id))
+        if old { first.push(move item) } else { rest.push(move item) }
+    }
+    first.append_move(move rest)
+    first
+}
+
+/// One listing. `had` is the commit that is installed, empty for one that came some other way.
+priv fn Listed.row(l: Listed, had: Option<str>) -> (Item, bool) {
+    let old = had is .Some(c) && !c.is_empty() && c != l.commit
+    let (verb, does): (str, Do) = if old { ("Update", .GetListed(l.clone())) } else if had is .Some(_) { ("Show Its Commands", .Fill(l.name.clone())) } else { ("Install", .GetListed(l.clone())) }
+    let item = Item.simple("listed:${l.id}", l.name, l.description, .Extension, icon_from(l.icon, "puzzlepiece.extension"), verb, move does)
+        .also("Look at Its Files", "doc.text.magnifyingglass", .Url(l.files_url()))
+    // The old one goes to the Trash, so this asks first.
+    item.actions[0].confirm = old
+    item.accessory = if old { "Update" } else if had is .Some(_) { "Installed" } else { "" }
+    item.keywords = "${l.id} ${l.keywords} ${l.author}"
+    let says: Vec<str> = []
+    if !l.description.is_empty() { says.push(l.description.clone()) }
+    says.push(maker(l.author, l.version))
+    for n in l.needs { says.push(if n.get.is_empty() { "It needs ${n.program}." } else { "It needs ${n.program}. To get it: ${n.get}" }) }
+    says.push(online_line(l.online))
+    says.push("From ${l.git}, at commit ${l.commit[0..10]}.")
+    says.push(if old { "Updating puts the one you have in the Trash, and asks you to allow the new one." } else { "Nothing in it runs until you allow it." })
+    item.detail = std.text.join(says, "\n\n")
+    (item, old)
+}
+
+/// Who made something, in one line.
+pub fn maker(author: str, version: str) -> str {
+    if author.is_empty() { if version.is_empty() { "Its author isn't named." } else { "Its author isn't named. Version $version" } } else if version.is_empty() { "By $author" } else { "By $author, version $version" }
+}
+
+pub fn online_line(online: Vec<str>) -> str { if online.is_empty() { "It doesn't mention going online." } else { "Goes online to ${std.text.join(online, ", ")}" } }

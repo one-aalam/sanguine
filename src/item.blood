@@ -53,6 +53,8 @@ pub enum Mode {
     Ext { ext: str, command: str },
     /// A built in list made by a program; see `tool.blood`.
     Tool { id: str },
+    /// Asking what a script needs, or showing what it said.
+    Script { path: str, given: Vec<str> },
     /// What was selected in the app behind, and what can be done with it.
     Selection,
     /// Asking for one line of text. `ask` says what it is for, `about` what it concerns.
@@ -89,6 +91,12 @@ pub enum Do {
     Trust { ext: str, command: str },
     /// Stops an extension from running until it is allowed again.
     Untrust(str),
+    /// Lets every script command run from now on, then goes on with this one.
+    TrustScripts(str),
+    /// Runs a script command, or asks for the next thing it needs first.
+    RunScript { path: str, given: Vec<str> },
+    /// Installs an extension from the directory, or puts its newer version in place.
+    GetListed(Listed),
     UseTheme(str),
     TogglePin(str),
     /// Puts files, or a picture from history, on the clipboard, and pastes when `paste` is true.

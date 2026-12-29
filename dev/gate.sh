@@ -23,6 +23,9 @@ docs() {
   return $bad
 }
 
+# What the directory lists has to be readable, and the languages in the app have to be the files.
+lists() { .dev/sanguine check --directory directory/extensions.json && sh dev/languages.sh --check; }
+
 # Style advice is welcome reading but never stops the gate, so only its count is shown.
 lint() {
   if "$blood" lint > .dev/lint.txt 2>&1; then tail -n 1 .dev/lint.txt; echo "All of it is in .dev/lint.txt"
@@ -50,6 +53,7 @@ step test "$blood" test
 step lint lint
 step build "$blood" build sanguine.main -o .dev/sanguine
 step extensions extensions
+step lists lists
 if [ "${1:-}" = "--pictures" ]; then
   mkdir -p .dev/shots
   step pictures "$blood" run sanguine.gallery.main -- "$PWD/.dev/shots"

@@ -1,0 +1,131 @@
+namespace sanguine
+
+priv fn french() -> Words {
+    let l = Language { name: "Français" }
+    for (a, b) in [("Settings", "Réglages"), ("Restart", "Redémarrer"), ("Run", "Exécuter"), ("Moved {1} to {2}", "{2} contient {1}"), ("{1} didn't work. {2}", "{1} : échec. {2}"), ("{1}? Press Return again, or Esc to leave it.", "{1} ? Retour encore, ou Échap."), ("Pin to the Top", "Épingler"), ("Find a setting", "Chercher un réglage"), ("Language", "Langue")] { l.words.insert(a.clone(), b.clone()) }
+    Words.from("fr", l)
+}
+
+
+test "words are translated whole, or around what changes in them" {
+    let w = french()
+    assert w.t("Settings") == "Réglages"
+    assert w.t("Moved a {2}.txt to Notes") == "Notes contient a {2}.txt"
+    // The name of a command inside a sentence is one of ours too.
+    assert w.t("Restart didn't work. Ask again.") == "Redémarrer : échec. Ask again."
+    assert w.t("Something nobody has translated") == "Something nobody has translated"
+    assert Words {}.t("Settings") == "Settings"
+}
+
+test "a command is found by its name in either language" {
+    let s = State { paths: Paths.under("/home/ada") }
+    s.words = french()
+    s.rebuild()
+    for typed in ["reglages", "réglages", "settings"] {
+        send(mut s, [.Typed(typed.clone())])
+        assert s.rows.any({ r => r.id == "command:settings" && r.title == "Réglages" })
+    }
+    send(mut s, [.Typed("redemarrer")])
+    assert s.rows[0].id == "command:restart"
+    send(mut s, [.Choose { other: false }])
+    let a = s.confirming ?? { assert false; return }
+    assert s.warning(a) == "Redémarrer ? Retour encore, ou Échap."
+}
+
+test "a file, an app or a copied text keeps its own name" {
+    let w = french()
+    for kind in [Kind.File, .App, .Clip, .Snippet, .Extension, .Theme, .Link] {
+        let item = w.item(Item.simple("x", "Settings", "", kind, .Symbol("x"), "Run", .Nothing))
+        assert item.title == "Settings"
+        assert item.actions[0].title == "Exécuter"
+    }
+}
+
+test "the first language there are words for is used, and English ends the search" {
+    let have: Vec<Offered> = [Offered { code: "fr", text: "" }, Offered { code: "pt-BR", text: "" }]
+    let out = "(\n    \"cy-GB\",\n    \"fr-CA\",\n    en\n)\n"
+    assert preferred_languages(out) == ["cy-gb", "fr-ca", "en"]
+    assert best_language(preferred_languages(out), have) == "fr"
+    assert best_language(["pt-br"], have) == "pt-BR"
+    assert best_language(["en-in", "fr"], have) == ""
+    assert best_language(["ta"], have) == ""
+}
+
+test "a language of your own adds to the built in one" {
+    let have: Vec<Offered> = [Offered { code: "fr", text: "{\"name\":\"Français\",\"words\":{\"A\":\"un\",\"B\":\"deux\"}}" }, Offered { code: "fr", text: "{\"name\":\"Français\",\"words\":{\"B\":\"bis\"}}" }]
+    let l = read_language("fr", have) ?? { assert false; return }
+    assert l.words.lookup("A") == .Some("un") && l.words.lookup("B") == .Some("bis")
+}
+
+test "apps go by the names macOS shows, and the ones on disk still find them" {
+    let names = app_names_read("kMDItemDisplayName = \"Calculadora.app\"\nkMDItemDisplayName = (null)\nkMDItemDisplayName = \"\\U30e1\\U30e2\\Ud83c\\Udf4a\"\n")
+    assert names == ["Calculadora", "", "メモ🍊"]
+    let apps: Vec<Item> = [app_item("/A/Calculator.app", "Calculator"), app_item("/A/Zed.app", "Zed"), app_item("/A/Notes.app", "Notes")]
+    assert rename_apps(mut apps, ["/A/Calculator.app", "/A/Zed.app", "/A/Notes.app"], names)
+    assert apps[0].title == "Calculadora" && starts_word(apps[0].keywords, "calculator")
+    assert apps[0].actions[2].does == (Do.QuitApp("Calculator"))
+    assert apps[1].title == "Zed"
+}
+
+test "choosing a language in settings changes the words at once" {
+    let s = State { paths: Paths.under("/home/ada") }
+    s.languages = [Offered { code: "fr", text: "{\"name\":\"Français\",\"words\":{\"Language\":\"Langue\"}}" }]
+    s.rebuild()
+    send(mut s, [.Settings, .Typed("language"), .Choose { other: false }, .Choose { other: false }])
+    assert s.config.language == "fr"
+    assert s.rows[0].title == "Langue" && s.rows[0].accessory == "Français"
+    send(mut s, [.Choose { other: false }])
+    assert s.config.language == "" && s.rows[0].accessory == "English"
+}
+
+test "every built in language can be read, has the same words as the others, and settles in one pass" {
+    let first: Vec<str> = []
+    for o in built_in_languages() {
+        let l = read_language(o.code, built_in_languages()) ?? { assert false; return }
+        assert !l.name.is_empty()
+        let keys = l.words.keys()
+        keys.sort()
+        if first.is_empty() { first = keys.clone() }
+        assert keys == first
+        // A row may be translated twice on its way to the screen, so the second time must change nothing.
+        let w = Words.from(o.code, l)
+        l.words.for_each { key, said => if !key.contains("{") { assert w.t(key) == said; assert w.t(said) == said } }
+    }
+    assert first.len() > 500
+}
+
+test "everything on the main screens has words in every language" {
+    for o in built_in_languages() {
+        let l = read_language(o.code, built_in_languages()) ?? { assert false; return }
+        let w = Words.from(o.code, l)
+        let missing = Vec.new<str>()
+        let all = command_items()
+        all.append_move(feature_commands())
+        let s = State { paths: Paths.under("/home/ada") }
+        all.append_move(s.setting_rows())
+        for i in 0..all.len() {
+            let x = all[i].clone()
+            let shown: Vec<str> = [x.title.clone(), x.subtitle.clone(), x.actions[0].title.clone()]
+            for said in shown {
+                if !said.is_empty() && w.t(said) == said && !l.words.contains(said) && !same_everywhere(said) && !missing.contains(said) { missing.push(said.clone()) }
+            }
+        }
+        let told = ""
+        for m in missing { told = "${told}|${m}" }
+        assert told == ""
+    }
+}
+
+/// Names that are the same in every language.
+priv fn same_everywhere(text: str) -> bool { text == "Wi-Fi" || text == "Bluetooth" }
+
+test "the menu bar speaks the language in use, and has nothing to say when it is off" {
+    let s = State { paths: Paths.under("/home/ada") }
+    assert s.menu_titles() == "Show Sanguine\nSettings…\nQuit Sanguine"
+    s.languages = built_in_languages()
+    s.config.language = "fr"
+    s.use_language()
+    assert s.menu_titles() == "Afficher Sanguine\nRéglages…\nQuitter Sanguine"
+    s.config.menu_bar = false
+    assert s.menu_titles().is_empty()
+}

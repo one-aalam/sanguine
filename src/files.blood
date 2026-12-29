@@ -95,7 +95,7 @@ priv fn folder_shown(folder: str, home: str) -> str {
 }
 
 /// Moves files to the Trash through Finder, which can put them back. The paths arrive as arguments.
-priv const FILES_TRASH: str = "on run argv\nset picked to {}\nrepeat with p in argv\nset end of picked to (POSIX file p) as alias\nend repeat\ntell application \"Finder\" to delete picked\nend run"
+pub const FILES_TRASH: str = "on run argv\nset picked to {}\nrepeat with p in argv\nset end of picked to (POSIX file p) as alias\nend repeat\ntell application \"Finder\" to delete picked\nend run"
 
 pub fn trash_argv(paths: Vec<str>) -> Vec<str> {
     let argv: Vec<str> = ["/usr/bin/osascript", "-e", FILES_TRASH]

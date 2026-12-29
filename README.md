@@ -20,7 +20,11 @@ A calm, quick launcher for the Mac. Press Option-Space, type a few letters, pres
 - **Translates.** `hello in italian`, in about 185 languages.
 - **Looks after space.** The biggest folders, what is safe to clear, and what starts at login. You choose each thing, and it goes to the Trash.
 - **Searches the web your way.** `gh blood` searches GitHub, `w kolkata` searches Wikipedia. Add your own quicklinks.
-- **Grows.** Extensions in any language, with [a standard](docs/EXTENSIONS.md) and a checker that says what to fix, and themes in a small JSON file.
+- **Grows.** *Browse Extensions* finds more to add. Make your own in any language, with [a standard](docs/EXTENSIONS.md) and a checker that says what to fix. Themes are a small JSON file.
+- **Runs your scripts.** Raycast's [script commands](docs/SCRIPTS.md) work as they are, without Raycast.
+- **Speaks your language.** Spanish, French, German, Brazilian Portuguese, Hindi and Japanese, besides English. The translations are [first drafts](docs/LANGUAGES.md) and would love a reader.
+
+On an M2 Pro, the results for each key are worked out in well under a millisecond. [Check it on your own Mac](docs/SPEED.md).
 
 ## Get it
 
@@ -77,6 +81,8 @@ Everything is plain JSON in `~/.config/sanguine`. Copy the folder to take it all
 | `snippets.json` | your snippets |
 | `themes/` | themes you add ([how to make one](docs/THEMES.md)) |
 | `extensions/` | extensions you add ([how to make one](docs/EXTENSIONS.md)) |
+| `scripts/` | script commands you add ([what works](docs/SCRIPTS.md)) |
+| `languages/` | translations you are working on ([how](docs/LANGUAGES.md)) |
 | `state/` | what it has learned (what you open, and the letters you typed to find it), running timers, exchange rates, and what you copied if you turned that on |
 
 *Share Settings Between Macs* moves the first three into iCloud Drive. `state/` always stays on this Mac.
@@ -93,9 +99,10 @@ It has no account, no tracking and no updates of its own. This is everything tha
 | You press Return on a translation | mymemory.translated.net | The words to translate |
 | You ask for your public address | ipify.org | Nothing but the request |
 | You run a ping, lookup, trace or speed test | The address you typed, or Apple | The test itself |
-| You install an extension | The Git address you gave | The download |
+| You open *Browse Extensions* | raw.githubusercontent.com | A request for the list |
+| You install or update an extension | The Git address on its row, or the one you gave | The download |
 
-Web searches open in your browser. Extensions may go online themselves, which is one reason they ask before their first run.
+Web searches open in your browser. Extensions and scripts may go online themselves, which is one reason they ask before their first run.
 
 Clipboard history stays on your Mac, skips what password managers mark as secret, skips the apps you tell it to, and is erased when you turn it off, pinned things too. It is not encrypted. The app a copy came from is the one in front at the time, looked at about once a second.
 
@@ -106,7 +113,7 @@ Snippet expansion holds only the word you are typing, only in memory, and only w
 ## What to know first
 
 - Blood is early pre-alpha. It changes between releases, so this project is pinned to 0.0.25.
-- An extension can do anything you can. Only allow ones you trust.
+- An extension or a script can do anything you can. Only allow ones you trust. Being in the directory means someone looked at that exact version, not that it is safe.
 - macOS doesn't let apps switch Focus on. `dnd 2 hours` runs a Shortcut you make once, called *Sanguine Focus*, which receives the number of minutes.
 - Brightness moves in the 16 steps your keyboard has, on the built-in screen.
 - *Find Files* looks in your home folder, iCloud Drive and other cloud folders, not on other disks. It knows only what Spotlight knows, so files that are only online may be missing, more so by the words inside them.

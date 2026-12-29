@@ -591,7 +591,7 @@ test "keys are chosen by pressing them, for Sanguine and for anything in the lis
     send(mut s, [.Pressed("opt+space"), choose()])
     assert s.tone is .Bad && s.notice.contains("Sanguine itself")
     send(mut s, [.Pressed("opt+cmd+s")])
-    assert s.rows[0].title == "Use ⌥⌘S"
+    assert s.rows[0].title == "Use ⌥⌘S for this"
     send(mut s, [choose()])
     assert !s.recording()
     assert s.config.hotkeys.lookup("opt+cmd+s") == .Some("app:/Applications/Safari.app")

@@ -1,7 +1,7 @@
 /// The edge: opens the panel, reads and writes files, and carries out what the rules ask for.
 namespace sanguine
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.5.0"
 
 priv const HELP: str = """
 Sanguine, a calm launcher for the Mac.
@@ -10,6 +10,8 @@ Sanguine, a calm launcher for the Mac.
   sanguine --hidden    start without showing it, for when you log in
   sanguine --check     read your settings, themes and extensions, and report mistakes
   sanguine check DIR   hold one extension to the standard; --run also tries it out
+  sanguine check --directory FILE   look for mistakes in a directory of extensions
+  sanguine speed       time how long a key takes on this Mac; nothing goes online
   sanguine --version   print the version
 
 Your files are in ~/.config/sanguine.
@@ -30,10 +32,21 @@ pub fn read_files(mut s: State) needs { std.sys.Fs } {
     for b in found.broken { s.problems.push("${b.id}: ${b.why}") }
     s.extensions = move found.usable
     s.broken = move found.broken
+    let (scripts, unread) = find_scripts(s.paths, s.config.script_folders)
+    s.scripts = move scripts
+    // Said by --check and under Extensions, but not on opening: most came from someone else.
+    s.broken.append_move(move unread)
     let theme_problems: Vec<str> = []
     s.themes = find_themes(s.paths, mut theme_problems)
     s.problems.append_move(move theme_problems)
     s.apps = find_apps(s.paths, s.config.app_folders)
+    let language_problems: Vec<str> = []
+    s.languages = find_languages(s.paths, mut language_problems)
+    s.problems.append_move(move language_problems)
+    // Files may have changed under the same code.
+    s.words = Words {}
+    s.use_language()
+    s.jobs.push(Job { tag: .Languages, argv: language_argv(), timeout_ms: 2000 })
     s.rebuild()
 }
 
@@ -143,6 +156,8 @@ priv fn windows(s: State, mut shell: ui.app.Shell<Win, Msg>) {
     if s.shown && s.source is .Some(x) && x.again_ms > 0 { shell.every("again", std.time.millis(x.again_ms.to_i64()), .Again) }
     if s.memory.keep_clips { shell.every("clipboard", std.time.millis(900), .PollClipboard) }
     if s.busy > 0 { shell.every("jobs", std.time.millis(24), .PollJobs) }
+    // Only wakes the loop, so the first result can be said once typing pauses.
+    if s.voice.due > 0 { shell.every("voice", std.time.millis(100), .PollJobs) }
     // Good news passes. A problem stays until something else happens.
     if s.shown && !s.notice.is_empty() && !(s.tone is .Bad) { shell.every("notice-${s.notices}", std.time.millis(3200), .ClearNotice(s.notices)) }
 }
@@ -204,12 +219,14 @@ priv fn take_key(mut sh: ui.Window, id: u32, text: str) -> bool needs { ui.Windo
 }
 
 /// A quick job never waits behind a slow extension.
-priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Moved { .. } | .Install { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
+priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Moved { .. } | .Install { .. } | .Script { .. } | .AppNames { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let args = std.os.args()
     if args.contains("--version") { let _ = try std.sys.Stdio.write_out("sanguine $VERSION\n"); return 0 }
     if args.contains("--help") || args.contains("-h") { let _ = try std.sys.Stdio.write_out(HELP); return 0 }
+
+    if args.get_view(0) is .Some(first) && first == "speed" { return sanguine.speed.run() }
 
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { std.sys.Stdio.eprintln("Sanguine needs to know your home folder, and HOME isn't set."); return 1 }
@@ -222,12 +239,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     read_files(mut state)
 
     if args.contains("--check") {
+        for b in state.broken { if !b.folder.contains("/extensions/") { std.sys.Stdio.eprintln("${b.folder}: ${b.why}") } }
         for p in state.problems { std.sys.Stdio.eprintln(p) }
-        let _ = try std.sys.Stdio.write_out("${state.apps.len()} apps, ${state.extensions.len()} extensions, ${state.themes.len()} themes, ${state.problems.len()} problems\n")
+        let _ = try std.sys.Stdio.write_out("${state.apps.len()} apps, ${state.extensions.len()} extensions, ${state.scripts.len()} scripts, ${state.themes.len()} themes, ${state.problems.len()} problems\n")
         return if state.problems.is_empty() { 0 } else { 1 }
     }
     let _ = try std.sys.Fs.make_dir_all(state.paths.at("extensions"))
     let _ = try std.sys.Fs.make_dir_all(state.paths.at("themes"))
+    let _ = try std.sys.Fs.make_dir_all(state.paths.at("scripts"))
     provide { ui.WindowHost, std.tasks.PoolTasks, Mac, ui.desktop.DesktopSys, ui.desktop.Host.Live } { run(mut state, !args.contains("--hidden")) }
 }
 
@@ -266,7 +285,7 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
     let keys = ""
     let more_keys: u64 = 0
     let watched = ""
-    let menu_bar = false
+    let menu = ""
     let copies = Mac.clip_count()
     let asked = ""
     let login = Mac.login_state()
@@ -301,7 +320,8 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
             if !trouble.is_empty() { s.say(trouble, .Bad); changed = true }
         }
         let host = app.window_handle(Win.Panel)
-        if s.config.menu_bar != menu_bar && !s.picture { menu_bar = s.config.menu_bar; let _ = Mac.menu_bar(host, if menu_bar { 1 } else { 0 }) }
+        let titles = s.menu_titles()
+        if titles != menu && !s.picture { menu = move titles; let _ = Mac.menu_bar(host, std.bytes.of_str(menu).view_of()) }
         let shortcuts = std.text.join(s.triggers(), "\n")
         if shortcuts != watched {
             watched = move shortcuts
@@ -412,6 +432,7 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
             changed = true
             let _ = if is_slow(j.tag) { slow.try_send(j.clone()) } else { quick.try_send(j.clone()) }
         }
+        if !s.picture && s.speak(std.sys.Clock.now()) is .Some(words) { let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.a11y_announce(words.text, !words.now) } }
         if changed { app.invalidate(Win.Panel); app.wake_now() }
     }
     0

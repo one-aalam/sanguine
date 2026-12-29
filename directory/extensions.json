@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "extensions": [
+    {
+      "id": "ports",
+      "name": "Ports",
+      "description": "See which programs are listening on this Mac, and stop one",
+      "author": "Sanguine contributors",
+      "version": "0.1.0",
+      "icon": "network",
+      "keywords": "server localhost developer",
+      "git": "https://github.com/one-aalam/sanguine",
+      "commit": "800d8953ef6e65dc9274d066977704f5f92ba149",
+      "path": "examples/extensions/ports"
+    },
+    {
+      "id": "processes",
+      "name": "Busy Programs",
+      "description": "What is using the processor right now",
+      "author": "Sanguine contributors",
+      "version": "0.1.0",
+      "icon": "gauge.with.needle",
+      "keywords": "cpu activity slow",
+      "git": "https://github.com/one-aalam/sanguine",
+      "commit": "800d8953ef6e65dc9274d066977704f5f92ba149",
+      "path": "examples/extensions/processes"
+    },
+    {
+      "id": "timer",
+      "name": "Timer",
+      "description": "A notification after a few minutes",
+      "author": "Sanguine contributors",
+      "version": "0.1.0",
+      "icon": "timer",
+      "keywords": "countdown tea remind",
+      "git": "https://github.com/one-aalam/sanguine",
+      "commit": "800d8953ef6e65dc9274d066977704f5f92ba149",
+      "path": "examples/extensions/timer"
+    },
+    {
+      "id": "wikipedia",
+      "name": "Wikipedia",
+      "description": "Looks things up as you type",
+      "author": "Sanguine contributors",
+      "version": "0.1.0",
+      "icon": "book",
+      "keywords": "encyclopedia define what who",
+      "git": "https://github.com/one-aalam/sanguine",
+      "commit": "800d8953ef6e65dc9274d066977704f5f92ba149",
+      "path": "examples/extensions/define",
+      "online": ["en.wikipedia.org"]
+    }
+  ]
+}

@@ -9,15 +9,19 @@ tool       the shape every feature has                         pure
 reach, control, procs, care, money, dates, dev, translate      the features, pure
 files      finding files, and what can be done with one        pure
 selection  what can be done with words or files selected elsewhere   pure
+directory  the list of extensions to browse, and how one is fetched   pure
+scripts    reads Raycast's script commands             pure
+lang       turns the English words into another language, on the way out   pure
 features   joins the features together
 app        the state, and `on`, which applies one message
 view       draws the state
+voice      what VoiceOver is told, and when                   pure
 disk       reads and writes ~/.config/sanguine        needs Fs
 jobs       runs another program to its end            needs Process
 native     what macOS keeps for native code, in native/        needs Mac
 main       the loop: window, errands, jobs
 gallery    draws every screen to a picture
-speed      times a keystroke
+speed      times a keystroke; see SPEED.md
 ```
 
 One turn of the loop:
@@ -31,4 +35,6 @@ One turn of the loop:
 
 **Adding a command:** add a line to `command_items`, `systems` or `tiles` in `builtin.blood`. If it does something new, add a case to `Do` and the compiler lists every place that must handle it.
 
-**Trust:** `native/`, `ui`, `ui.app` and `ui.desktop` contain native code and are fully trusted. Nothing typed is ever put into a script; it is passed as an argument. Extensions run as the person, after they say yes. That is a question, not a sandbox.
+**Languages:** the rules think in English. `Words.item` translates rows as they are put on screen, and never a name that belongs to the person. `languages/*.json` are built into the app by `dev/languages.sh`.
+
+**Trust:** `native/`, `ui`, `ui.app` and `ui.desktop` contain native code and are fully trusted. Nothing typed is ever put into a script; it is passed as an argument. Extensions and scripts run as the person, after they say yes. That is a question, not a sandbox.

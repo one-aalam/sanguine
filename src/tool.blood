@@ -19,6 +19,10 @@ pub struct Facts {
     pub zone: i64 = 0,
     pub home: str = "",
     pub rates: Rates = Rates {},
+    /// Where the extension directory is.
+    pub directory: str = "",
+    /// Installed extensions and the commit each came from. Only filled in for the directory.
+    pub have: Map<str, str> = Map.new<str, str>(),
 }
 
 /// What one US dollar buys, by lower case code: `{"eur": 0.92, "btc": 0.000011}`.

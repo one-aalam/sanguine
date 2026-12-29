@@ -1,0 +1,16 @@
+namespace sanguine.speed
+
+test "the speed test counts the slowest keys, not only the usual ones" {
+    let times: Vec<u64> = []
+    for i in 1..=200u64 { times.push(201 - i) }
+    assert summed(times) == Timing { keys: 200, half: 100, most: 198, worst: 200 }
+    assert summed([7]) == Timing { keys: 1, half: 7, most: 7, worst: 7 }
+    assert summed([]).keys == 0
+}
+
+test "times are rounded up, so they never flatter" {
+    assert in_ms(420_000) == "0.42 ms"
+    assert in_ms(420_001) == "0.43 ms"
+    assert in_ms(1) == "0.01 ms"
+    assert in_ms(12_050_000) == "12.05 ms"
+}

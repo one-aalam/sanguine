@@ -1,0 +1,77 @@
+/// What VoiceOver is told as someone works. The keyboard stays in the search field, so moving to
+/// another row changes nothing VoiceOver would notice by itself: the row has to be said.
+/// Pure: `main` does the speaking.
+namespace sanguine
+
+/// How long typing has to pause before the first result is said, so it never talks over the
+/// letters being typed.
+pub const VOICE_PAUSE_NS: u64 = 450_000_000
+
+/// What was said last.
+@derive(Eq, Show)
+pub struct Voice {
+    place: str = "",
+    query: str = "",
+    /// The row, action or question said last, and the one seen last while waiting.
+    said: str = "",
+    seen: str = "",
+    notices: u64 = 0,
+    /// When typing will have paused for long enough. 0 when nothing is waiting to be said.
+    pub due: u64 = 0,
+}
+
+/// Something to say. `now` interrupts what is being said, as moving on should.
+@derive(Eq, Show)
+pub struct Speech { pub text: str, pub now: bool }
+
+/// What to say after this turn, if anything.
+pub fn State.speak(mut s: State, at: u64) -> Option<Speech> {
+    if !s.shown { s.voice = Voice { notices: s.notices }; return .None }
+    let place = s.place()
+    let key = s.voice_key()
+    let told = s.notices != s.voice.notices && !s.notice.is_empty()
+    let arrived = place != s.voice.place
+    let typed = s.query != s.voice.query && !s.recording()
+    let moved = key != s.voice.seen && !typed
+    s.voice.query = s.query.clone()
+    s.voice.seen = key.clone()
+    if typed && !told && !arrived { s.voice.due = at + VOICE_PAUSE_NS; return .None }
+    if at < s.voice.due && !told && !arrived && !moved { return .None }
+    s.voice.due = 0
+    let parts: Vec<str> = []
+    if arrived && !place.is_empty() { parts.push(place.clone()) }
+    if told { parts.push(s.notice.clone()) }
+    if key != s.voice.said || arrived { parts.push(s.voice_words()) }
+    // Being somewhere new is said after macOS has named the search field; so is a first result.
+    let now = moved && !arrived && !s.voice.said.is_empty()
+    s.voice.place = place
+    s.voice.notices = s.notices
+    s.voice.said = key
+    parts.retain { p => !p.is_empty() }
+    if parts.is_empty() { .None } else { .Some(Speech { text: std.text.join(parts, ". "), now }) }
+}
+
+/// What tells one thing from the next. Countdowns and other numbers that change by themselves are
+/// left out, or they would be read aloud every second.
+priv fn State.voice_key(s: State) -> str {
+    if s.confirming is .Some(a) { return "ask:${a.title}" }
+    if s.menu { return "menu:${s.menu_at}" }
+    let row = s.rows.get_cloned(s.at) ?? { return "" }
+    "${row.id}|${row.title}|${if row.id.starts_with("set:") { row.accessory } else { "" }}"
+}
+
+/// The chosen row or action in words, with where it is among the others.
+pub fn State.voice_words(s: State) -> str {
+    if s.confirming is .Some(a) { return s.warning(a) }
+    if s.menu {
+        let all = s.actions()
+        return if all.get_cloned(s.menu_at) is .Some(a) { "${a.title}, ${s.words.of(s.menu_at + 1, all.len())}" } else { "" }
+    }
+    let row = s.rows.get_cloned(s.at) ?? { return "" }
+    let parts: Vec<str> = [row.title.clone(), row.subtitle.clone()]
+    // The foot of an emoji says its name, and nobody needs to hear that each one is an emoji.
+    if !(row.kind is .Emoji) { parts.push(if row.accessory.is_empty() { s.words.t(row.kind.label()) } else { row.accessory.clone() }) }
+    if s.rows.len() > 1 { parts.push(s.words.of(s.at + 1, s.rows.len())) }
+    parts.retain { p => !p.is_empty() }
+    std.text.join(parts, ", ")
+}

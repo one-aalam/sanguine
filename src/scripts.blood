@@ -1,0 +1,200 @@
+/// Raycast's script commands: one file in any language, with lines such as `# @raycast.title Lights`
+/// at the top. Sanguine reads those lines and runs the file; nothing of Raycast's is needed.
+///
+/// `docs/SCRIPTS.md` says what works the same and what doesn't.
+namespace sanguine
+
+/// Where a script's words go when it is done.
+@derive(Copy, Eq, Show)
+pub enum Shows {
+    /// All of it, in the reading pane.
+    Full,
+    /// The last line, at the foot of the panel.
+    Compact,
+    /// The panel closes, and the last line comes as a notification.
+    Silent,
+    /// The first line, at the foot of the panel.
+    Inline,
+}
+
+/// One thing a script asks for before it runs.
+@derive(std.Json, Eq, Show)
+pub struct ScriptArg {
+    @std.Json(rename: "type") pub kind: str = "text",
+    pub placeholder: str = "",
+    pub optional: bool = false,
+    @std.Json(rename: "percentEncoded") pub encoded: bool = false,
+    /// The older way of saying that `type` is `password`.
+    pub secure: bool = false,
+    pub data: Vec<ScriptPick> = [],
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ScriptPick { pub title: str, pub value: str = "" }
+
+@derive(Eq, Show)
+pub struct Script {
+    pub path: str,
+    pub title: str,
+    pub shows: Shows,
+    /// The name it is grouped under.
+    pub package: str,
+    pub icon: str = "",
+    pub about: str = "",
+    pub confirm: bool = false,
+    pub asks: Vec<ScriptArg> = [],
+    /// What starts it: the words after `#!`, or a plain shell.
+    pub with: Vec<str>,
+    /// The folder it runs in.
+    pub folder: str,
+}
+
+/// The one permission that covers every script, as it is kept in the memory file.
+pub const SCRIPTS_ALLOWED: str = "script:commands"
+
+/// Only this many lines are looked through for a script's own words about itself.
+priv const HEADER_LINES: u64 = 250
+
+/// Reads a script. `.None` is a file that isn't a script command, and an error is one that means to
+/// be but can't be used.
+pub fn read_script(path: str, text: str, home: str) -> Option<Result<Script, str>> {
+    let tags: Map<str, str> = Map.new()
+    let lines = text.lines()
+    for i in 0..std.num.min(lines.len(), HEADER_LINES) {
+        if script_tag(lines[i]) is .Some(t) && !tags.contains(t.0) { tags.insert(t.0.clone(), t.1.clone()) }
+    }
+    if tags.is_empty() { return .None }
+    // One made only for Windows isn't a mistake, just not for here.
+    if tags.lookup("platform") is .Some(p) && !p.lower().contains("macos") { return .None }
+    let title = tags.lookup("title") ?? ""
+    if title.is_empty() { return .Some(.Err("It needs a line such as # @raycast.title My Script")) }
+    if (tags.lookup("schemaversion") ?? "") != "1" { return .Some(.Err("It needs the line # @raycast.schemaVersion 1")) }
+    let refresh = tags.contains("refreshtime")
+    let shows: Shows = match tags.lookup("mode") ?? "" {
+        "fullOutput" => .Full
+        "compact" => .Compact
+        "silent" => .Silent
+        // Raycast treats one that never refreshes as compact, so its last line is what counts.
+        "inline" => if refresh { .Inline } else { .Compact }
+        "" => return .Some(.Err("It needs a line such as # @raycast.mode compact"))
+        _ => return .Some(.Err("Its mode has to be fullOutput, compact, silent or inline"))
+    }
+    let asks: Vec<ScriptArg> = []
+    for n in ["argument1", "argument2", "argument3"] {
+        let said = tags.lookup(n) ?? continue
+        // A comma before the last brace is common enough that Raycast must let it pass.
+        if said.ends_with("}") { let inside = said[0..said.len() - 1].trim(); if inside.ends_with(",") { said = "${inside[0..inside.len() - 1]}}" } }
+        let a = std.json.decode<ScriptArg>(said) catch { e => return .Some(.Err("Its $n can't be read: expected ${e.expected}")) }
+        if a.kind == "dropdown" && a.data.is_empty() { return .Some(.Err("Its $n is a dropdown with nothing in data")) }
+        asks.push(a)
+    }
+    let here = std.path.parent(path) ?? "/"
+    let wanted = tags.lookup("currentdirectorypath") ?? ""
+    let folder = if wanted.is_empty() { here.clone() } else if wanted == "~" { home.clone() } else if wanted.starts_with("~/") || wanted.starts_with("/") { expand_home(wanted, home) } else { std.path.join(here, wanted) }
+    .Some(.Ok(Script {
+        path: path.clone()
+        title
+        shows
+        package: tags.lookup("packagename") ?? last_part(here)
+        icon: tags.lookup("icon") ?? ""
+        about: tags.lookup("description") ?? ""
+        confirm: (tags.lookup("needsconfirmation") ?? "").lower() == "true"
+        asks: move asks
+        with: script_starter(if lines.is_empty() { "" } else { lines[0].clone() })
+        folder
+    }))
+}
+
+/// The name, in small letters, and the value of a line such as `// @raycast.mode silent`.
+priv fn script_tag(line: str) -> Option<(str, str)> {
+    let t = line.trim()
+    let rest = if t.starts_with("//") { t[2..t.len()].trim() } else if t.starts_with("#") { t[1..t.len()].trim() } else { return .None }
+    if !rest.starts_with("@raycast.") { return .None }
+    let said = rest[9..rest.len()].clone()
+    let end: u64 = 0
+    while end < said.len() && said.byte(end) != ' ' && said.byte(end) != '\t' { end += 1 }
+    let value = said[end..said.len()].trim()
+    if value.is_empty() { .None } else { .Some((said[0..end].lower(), value)) }
+}
+
+/// The first line says which program reads the file. Starting that one directly means a script
+/// works whether or not it was marked as a program.
+priv fn script_starter(first: str) -> Vec<str> {
+    if !first.starts_with("#!") { return ["/bin/bash"] }
+    let parts = first[2..first.len()].trim().split(" ")
+    parts.retain { p => !p.is_empty() }
+    if parts.is_empty() { ["/bin/bash"] } else { parts }
+}
+
+/// What to start, with each answer as an argument of its own.
+pub fn Script.argv(x: Script, given: Vec<str>) -> Vec<str> {
+    let out = x.with.clone()
+    out.push(x.path.clone())
+    for i in 0..given.len() {
+        if i < x.asks.len() && x.asks[i].encoded {
+            let safe: str = ""
+            std.url.encode_component(mut safe, given[i])
+            out.push(safe)
+        } else { out.push(given[i].clone()) }
+    }
+    out
+}
+
+/// Its emoji. Pictures it names are left out: some are on the web, and nothing is fetched unasked.
+priv fn Script.picture(x: Script) -> Icon { if !x.icon.is_empty() && x.icon.byte(0) >= 128 { .Emoji(x.icon.clone()) } else { .Symbol("terminal") } }
+
+pub fn Script.item(x: Script) -> Item {
+    let item = Item.simple("script:${x.path}", x.title, x.package, .Extension, x.picture(), "Run", .RunScript { path: x.path.clone(), given: [] })
+        .also("Show in Finder", "folder", .Reveal(x.path.clone()))
+    item.keywords = "${x.package} script"
+    item.accessory = "Script"
+    item.actions[0].confirm = x.confirm
+    item
+}
+
+/// Whether running it uses the panel, to ask something or to show what it said.
+pub fn Script.wants_panel(x: Script) -> bool { x.confirm || !x.asks.is_empty() || !(x.shows is .Silent) }
+
+/// The most of a script's output that is shown. *Copy* has all of it.
+priv const SCRIPT_SHOWN: u64 = 20_000
+
+/// What it said, for the reading pane.
+pub fn Script.result(x: Script, out: str, given: Vec<str>) -> Item {
+    let text = plain_output(out).trim()
+    let item = Item.simple("script-said", x.title, if text.is_empty() { "It said nothing" } else { "Finished" }, .Extension, x.picture(), "Copy", .Copy(text.clone()))
+        .also("Paste", "doc.on.clipboard", .Paste(text.clone()))
+        .also("Run Again", "arrow.clockwise", .RunScript { path: x.path.clone(), given: given.clone() })
+    item.actions[2].confirm = x.confirm
+    item.detail = if text.len() > SCRIPT_SHOWN { "${text[0..text.floor_char_boundary(SCRIPT_SHOWN)]}…" } else { text }
+    if item.detail.is_empty() { item.actions = [item.actions[2].clone()] }
+    item
+}
+
+/// The line that counts: the first for one that shows a value, the last for the others.
+pub fn Shows.line(shows: Shows, out: str) -> str {
+    let found: str = ""
+    for l in plain_output(out).lines() {
+        if l.trim().is_empty() { continue }
+        found = first_line(l)
+        if shows is .Inline { break }
+    }
+    found
+}
+
+/// Text without the codes that color it in a terminal.
+pub fn plain_output(text: str) -> str {
+    if !text.contains("\u{1b}") && !text.contains("\r") { return text.clone() }
+    let out: str = ""
+    // 0 outside a code, 1 just after Esc, 2 inside `[…`, 3 inside `]…`.
+    let inside: u64 = 0
+    for c in text.chars() {
+        if inside == 0 {
+            if c == 27 { inside = 1 } else if c != '\r' { out.push_char(c) }
+        } else if inside == 1 {
+            inside = if c == '[' { 2 } else if c == ']' { 3 } else { 0 }
+        } else if inside == 2 {
+            if c >= 64 && c <= 126 { inside = 0 }
+        } else if c == 7 { inside = 0 } else if c == 27 { inside = 1 }
+    }
+    out
+}

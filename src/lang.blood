@@ -1,0 +1,247 @@
+/// The words of the interface in other languages.
+///
+/// The rules think in English, and what they say is translated once, on its way out. A language is
+/// a JSON file in `languages/`: the English words, and what they become. `{1}` and `{2}` stand for
+/// what changes, such as a name or a number. Words that a language doesn't have stay in English.
+namespace sanguine
+
+/// `languages/fr.json`, or a person's own in `~/.config/sanguine/languages`.
+@derive(std.Json, Eq, Show)
+pub struct Language {
+    pub version: u64 = 1,
+    /// What the language calls itself.
+    pub name: str,
+    pub words: Map<str, str> = Map.new<str, str>(),
+}
+
+/// A sentence with places in it, cut where they are.
+@derive(Eq, Show)
+priv struct Shape { parts: Vec<str>, places: Vec<u64>, said: str, solid: u64 }
+
+/// The language in use. Empty is English, which costs nothing.
+@derive(Eq, Show)
+pub struct Words { pub code: str = "", exact: Map<str, str> = Map.new<str, str>(), shapes: Vec<Shape> = [] }
+
+pub fn Words.from(code: str, l: Language) -> Words {
+    let w = Words { code: code.clone() }
+    l.words.for_each { key, said =>
+        if said.is_empty() { return }
+        let (parts, places) = cut_places(key)
+        if places.is_empty() { w.exact.insert(key.clone(), said.clone()); return }
+        let solid: u64 = 0
+        for p in parts { solid += p.len() }
+        w.shapes.push(Shape { parts: move parts, places: move places, said: said.clone(), solid })
+    }
+    // The one that says the most is tried first, so a loose one can't take its place.
+    w.shapes.sort_by { (a: Shape, b: Shape) -> Ordering => b.solid.cmp(a.solid) }
+    w
+}
+
+/// `Moved {1} files` becomes `Moved ` and ` files`, with place 1 between them.
+priv fn cut_places(key: str) -> (Vec<str>, Vec<u64>) {
+    let parts: Vec<str> = []
+    let places: Vec<u64> = []
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 2 < key.len() {
+        let d = key.byte(i + 1)
+        if key.byte(i) == '{' && d >= '1' && d <= '9' && key.byte(i + 2) == '}' {
+            parts.push(key[from..i].clone())
+            places.push((d - '0').to_u64())
+            i += 3
+            from = i
+        } else { i += 1 }
+    }
+    parts.push(key[from..key.len()].clone())
+    (parts, places)
+}
+
+/// `text` in the language in use, or as it is.
+pub fn Words.t(w: Words, text: str) -> str {
+    if w.code.is_empty() || text.is_empty() { return text.clone() }
+    if w.exact.get_view(text) is .Some(said) { return said.to_owned() }
+    for s in w.shapes { if w.fill(s, text) is .Some(said) { return said } }
+    text.clone()
+}
+
+/// Where something is in a list, such as `2 of 8`.
+pub fn Words.of(w: Words, at: u64, all: u64) -> str {
+    let said = "Row $at of $all"
+    let out = w.t(said)
+    if out == said { "$at of $all" } else { out }
+}
+
+priv fn Words.fill(w: Words, s: Shape, text: str) -> Option<str> {
+    let last: view str = s.parts[s.parts.len() - 1]
+    if text.len() < s.solid || !text.starts_with(s.parts[0]) || !text.ends_with(last) { return .None }
+    let found: Map<u64, str> = Map.new()
+    let at = s.parts[0].len()
+    let end = text.len() - last.len()
+    for i in 0..s.places.len() {
+        let next = if i + 2 == s.parts.len() { end } else { (try text.find_from(s.parts[i + 1], at)).ok() ?? { return .None } }
+        if next < at || next > end { return .None }
+        let piece = text[at..next].clone()
+        // What fills a place may be words of ours too, such as the name of a command.
+        found.insert(s.places[i], if w.exact.get_view(piece) is .Some(said) { said.to_owned() } else { piece })
+        at = next + s.parts[i + 1].len()
+    }
+    // Put together piece by piece, so a `{2}` inside a file's name stays as it is.
+    let (parts, places) = cut_places(s.said)
+    let out = parts[0].clone()
+    for i in 0..places.len() {
+        out.push(found.lookup(places[i]) ?? "")
+        out.push(parts[i + 1])
+    }
+    .Some(out)
+}
+
+/// Longer text, a paragraph at a time.
+priv fn Words.long(w: Words, text: str) -> str {
+    let parts = text.split("\n\n")
+    let out: Vec<str> = []
+    for p in parts { out.push(w.t(p)) }
+    std.text.join(out, "\n\n")
+}
+
+/// Translates a row, but never a name that belongs to the person: a file, an app, a snippet or
+/// something copied. The English name still finds it.
+pub fn Words.item(w: Words, move item: Item) -> Item {
+    if w.code.is_empty() { return item }
+    let ours = item.kind is .Command | .Setting | .Note || item.id.starts_with("ask:") || item.id.starts_with("prompt") || item.id == "answer"
+    let theirs = item.kind is .File | .Clip | .Snippet | .App
+    if ours && !(item.kind is .Answer) {
+        let said = w.t(item.title)
+        if said != item.title {
+            item.keywords = "${item.keywords} ${item.title}"
+            item.title = said
+        }
+    }
+    if !theirs || ours { item.subtitle = w.t(item.subtitle) }
+    if !item.accessory.is_empty() && item.accessory.len() < 60 { item.accessory = w.t(item.accessory) }
+    if item.id.starts_with("extension:") || item.id.starts_with("listed:") { item.detail = w.long(item.detail) }
+    for i in 0..item.actions.len() { item.actions[i].title = w.t(item.actions[i].title) }
+    item
+}
+
+pub fn Words.items(w: Words, move all: Vec<Item>) -> Vec<Item> {
+    if w.code.is_empty() { return all }
+    let out: Vec<Item> = []
+    for x in all { out.push(w.item(x.clone())) }
+    out
+}
+
+// ---- choosing one ----
+
+/// A language that can be chosen: its code, and its file.
+@derive(Eq, Show)
+pub struct Offered { pub code: str, pub text: str }
+
+pub fn language_argv() -> Vec<str> { ["/usr/bin/defaults", "read", "-g", "AppleLanguages"] }
+
+/// Every language macOS prefers, best first, from what `defaults` prints.
+pub fn preferred_languages(out: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for l in out.lines() {
+        let one = l.trim().replace("\"", "").replace(",", "").trim()
+        if one.is_empty() || one == "(" || one == ")" { continue }
+        all.push(one.lower())
+    }
+    all
+}
+
+/// The first preferred language there are words for. English ends the search, since it is always here.
+pub fn best_language(preferred: Vec<str>, offered: Vec<Offered>) -> str {
+    for p in preferred {
+        if p == "en" || p.starts_with("en-") { return "" }
+        for o in offered { if p == o.code.lower() { return o.code.clone() } }
+        for o in offered { if p.starts_with("${o.code.lower()}-") { return o.code.clone() } }
+    }
+    ""
+}
+
+/// The built in languages, then the person's own. One with the same code adds to the built in one.
+pub fn read_language(code: str, offered: Vec<Offered>) -> Option<Language> {
+    let whole: Option<Language> = .None
+    for o in offered {
+        if o.code != code { continue }
+        let next = std.json.decode<Language>(o.text) catch { std.json.Bad { .. } => continue }
+        if whole is .Some(had) {
+            let both = had.clone()
+            next.words.for_each { key, said => both.words.insert(key.clone(), said.clone()) }
+            both.name = next.name.clone()
+            whole = .Some(both)
+        } else { whole = .Some(next) }
+    }
+    whole
+}
+
+// ---- the names of apps ----
+
+/// Asks macOS what it calls each app here: Calculator is Calculadora on a Mac in Spanish.
+pub fn app_names_argv(paths: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = ["/usr/bin/mdls", "-name", "kMDItemDisplayName"]
+    for p in paths { argv.push(p.clone()) }
+    argv
+}
+
+/// One name for each app asked about, empty where macOS had none.
+pub fn app_names_read(out: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for l in out.lines() {
+        if !l.starts_with("kMDItemDisplayName") { continue }
+        let cut = (try l.find("= ")).ok() ?? continue
+        let name = l[cut + 2..l.len()].trim()
+        if name.len() >= 2 && name.starts_with("\"") && name.ends_with("\"") { name = unescape_name(name[1..name.len() - 1].clone()) } else { name = "" }
+        if name.ends_with(".app") { name = name[0..name.len() - 4].clone() }
+        all.push(name)
+    }
+    all
+}
+
+/// `mdls` writes letters beyond English as `\U30e1`.
+priv fn unescape_name(text: str) -> str {
+    let out: str = ""
+    let high: u32 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == '\\' && i + 5 < text.len() && (text.byte(i + 1) == 'U' || text.byte(i + 1) == 'u') {
+            let n: u32 = 0
+            let ok = true
+            for j in i + 2..i + 6 { if hex_digit(text.byte(j)) is .Some(d) { n = n * 16 + d } else { ok = false } }
+            if ok {
+                i += 6
+                // Two halves make one letter outside the first 65,536.
+                if n >= 0xD800 && n < 0xDC00 { high = n; continue }
+                if n >= 0xDC00 && n < 0xE000 { if high > 0 { out.push_char(std.text.Char(0x10000 + (high - 0xD800) * 1024 + (n - 0xDC00))) }; high = 0; continue }
+                out.push_char(std.text.Char(n))
+                continue
+            }
+        }
+        if text.byte(i) == '\\' && i + 1 < text.len() { i += 1 }
+        let end = i + 1
+        while end < text.len() && !text.is_char_boundary(end) { end += 1 }
+        out.push(text[i..end])
+        i = end
+    }
+    out
+}
+
+priv fn hex_digit(c: u8) -> Option<u32> {
+    if c >= '0' && c <= '9' { .Some((c - '0').to_u32()) } else if c >= 'a' && c <= 'f' { .Some((c - 'a').to_u32() + 10) } else if c >= 'A' && c <= 'F' { .Some((c - 'A').to_u32() + 10) } else { .None }
+}
+
+/// Gives apps the names macOS shows. The name on disk still finds them.
+pub fn rename_apps(mut apps: Vec<Item>, paths: Vec<str>, names: Vec<str>) -> bool {
+    if names.len() != paths.len() { return false }
+    let changed = false
+    for i in 0..paths.len() {
+        if names[i].is_empty() { continue }
+        for k in 0..apps.len() {
+            if apps[k].id != "app:${paths[i]}" || apps[k].title == names[i] { continue }
+            apps[k].keywords = "${apps[k].keywords} ${apps[k].title}"
+            apps[k].title = names[i].clone()
+            changed = true
+        }
+    }
+    changed
+}

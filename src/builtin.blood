@@ -110,6 +110,10 @@ pub fn preview_argv(path: str, folder: str) -> Vec<str> { ["/usr/bin/qlmanage", 
 pub fn notify_argv(title: str, text: str) -> Vec<str> {
     ["/usr/bin/osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv) sound name \"Glass\"\nend run", title.clone(), text.clone()]
 }
+/// The same, without a sound.
+pub fn tell_argv(title: str, text: str) -> Vec<str> {
+    ["/usr/bin/osascript", "-e", "on run argv\ndisplay notification (item 2 of argv) with title (item 1 of argv)\nend run", title.clone(), text.clone()]
+}
 pub fn appearance_argv() -> Vec<str> { ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"] }
 
 /// Copies an extension from Git into a new folder. Only `https:` addresses are taken.

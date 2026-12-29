@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.5.0
+
+More to add, and more people it works for.
+
+- **VoiceOver reads the panel.** It says the first result once you pause, each row as you reach it, the actions, the questions and the messages. Every button has a name.
+- **Browse Extensions.** A directory of extensions to look through, install and update from inside Sanguine. Each one comes from its own Git repository at an exact version that someone looked at. Nothing runs until you allow it, and an update asks again.
+- **Raycast's script commands work.** Put them in `~/.config/sanguine/scripts`, or point to the folder you have. [What is the same and what isn't](https://github.com/one-aalam/sanguine/blob/main/docs/SCRIPTS.md).
+- **Six more languages:** Spanish, French, German, Brazilian Portuguese, Hindi and Japanese. It follows macOS, or you can choose in Settings. They are first drafts by a machine, and [corrections are very welcome](https://github.com/one-aalam/sanguine/blob/main/docs/LANGUAGES.md). Typed sentences such as `timer 25 min`, and many answers, are still in English.
+- **Apps are found by the name your Mac shows**, as well as by their English one.
+- **A speed test anyone can run:** `sanguine speed`. [What it times, and what we found](https://github.com/one-aalam/sanguine/blob/main/docs/SPEED.md).
+- Extensions can be moved to the Trash from the *Extensions* list.
+
 ## 0.4.0
 
 Doing more with what is already in front of you.
