@@ -42,7 +42,16 @@ test "with another language chosen, VoiceOver is given its words" {
     s.shown = true
     let first = s.speak(1) ?? Speech { text: "", now: true }
     assert first.text.starts_with("Historique du presse-papiers, ") && first.text.ends_with(", 1 sur 8")
-    assert heard(s).any({ l => l.ends_with("Résultats") })
+    let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut sh, ui.OutlineText {}, draw)
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    w.close()
+    // `heard` spells only plain letters, so this looks at what macOS is handed.
+    assert ((try std.text.from_utf8_slice(bytes.view_of())).ok() ?? "").contains("Résultats")
 }
 
 test "each arrow says the row it reaches, at once" {
