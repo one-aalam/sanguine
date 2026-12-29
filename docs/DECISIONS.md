@@ -6,6 +6,12 @@
 | Extensions have a standard, and a program that checks it | A rule nobody checks is a hope. The app and `sanguine check` read an extension through the same code, so they can't disagree |
 | Only what can't work is refused; the rest is advice | An unknown field may be a slip, or may be from a newer Sanguine. The check tells an author, and the launcher carries on |
 | `online` is shown, not enforced | Extensions are ordinary programs. Pretending to fence them in would be worse than saying so |
+| The directory is a file in Git, and lists exact commits | It needs no server, its history is public, and what was looked at is what people get. An author can't change it afterwards without another look |
+| Being listed isn't a promise of safety, and people are still asked | One careful look can't rule out every bad intention, and saying otherwise would make people careless |
+| Updating an extension asks for permission again | It is a different program now |
+| Script commands follow Raycast's format, with one permission for all | Hundreds exist already, and a second format would help nobody. They are files someone put there by hand, so asking for each would be noise |
+| The rules think in English, and words are translated on the way out | One place does it, English costs nothing, and a missing translation shows English instead of a gap |
+| Translations ship as drafts, and say so | Waiting for a native reader in each language would leave everyone in English. A plain request brings the readers |
 | Emoji scroll by whole lines and show no names | The faces are what people look for. The name of the chosen one is at the foot |
 | Requests are an argument, not stdin | Anyone can try an extension by hand with one line |
 | Clipboard history is off until turned on | It keeps private things, so it should be someone's choice |

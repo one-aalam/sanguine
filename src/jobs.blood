@@ -9,7 +9,13 @@ pub enum Tag {
     Files { turn: u64 },
     Ext { ext: str, command: str, turn: u64 },
     ExtAction { ext: str, command: str },
-    Install { name: str },
+    /// `commit` is empty for one that didn't come from the directory.
+    Install { name: str, commit: str },
+    /// A script command. `turn` tells whether someone is still waiting for its words.
+    Script { path: str, given: Vec<str>, turn: u64 },
+    /// The languages macOS prefers, and what it calls these apps.
+    Languages,
+    AppNames { paths: Vec<str> },
     /// The rows of a built in list; see `tool.blood`.
     Tool { id: str, turn: u64 },
     /// A program one of those rows started.

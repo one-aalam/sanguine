@@ -10,6 +10,7 @@ Sanguine, a calm launcher for the Mac.
   sanguine --hidden    start without showing it, for when you log in
   sanguine --check     read your settings, themes and extensions, and report mistakes
   sanguine check DIR   hold one extension to the standard; --run also tries it out
+  sanguine check --directory FILE   look for mistakes in a directory of extensions
   sanguine --version   print the version
 
 Your files are in ~/.config/sanguine.
@@ -30,10 +31,21 @@ pub fn read_files(mut s: State) needs { std.sys.Fs } {
     for b in found.broken { s.problems.push("${b.id}: ${b.why}") }
     s.extensions = move found.usable
     s.broken = move found.broken
+    let (scripts, unread) = find_scripts(s.paths, s.config.script_folders)
+    s.scripts = move scripts
+    // Said by --check and under Extensions, but not on opening: most came from someone else.
+    s.broken.append_move(move unread)
     let theme_problems: Vec<str> = []
     s.themes = find_themes(s.paths, mut theme_problems)
     s.problems.append_move(move theme_problems)
     s.apps = find_apps(s.paths, s.config.app_folders)
+    let language_problems: Vec<str> = []
+    s.languages = find_languages(s.paths, mut language_problems)
+    s.problems.append_move(move language_problems)
+    // Files may have changed under the same code.
+    s.words = Words {}
+    s.use_language()
+    s.jobs.push(Job { tag: .Languages, argv: language_argv(), timeout_ms: 2000 })
     s.rebuild()
 }
 
@@ -204,7 +216,7 @@ priv fn take_key(mut sh: ui.Window, id: u32, text: str) -> bool needs { ui.Windo
 }
 
 /// A quick job never waits behind a slow extension.
-priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Moved { .. } | .Install { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
+priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Moved { .. } | .Install { .. } | .Script { .. } | .AppNames { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let args = std.os.args()
@@ -222,12 +234,14 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     read_files(mut state)
 
     if args.contains("--check") {
+        for b in state.broken { if !b.folder.contains("/extensions/") { std.sys.Stdio.eprintln("${b.folder}: ${b.why}") } }
         for p in state.problems { std.sys.Stdio.eprintln(p) }
-        let _ = try std.sys.Stdio.write_out("${state.apps.len()} apps, ${state.extensions.len()} extensions, ${state.themes.len()} themes, ${state.problems.len()} problems\n")
+        let _ = try std.sys.Stdio.write_out("${state.apps.len()} apps, ${state.extensions.len()} extensions, ${state.scripts.len()} scripts, ${state.themes.len()} themes, ${state.problems.len()} problems\n")
         return if state.problems.is_empty() { 0 } else { 1 }
     }
     let _ = try std.sys.Fs.make_dir_all(state.paths.at("extensions"))
     let _ = try std.sys.Fs.make_dir_all(state.paths.at("themes"))
+    let _ = try std.sys.Fs.make_dir_all(state.paths.at("scripts"))
     provide { ui.WindowHost, std.tasks.PoolTasks, Mac, ui.desktop.DesktopSys, ui.desktop.Host.Live } { run(mut state, !args.contains("--hidden")) }
 }
 
@@ -266,7 +280,7 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
     let keys = ""
     let more_keys: u64 = 0
     let watched = ""
-    let menu_bar = false
+    let menu = ""
     let copies = Mac.clip_count()
     let asked = ""
     let login = Mac.login_state()
@@ -301,7 +315,8 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
             if !trouble.is_empty() { s.say(trouble, .Bad); changed = true }
         }
         let host = app.window_handle(Win.Panel)
-        if s.config.menu_bar != menu_bar && !s.picture { menu_bar = s.config.menu_bar; let _ = Mac.menu_bar(host, if menu_bar { 1 } else { 0 }) }
+        let titles = s.menu_titles()
+        if titles != menu && !s.picture { menu = move titles; let _ = Mac.menu_bar(host, std.bytes.of_str(menu).view_of()) }
         let shortcuts = std.text.join(s.triggers(), "\n")
         if shortcuts != watched {
             watched = move shortcuts

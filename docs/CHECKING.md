@@ -53,6 +53,20 @@ Copy the list into the release pull request, tick what works, and write what you
 - [ ] Take a comma out of its extension.json and reload: *Extensions* says which line
 - [ ] `sanguine check --run` on *Ports* has nothing to fix, and stopping a program asks twice
 
+- [ ] *Browse Extensions* lists some. Install *Busy Programs*, allow it, and it works. The list then says *Installed*
+- [ ] In *Extensions*, move it to the Trash (it asks). It is gone from the list, and *Put Back* in Finder works
+- [ ] With Wi-Fi off, *Browse Extensions* says what to do
+
+**Scripts**
+- [ ] Put a script from Raycast's collection in `~/.config/sanguine/scripts` and reload. It asks before the first one runs, then works
+- [ ] One with an argument asks for it, and gets what you typed with its quotes and spaces
+- [ ] A `silent` one closes the panel and sends a notification
+
+**Languages**
+- [ ] Settings, Language: Return goes through them. The menu bar's menu follows
+- [ ] In Hindi and Japanese the letters are drawn properly, and typing in that language finds commands and apps
+- [ ] With macOS itself in another language, Sanguine starts in it, and apps have the names Finder shows
+
 **Reaching other things**
 - [ ] `tabs`, `windows` and `menu items` list real ones, and choosing one goes there
 - [ ] `bookmarks` and `history`, with and without Full Disk Access

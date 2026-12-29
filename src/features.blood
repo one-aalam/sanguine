@@ -4,6 +4,7 @@ namespace sanguine
 
 pub fn feature_commands() -> Vec<Item> {
     let out = control_commands()
+    out.append_move(directory_commands())
     out.append_move(dates_commands())
     out.append_move(reach_commands())
     out.append_move(procs_commands())
@@ -29,6 +30,7 @@ pub fn feature_now(query: str, facts: Facts) -> Vec<Item> {
 /// How to get the rows of one list. The first feature that knows the id answers.
 pub fn feature_source(id: str, query: str, facts: Facts) -> Option<Source> {
     if files_source(id, query, facts) is .Some(x) { return .Some(x) }
+    if directory_source(id, query, facts) is .Some(x) { return .Some(x) }
     if reach_source(id, query, facts) is .Some(x) { return .Some(x) }
     if control_source(id, query, facts) is .Some(x) { return .Some(x) }
     if procs_source(id, query, facts) is .Some(x) { return .Some(x) }
@@ -40,6 +42,7 @@ pub fn feature_source(id: str, query: str, facts: Facts) -> Option<Source> {
 /// Reads what a list's program said, by asking the feature that offered it.
 pub fn feature_read(id: str, out: str, facts: Facts) -> Vec<Item> {
     if files_source(id, "", facts) is .Some(_) { return files_read(id, out, facts) }
+    if id == DIRECTORY { return directory_read(id, out, facts) }
     if reach_source(id, "", facts) is .Some(_) { return reach_read(id, out, facts) }
     if control_source(id, "", facts) is .Some(_) { return control_read(id, out, facts) }
     if procs_source(id, "", facts) is .Some(_) { return procs_read(id, out, facts) }

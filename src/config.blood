@@ -38,6 +38,12 @@ pub struct Config {
     pub menu_bar: bool = true,
     /// Shows a running timer at the top of the screen.
     pub timer_pill: bool = true,
+    /// The language of the interface, such as `fr`. Empty follows macOS, and `en` is English.
+    pub language: str = "",
+    /// More folders of script commands, besides `scripts` beside this file.
+    pub script_folders: Vec<str> = [],
+    /// Where the extension directory is: an https address, or a path while trying one out.
+    pub directory: str = DIRECTORY_URL,
     /// How many copied texts to keep.
     pub clip_limit: u64 = 200,
     /// Apps whose copied things are never kept, by bundle id, with their names.
@@ -92,6 +98,8 @@ pub struct Memory {
     pub pins: Vec<str> = [],
     /// Extensions allowed to run.
     pub trusted: Vec<str> = [],
+    /// Extensions from the directory, and the commit each one is at.
+    pub got: Map<str, str> = Map.new<str, str>(),
     /// The emoji used last, newest first.
     pub emoji: Vec<str> = [],
     pub keep_clips: bool = false,

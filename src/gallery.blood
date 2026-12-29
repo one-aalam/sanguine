@@ -92,6 +92,31 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
                 s.refresh()
                 if name == "extensions-advice" { tell(mut s, [.Move(1)]) }
             }
+            if name.starts_with("directory") {
+                s.take(sanguine.Done { tag: .Tool { id: sanguine.DIRECTORY, turn: s.turn }, ok: true, out: LISTED })
+                if name == "directory-get" { tell(mut s, [.Typed("tides"), .Choose { other: false }]) }
+            }
+            if name.starts_with("script") {
+                if sanguine.read_script("/Users/you/.config/sanguine/scripts/lights.sh", LIGHTS, "/Users/you") is .Some(.Ok(x)) { s.scripts = [x.clone()] }
+                if name != "script-allow" { s.memory.trusted.push(sanguine.SCRIPTS_ALLOWED.clone()) }
+                s.rebuild()
+                s.reset()
+                tell(mut s, if name == "script-found" { [.Typed("lights")] } else { [.Typed("lights"), .Choose { other: false }] })
+                if name == "script-picks" { tell(mut s, [.Typed("Kitchen"), .Choose { other: false }]) }
+                if name == "script-done" {
+                    tell(mut s, [.Typed("Kitchen"), .Choose { other: false }, .Choose { other: false }])
+                    s.take(sanguine.Done { tag: s.jobs[s.jobs.len() - 1].tag.clone(), ok: true, out: "Kitchen lights are dim.\nHallway lights are off.\n" })
+                }
+            }
+            if name.starts_with("in-") {
+                let cut = (try name.find("_")).ok() ?? name.len()
+                s.languages = sanguine.built_in_languages()
+                s.config.language = name[3..cut].clone()
+                s.use_language()
+                s.rebuild()
+                s.reset()
+                tell(mut s, msgs)
+            }
             if name == "ext" {
                 s.memory.trusted.push("ports")
                 tell(mut s, msgs)
@@ -125,6 +150,22 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
     }
     if failed == 0 { 0 } else { 1 }
 }
+
+priv const LIGHTS: str = """
+#!/bin/sh
+# @raycast.schemaVersion 1
+# @raycast.title Lights
+# @raycast.mode fullOutput
+# @raycast.packageName Home
+# @raycast.icon 💡
+# @raycast.description Turns the lights in one room up or down
+# @raycast.argument1 { "type": "text", "placeholder": "Room" }
+# @raycast.argument2 { "type": "dropdown", "placeholder": "How bright", "data": [{"title": "Dim", "value": "10"}, {"title": "Full", "value": "100"}] }
+"""
+
+priv const LISTED: str = """
+{"version":1,"extensions":[{"id":"tides","name":"Tides","description":"High and low water near you","author":"Ada","version":"1.2.0","icon":"water.waves","git":"https://example.com/ada/tides","commit":"0123456789012345678901234567890123456789","online":["api.example.com"]},{"id":"ports","name":"Ports","description":"See which programs are listening on this Mac","author":"the Sanguine contributors","version":"0.1.0","icon":"network","git":"https://example.com/ports","commit":"0123456789012345678901234567890123456789"}]}
+"""
 
 priv const PORTS: str = """
 {"items":[{"title":"3000","subtitle":"node","icon":"network","accessory":"pid 8123","detail":"node server.js\\nStarted 2 h ago in ~/Code/site","actions":[{"title":"Open in Browser","type":"url","value":"http://localhost:3000"},{"title":"Copy Address","type":"copy","value":"localhost:3000"}]},{"title":"5432","subtitle":"postgres","icon":"cylinder.split.1x2","accessory":"pid 611","detail":"postgres","actions":[{"title":"Copy Address","type":"copy","value":"localhost:5432"}]}]}
@@ -173,8 +214,19 @@ priv fn scenes() -> Vec<(str, Vec<sanguine.Msg>)> {
         ("selected", [])
         ("selected-files", [])
         ("selected-none", [])
+        ("directory", [.Typed("browse extensions"), .Choose { other: false }])
+        ("directory-get", [.Typed("browse extensions"), .Choose { other: false }])
+        ("script-found", [])
+        ("script-allow", [])
+        ("script-asks", [])
+        ("script-picks", [])
+        ("script-done", [])
         ("nothing", [.Typed("snippets"), .Choose { other: false }, .Typed("zzz")])
     ]
     for id in ["ivory", "nocturne", "moss", "graphite", "marigold", "sky", "paper"] { out.push(("theme-$id", [.Typed("s")])) }
+    for code in ["de", "es", "fr", "pt-BR", "hi", "ja"] {
+        out.push(("in-$code", []))
+        out.push(("in-${code}_settings", [.Settings]))
+    }
     out
 }

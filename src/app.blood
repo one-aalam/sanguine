@@ -93,6 +93,12 @@ pub struct State {
     pub extensions: Vec<Extension> = [],
     /// Folders among the extensions that can't be used.
     pub broken: Vec<Broken> = [],
+    /// Script commands that can be used.
+    pub scripts: Vec<Script> = [],
+    /// The languages there are words for, those macOS prefers, and the one in use.
+    pub languages: Vec<Offered> = [],
+    pub preferred: Vec<str> = [],
+    pub words: Words = Words {},
     /// What was wrong with each extension's last answer, by its id.
     pub faults: Map<str, Vec<Finding>> = Map.new<str, Vec<Finding>>(),
     pub apps: Vec<Item> = [],
@@ -199,7 +205,9 @@ priv const BLACK: Rgb = Rgb { r: 0.0, g: 0.0, b: 0.0 }
 priv const WHITE: Rgb = Rgb { r: 1.0, g: 1.0, b: 1.0 }
 
 /// Words for the empty search field.
-pub fn State.hint(s: State) -> str {
+pub fn State.hint(s: State) -> str { s.words.t(s.plain_hint()) }
+
+priv fn State.plain_hint(s: State) -> str {
     match s.mode {
         .Root => "What do you need?"
         .Files => "Find a file by name"
@@ -213,6 +221,7 @@ pub fn State.hint(s: State) -> str {
         .Selection => "What should happen to it?"
         .Tool { .. } => if s.source is .Some(x) { x.hint.clone() } else { "Search" }
         .Ext { ext, command } => s.command_title(ext, command)
+        .Script { path, given } => if s.script(path) is .Some(x) && given.len() < x.asks.len() { let a: view ScriptArg = x.asks[given.len()]; if a.placeholder.is_empty() { "Type it, then Return" } else { a.placeholder.clone() } } else { "" }
         .Prompt { ask, .. } => match ask {
             .Alias => "A short word for it, then Return"
             .SnippetName => "Name this snippet, then Return"
@@ -228,7 +237,9 @@ pub fn State.hint(s: State) -> str {
 }
 
 /// Where someone is, shown beside the search field. Nothing on the first screen.
-pub fn State.place(s: State) -> str {
+pub fn State.place(s: State) -> str { s.words.t(s.plain_place()) }
+
+priv fn State.plain_place(s: State) -> str {
     match s.mode {
         .Root => ""
         .Files => "Files"
@@ -245,6 +256,7 @@ pub fn State.place(s: State) -> str {
             for e in s.extensions { if e.id == ext { return e.manifest.name.clone() } }
             ext.clone()
         }
+        .Script { path, .. } => if s.script(path) is .Some(x) { x.title.clone() } else { "Script" }
         .Prompt { ask, .. } => match ask {
             .Alias => "New Alias"
             .SnippetName => "New Snippet"
@@ -263,6 +275,25 @@ priv fn State.command_title(s: State, ext: str, command: str) -> str {
     "Search"
 }
 
+/// The script command at `path`.
+pub fn State.script(s: State, path: str) -> Option<Script> {
+    for x in s.scripts { if x.path == path { return .Some(x.clone()) } }
+    .None
+}
+
+/// Uses the language that was chosen, or the best one macOS prefers. Rows need rebuilding after.
+pub fn State.use_language(mut s: State) {
+    let code = if s.config.language == "en" { "" } else if s.config.language.is_empty() { best_language(s.preferred, s.languages) } else { s.config.language.clone() }
+    if code == s.words.code { return }
+    s.words = if !code.is_empty() && read_language(code, s.languages) is .Some(l) { Words.from(code, l) } else { Words {} }
+}
+
+/// What the menu bar's menu says, one to a line, or nothing when there is no icon.
+pub fn State.menu_titles(s: State) -> str {
+    if !s.config.menu_bar { return "" }
+    "${s.words.t("Show Sanguine")}\n${s.words.t("Settings…")}\n${s.words.t("Quit Sanguine")}"
+}
+
 /// Whether the rows on screen are drawn side by side.
 pub fn State.is_grid(s: State) -> bool { !s.lines.is_empty() }
 
@@ -273,6 +304,7 @@ pub fn State.actions(s: State) -> Vec<Action> {
     let item = s.rows.get_cloned(s.at) ?? { return [] }
     let out: Vec<Action> = item.actions.clone()
     if out.is_empty() || !(s.mode is .Root) || item.kind is .Answer | .Note || item.id.starts_with("ask:") { return out }
+    let own = out.len()
     let pinned = s.memory.is_pinned(item.id)
     out.push(Action { title: if pinned { "Unpin" } else { "Pin to the Top" }, icon: if pinned { "pin.slash" } else { "pin" }, does: .TogglePin(item.id.clone()) })
     let typed = s.query.trim().lower()
@@ -288,6 +320,8 @@ pub fn State.actions(s: State) -> Vec<Action> {
         out.push(Action { title: if keys.is_empty() { "Give It a Shortcut" } else { "Change Its Shortcut" }, icon: "command", does: .Enter(.Prompt { ask: .ItemKey, about: item.id.clone() }) })
         if !keys.is_empty() { out.push(Action { title: "Forget ${hotkey_label(keys)}", icon: "command", does: .RemoveKey(item.id.clone()) }) }
     }
+    // The row's own have been translated with it.
+    for i in own..out.len() { out[i].title = s.words.t(out[i].title) }
     out
 }
 
@@ -334,7 +368,9 @@ pub fn State.rebuild(mut s: State) {
             all.push(item.also("Show Extension Folder", "folder", .Reveal(e.folder.clone())))
         }
     }
-    s.catalog = move all
+    for x in s.scripts { all.push(x.item()) }
+    all.push(Item.simple("command:scripts", "Show Scripts Folder", "Script commands made for Raycast work here", .Command, .Symbol("terminal"), "Open", .Open(s.paths.at("scripts"))))
+    s.catalog = s.words.items(move all)
 }
 
 priv fn snippet_item(x: Snippet) -> Item {
@@ -375,6 +411,17 @@ priv fn State.tool_rows(mut s: State) -> Vec<Item> {
 
 pub fn State.facts(s: State) -> Facts { Facts { now: s.now, zone: s.zone, home: s.paths.home.clone(), rates: s.rates.clone() } }
 
+/// What the maker of one list may know.
+priv fn State.facts_for(s: State, id: str) -> Facts {
+    let f = s.facts()
+    if id != DIRECTORY { return f }
+    f.directory = expand_home(s.config.directory, s.paths.home)
+    for e in s.extensions { f.have.insert(e.id.clone(), if e.linked { "" } else { s.memory.got.lookup(e.id) ?? "" }) }
+    // One that can't be used may be mended by a newer version.
+    for b in s.broken { f.have.insert(b.id.clone(), s.memory.got.lookup(b.id) ?? "") }
+    f
+}
+
 /// Works out the rows for what is typed and where someone is.
 pub fn State.refresh(mut s: State) {
     let rows: Vec<Item> = []
@@ -392,9 +439,11 @@ pub fn State.refresh(mut s: State) {
         .Extensions => rows = s.extension_rows()
         .Tool { .. } => rows = s.tool_rows()
         .Ext { ext, command } => rows = s.ext_rows(ext, command)
+        .Script { path, given } => rows = s.script_rows(path, given)
         .Prompt { ask, about } => rows = s.prompt_rows(ask, about)
     }
-    s.rows = move rows
+    // The first screen has done its own, since most of its rows come translated.
+    s.rows = if s.mode is .Root { move rows } else { s.words.items(move rows) }
     if s.at >= s.rows.len() { s.at = if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
     s.keep_in_view()
     s.try_theme()
@@ -431,12 +480,12 @@ priv fn State.root_rows(mut s: State) -> Vec<Item> {
             item.kind = .Command
             item.accessory = countdown(t.ends - s.now)
             item.actions[0].confirm = true
-            timers.push(move item)
+            timers.push(s.words.item(move item))
         }
         let pins: u64 = 0
         for h in at_rest(s.catalog, s.memory, s.now, VISIBLE) {
             let item = s.catalog[h.at].clone()
-            if s.memory.is_pinned(item.id) { item.accessory = "Pinned"; pins += 1 }
+            if s.memory.is_pinned(item.id) { item.accessory = s.words.t("Pinned"); pins += 1 }
             s.show_keys(mut item)
             out.push(move item)
         }
@@ -477,14 +526,15 @@ priv fn State.root_rows(mut s: State) -> Vec<Item> {
         let url = if typed.contains("://") { typed.clone() } else { "https://$typed" }
         out.push(Item.simple("ask:url", typed, "Open this address", .Link, .Symbol("safari"), "Open", .Url(url)))
     }
+    out = s.words.items(move out)
     for h in rank(mut s.matcher, s.catalog, Asked { query: typed.clone(), now: s.now }, s.memory, s.config.aliases, MOST_ROWS) {
         let next = s.catalog[h.at].clone()
         s.show_keys(mut next)
         // An answer above may already offer the same thing.
         if !out.any({ x => x.id == next.id || (x.title == next.title && x.actions == next.actions) }) { out.push(move next) }
     }
-    out.push(Item.simple("ask:files", "Find files named “$typed”", "", .File, .Symbol("doc.text.magnifyingglass"), "Search", .Enter(.Files)))
-    out.push(Item.simple("ask:web", "Search the web for “$typed”", "", .Link, .Symbol("globe"), "Search", .Url(fill_address(s.config.web_search, typed))))
+    out.push(s.words.item(Item.simple("ask:files", "Find files named “$typed”", "", .File, .Symbol("doc.text.magnifyingglass"), "Search", .Enter(.Files))))
+    out.push(s.words.item(Item.simple("ask:web", "Search the web for “$typed”", "", .Link, .Symbol("globe"), "Search", .Url(fill_address(s.config.web_search, typed)))))
     out
 }
 
@@ -520,7 +570,8 @@ priv fn State.filter(mut s: State, items: Vec<Item>) -> Vec<Item> {
     if s.query.trim().is_empty() { return items.clone() }
     let out: Vec<Item> = []
     let none: Map<str, str> = Map.new()
-    for h in rank(mut s.matcher, items, Asked { query: s.query.clone(), now: s.now }, Memory {}, none, MOST_ROWS) { out.push(items[h.at].clone()) }
+    let said = s.words.items(items.clone())
+    for h in rank(mut s.matcher, said, Asked { query: s.query.clone(), now: s.now }, Memory {}, none, MOST_ROWS) { out.push(said[h.at].clone()) }
     out
 }
 
@@ -613,21 +664,23 @@ priv fn State.extension_rows(mut s: State) -> Vec<Item> {
         let allowed = s.memory.trusted.contains(e.id)
         let item = Item.simple("extension:${e.id}", m.name, m.description, .Extension, icon_from(m.icon, "puzzlepiece.extension"), "Show Its Commands", .Fill(m.name.clone())).also("Show in Finder", "folder", .Reveal(e.folder.clone()))
         if allowed { item = (move item).also("Stop Allowing It", "hand.raised", .Untrust(e.id.clone())) }
+        // Finder would follow a link and take away the folder someone is working in.
+        if !e.linked { item = (move item).also("Move to Trash", "trash", .Trash([e.folder.clone()])); item.actions[item.actions.len() - 1].confirm = true }
         item.keywords = e.id.clone()
         let faults = if s.faults.get_view(e.id) is .Some(f) { f.to_owned() } else { [] }
         let hard = count_musts(faults)
         item.accessory = if !e.missing.is_empty() { "Needs ${last_part(e.missing[0].program)}" } else if hard > 0 { "$hard to fix" } else if !allowed { "Not allowed yet" } else { "" }
         let says: Vec<str> = [if m.description.is_empty() { "It doesn't say what it does." } else { m.description.clone() }]
-        says.push("${if m.author.is_empty() { "Its author isn't named" } else { "By ${m.author}" }}${if m.version.is_empty() { "" } else { ", version ${m.version}" }}")
+        says.push(maker(m.author, m.version))
         for n in e.missing { says.push(missing_line(n)) }
-        says.push(if m.online.is_empty() { "It doesn't mention going online." } else { "Goes online to ${std.text.join(m.online, ", ")}" })
+        says.push(online_line(m.online))
         if !faults.is_empty() { says.push("Its last answer:\n${findings_text(faults)}") }
         if !e.advice.is_empty() { says.push("For its author:\n${findings_text(e.advice)}") }
         item.detail = std.text.join(says, "\n\n")
         if e.missing.is_empty() && hard == 0 { good.push(move item) } else { bad.push(move item) }
     }
     bad.append_move(move good)
-    if bad.is_empty() { return [Item.simple("extensions:first", "No extensions yet", "Make one from a small working example", .Note, .Symbol("hammer"), "Create Extension", .Enter(.Prompt { ask: .NewExtension, about: "" })).also("Install from Git", "square.and.arrow.down", .Enter(.Prompt { ask: .InstallExtension, about: "" }))] }
+    if bad.is_empty() { return [Item.simple("extensions:first", "No extensions yet", "Make one from a small working example", .Note, .Symbol("hammer"), "Create Extension", .Enter(.Prompt { ask: .NewExtension, about: "" })).also("Browse Extensions", "square.grid.2x2", .Enter(.Tool { id: DIRECTORY })).also("Install from Git", "square.and.arrow.down", .Enter(.Prompt { ask: .InstallExtension, about: "" }))] }
     let out = s.filter(bad)
     if out.is_empty() { out.push(s.nothing_like("extension")) }
     out
@@ -695,6 +748,37 @@ priv fn State.live_search(s: State) -> bool {
     false
 }
 
+/// What a script command shows: whether it may run, what it needs, or what it said.
+priv fn State.script_rows(mut s: State, path: str, given: Vec<str>) -> Vec<Item> {
+    let x = s.script(path) ?? { return [Item.note("note:none", "That script isn't there any more", "", "questionmark.circle")] }
+    if !s.memory.trusted.contains(SCRIPTS_ALLOWED) {
+        return [Item.simple("trust:scripts", "Let script commands run on this Mac?", "This covers every script in your scripts folders. They can do anything you can.", .Note, .Symbol("hand.raised"), "Allow", .TrustScripts(path.clone())).also("Look at This One First", "folder", .Reveal(path.clone()))]
+    }
+    if given.len() < x.asks.len() {
+        let a: view ScriptArg = x.asks[given.len()]
+        let last = given.len() + 1 == x.asks.len()
+        if a.kind == "dropdown" {
+            let all: Vec<Item> = []
+            for i in 0..a.data.len() {
+                let with = given.clone()
+                with.push(if a.data[i].value.is_empty() { a.data[i].title.clone() } else { a.data[i].value.clone() })
+                let one = Item.simple("pick:$i", a.data[i].title, "", .Extension, .Symbol("circle"), if last { "Run" } else { "Next" }, .RunScript { path: path.clone(), given: with })
+                one.accessory = "Script"
+                all.push(one)
+            }
+            let out = s.filter(all)
+            if out.is_empty() { out.push(s.nothing_like("choice")) }
+            return out
+        }
+        let secret = a.secure || a.kind == "password"
+        let title = if a.placeholder.is_empty() { "What should it use?" } else { a.placeholder.clone() }
+        let item = Item.simple("asks", title, if secret { "It can be read here as you type. Sanguine doesn't keep it." } else if a.optional { "You can leave this empty" } else { "" }, .Extension, .Symbol(if secret { "key" } else { "text.cursor" }), if last { "Run" } else { "Next" }, .Answer)
+        item.accessory = "Script"
+        return [item]
+    }
+    if s.found.is_empty() { [Item.note("note:wait", "One moment", "", "hourglass")] } else { s.found.clone() }
+}
+
 priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
     let (title, subtitle, verb, icon) = match ask {
         .Alias => ("Give it a short word", "Typing that word will always bring it to the top", "Save Alias", "character.cursor.ibeam")
@@ -718,7 +802,7 @@ priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
 
 /// What the shortcut screen says, before and after keys have been pressed.
 priv fn State.keys_wanted(s: State, ask: str, now: str) -> (str, str, str, str) {
-    if hotkey_from(s.query) is .Some(_) { return ("Use ${hotkey_label(s.query)}", "Return saves it. Press others to change your mind.", "Save", "command") }
+    if hotkey_from(s.query) is .Some(_) { return ("Use ${hotkey_label(s.query)} for this", "Return saves it. Press others to change your mind.", "Save", "command") }
     (ask.clone(), "Hold ⌘, ⌥ or ⌃ with another key, or press F1 to F12. Now: $now", "Save", "command")
 }
 
@@ -730,7 +814,7 @@ priv fn State.title_of(s: State, id: str) -> str {
 // ---- changes ----
 
 pub fn State.say(mut s: State, text: str, tone: Tone) {
-    s.notice = text.clone()
+    s.notice = s.words.t(text)
     s.tone = tone
     s.notices += 1
 }
@@ -853,7 +937,9 @@ priv fn State.heed(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
                 let first = c.actions[0].clone()
                 // The panel would only be in the way of the app whose selection is wanted.
                 if first.does is .GrabSelection { cmds.focus(FIELD); s.hide(); s.errands.push(.Grab); return }
-                if first.does is .Enter(_) | .RunExt { .. } | .Fill(_) || first.confirm { s.show(mut cmds) }
+                // A script that only does something shouldn't make the panel flash.
+                let busy_script = first.does is .RunScript { path, .. } && (!s.memory.trusted.contains(SCRIPTS_ALLOWED) || (s.script(path) is .Some(x) && x.wants_panel()))
+                if first.does is .Enter(_) | .RunExt { .. } | .Fill(_) || first.confirm || busy_script { s.show(mut cmds) }
                 s.act(first)
                 return
             }
@@ -1031,6 +1117,23 @@ priv fn State.act(mut s: State, move a: Action) {
             s.refresh()
             s.say(if shows_now { "Theme changed." } else { "Saved. You'll see it when macOS switches between light and dark." }, .Good)
         }
+        .TrustScripts(path) => {
+            s.memory.trusted.push(SCRIPTS_ALLOWED.clone())
+            s.errands.push(.SaveMemory)
+            s.run_script(path, [])
+        }
+        .RunScript { path, given } => s.run_script(path, given)
+        .GetListed(l) => {
+            let had = false
+            for e in s.extensions { if e.id == l.id { had = true } }
+            for b in s.broken { if b.id == l.id { had = true } }
+            let ours = !(s.memory.got.lookup(l.id) ?? "").is_empty()
+            if had && !ours { s.say("There is already an extension called ${l.id}.", .Bad); return }
+            let argv = get_argv(l, std.path.join(s.paths.at("extensions"), l.id), had) ?? { s.say("That listing has a mistake in it, so nothing was fetched.", .Bad); return }
+            s.jobs.push(Job { tag: .Install { name: l.id.clone(), commit: l.commit.clone() }, argv, timeout_ms: 60_000 })
+            s.waiting += 1
+            s.say("Getting ${l.name}…", .Plain)
+        }
         .TogglePin(id) => { s.memory.toggle_pin(id); s.errands.push(.SaveMemory); s.refresh() }
         .ForgetClip(text) => { s.clips.forget(text); s.errands.push(.SaveClips); s.refresh() }
         .PinClip(key) => { s.clips.toggle_pin(key); s.errands.push(.SaveClips); s.refresh() }
@@ -1113,6 +1216,16 @@ priv fn State.change_setting(mut s: State, name: str) {
         "login" => s.errands.push(.Login(!s.at_login))
         "icloud" => s.errands.push(.Share(s.paths.shared.is_empty()))
         "file" => { s.errands.push(.SaveConfig); s.run_quietly("Opening settings", ["/usr/bin/open", "-t", s.paths.at("config.json")]); s.hide() }
+        "language" => {
+            // Follow macOS, English, then each of the others.
+            let all: Vec<str> = ["", "en"]
+            for o in s.languages { if !all.contains(o.code) { all.push(o.code.clone()) } }
+            let at = all.find_index({ c => c == s.config.language }) ?? (all.len() - 1)
+            s.config.language = all[(at + 1) % all.len()].clone()
+            s.errands.push(.SaveConfig)
+            s.use_language()
+            s.rebuild()
+        }
         _ => if s.config.change(name) { s.errands.push(.SaveConfig) }
     }
     s.refresh()
@@ -1125,6 +1238,7 @@ priv fn State.put_on_clipboard(mut s: State, text: str, item: Option<Item>) {
 
 /// Uses the line someone typed for what it was asked for.
 priv fn State.take_answer(mut s: State) {
+    if s.mode.clone() is .Script { path, given } { s.answer_script(path, given); return }
     let .Prompt { ask, about } = s.mode.clone() else { return }
     let typed = s.query.trim()
     if typed.is_empty() { s.say("Type it above first.", .Bad); return }
@@ -1208,7 +1322,7 @@ priv fn State.take_answer(mut s: State) {
             let name = name_from_url(typed) ?? { s.say("Use an https address that ends in the extension's name.", .Bad); return }
             for e in s.extensions { if e.id == name { s.say("There is already an extension called $name.", .Bad); return } }
             let argv = install_argv(typed, std.path.join(s.paths.at("extensions"), name)) ?? { s.say("Only https addresses can be installed.", .Bad); return }
-            s.jobs.push(Job { tag: .Install { name: name.clone() }, argv, timeout_ms: 60_000 })
+            s.jobs.push(Job { tag: .Install { name: name.clone(), commit: "" }, argv, timeout_ms: 60_000 })
             s.waiting += 1
             s.say("Getting $name…", .Plain)
         }
@@ -1216,6 +1330,55 @@ priv fn State.take_answer(mut s: State) {
             if !is_plain_name(typed) { s.say("Use only letters, digits, - and _.", .Bad); return }
             s.errands.push(.Scaffold(typed.clone()))
         }
+    }
+}
+
+/// Takes one answer for a script, and runs it once it has them all.
+priv fn State.answer_script(mut s: State, path: str, given: Vec<str>) {
+    let x = s.script(path) ?? { return }
+    if given.len() >= x.asks.len() { return }
+    if s.query.trim().is_empty() && !x.asks[given.len()].optional { s.say("Type it above first.", .Bad); return }
+    let all = given.clone()
+    all.push(s.query.trim())
+    s.run_script(path, all)
+}
+
+/// Runs a script, or goes to where someone allows it or answers what it asks.
+priv fn State.run_script(mut s: State, path: str, given: Vec<str>) {
+    let x = s.script(path) ?? { s.say("That script isn't there any more.", .Bad); return }
+    let ready = s.memory.trusted.contains(SCRIPTS_ALLOWED) && given.len() >= x.asks.len()
+    if !ready || x.shows is .Full { s.go(.Script { path: path.clone(), given: given.clone() }, "") } else if s.mode is .Script { .. } { s.reset() }
+    s.notice = ""
+    s.tone = .Plain
+    if ready {
+        s.jobs.push(Job { tag: .Script { path: path.clone(), given: given.clone(), turn: s.turn }, argv: x.argv(given), timeout_ms: SCRIPT_MS, folder: x.folder.clone(), path: s.search_path.clone() })
+        if x.shows is .Silent { s.hide(); return }
+        s.waiting += 1
+    }
+    s.refresh()
+}
+
+/// A script that takes longer than this is stopped.
+priv const SCRIPT_MS: u64 = 120_000
+
+priv fn State.script_done(mut s: State, d: Done, path: str, given: Vec<str>, turn: u64) {
+    let x = s.script(path) ?? { return }
+    if !d.ok {
+        let why = if d.timed_out { "It took over two minutes, so it was stopped." } else {
+            // Raycast's scripts say what went wrong in their last line.
+            let said = Shows.Compact.line(d.out)
+            if said.is_empty() { complaint(d.err) } else { said }
+        }
+        if !s.shown { s.errands.push(.Show) }
+        if s.mode is .Script { .. } && turn == s.turn { s.reset() }
+        s.say("${x.title} didn't work. $why", .Bad)
+        return
+    }
+    let line = x.shows.line(d.out)
+    match x.shows {
+        .Full => if turn == s.turn && s.mode is .Script { .. } { s.found = [x.result(d.out, given)]; s.refresh() }
+        .Silent => if !line.is_empty() { s.jobs.push(Job { tag: .Quiet { what: "The notification" }, argv: tell_argv(x.title, line) }) }
+        .Compact | .Inline => s.say(if line.is_empty() { "${x.title} is done." } else { line }, .Good)
     }
 }
 
@@ -1250,9 +1413,10 @@ priv fn State.reopen(mut s: State) {
 priv fn State.look_up(mut s: State) {
     match s.mode.clone() {
         .Tool { id } => {
-            s.source = feature_source(id, s.query.trim(), s.facts())
+            s.source = feature_source(id, s.query.trim(), s.facts_for(id))
+            if s.source is .Some(x) { let x = x.clone(); x.title = s.words.t(x.title); x.hint = s.words.t(x.hint); s.source = .Some(x) }
             if s.source is .Some(x) {
-                if x.argv.is_empty() { s.found = feature_read(id, "", s.facts()); return }
+                if x.argv.is_empty() { s.found = feature_read(id, "", s.facts_for(id)); return }
                 s.jobs.push(Job { tag: .Tool { id: id.clone(), turn: s.turn }, argv: x.argv.clone(), timeout_ms: x.timeout_ms })
                 s.waiting += 1
             }
@@ -1292,7 +1456,7 @@ priv fn State.ext_job(s: State, ext: str, command: str, value: str, move tag: Ta
 
 /// Takes in one finished job.
 pub fn State.take(mut s: State, move d: Done) {
-    let unseen = d.tag is .Quiet { .. } | .Appearance | .Rates | .Preview { .. } || (d.tag is .Ran { said, again, .. } && said.is_empty() && !again)
+    let unseen = d.tag is .Quiet { .. } | .Appearance | .Rates | .Languages | .AppNames { .. } | .Preview { .. } || (d.tag is .Ran { said, again, .. } && said.is_empty() && !again) || (d.tag is .Script { path, .. } && s.script(path) is .Some(x) && x.shows is .Silent)
     if !unseen && s.waiting > 0 { s.waiting -= 1 }
     match d.tag {
         .Quiet { what } => if !d.ok {
@@ -1331,8 +1495,25 @@ pub fn State.take(mut s: State, move d: Done) {
             }
             .Err(e) => s.say(e.advice(), .Bad)
         }
-        .Install { name } => {
+        .Script { path, given, turn } => s.script_done(d, path, given, turn)
+        .Languages => {
+            s.preferred = if d.ok { preferred_languages(d.out) } else { [] }
+            s.use_language()
+            if s.wants_app_names() {
+                let paths: Vec<str> = []
+                for a in s.apps { paths.push(a.id[4..a.id.len()].clone()) }
+                s.jobs.push(Job { tag: .AppNames { paths: paths.clone() }, argv: app_names_argv(paths) })
+            }
+            s.rebuild()
+            s.refresh()
+        }
+        .AppNames { paths } => if rename_apps(mut s.apps, paths, app_names_read(d.out)) { s.rebuild(); s.refresh() }
+        .Install { name, commit } => {
             if d.ok {
+                // What was allowed was the old one, or something else that had this name.
+                s.memory.trusted.retain { t => t != name }
+                if commit.is_empty() { let _ = s.memory.got.remove(name) } else { s.memory.got.insert(name.clone(), commit.clone()) }
+                s.errands.push(.SaveMemory)
                 s.errands.push(.Installed(name.clone()))
             } else {
                 s.say(if d.timed_out { "That took too long. Check your connection and try again." } else { "Couldn't get it: ${first_line(d.err)}" }, .Bad)
@@ -1341,7 +1522,7 @@ pub fn State.take(mut s: State, move d: Done) {
         .Tool { id, turn } => {
             if turn != s.turn || s.mode != (Mode.Tool { id: id.clone() }) { return }
             let keep = if s.selected() is .Some(i) { i.id.clone() } else { "" }
-            let rows = feature_read(id, d.out, s.facts())
+            let rows = feature_read(id, d.out, s.facts_for(id))
             if rows.is_empty() && !d.ok { rows.push(Item.note("note:none", if d.timed_out { "That took too long" } else { "That didn't work" }, if d.timed_out { "Try again in a moment" } else { s.explain(d.err) }, "exclamationmark.triangle")) }
             if d.ok && id != INSIDE && !id.starts_with("password") && !id.starts_with("translate") { s.remembered.insert("tool:$id", rows.clone()) }
             s.found = move rows
@@ -1367,6 +1548,16 @@ pub fn State.take(mut s: State, move d: Done) {
                 return
             }
             if s.mode is .Selection { s.picked = Picked {}; s.reset() }
+            // An extension that comes back later is a stranger again.
+            let before = s.extensions.len()
+            for p in gone {
+                let id = last_part(p)
+                if std.path.join(s.paths.at("extensions"), id) != p { continue }
+                s.extensions.retain { e => e.id != id }
+                s.memory.trusted.retain { t => t != id }
+                let _ = s.memory.got.remove(id)
+            }
+            if s.extensions.len() != before { s.errands.push(.SaveMemory); s.rebuild() }
             s.found.retain { x => !gone.any({ p => x.id == "file:$p" }) }
             s.refresh()
             s.say(if gone.len() == 1 { "Moved to the Trash. Finder can put it back." } else { "Moved ${gone.len()} files to the Trash. Finder can put them back." }, .Good)
@@ -1385,6 +1576,12 @@ pub fn State.take(mut s: State, move d: Done) {
         // The setting only exists while dark mode is on.
         .Appearance => { s.dark = d.ok && d.out.contains("Dark") }
     }
+}
+
+/// Whether macOS may call apps by other names than the ones on disk.
+priv fn State.wants_app_names(s: State) -> bool {
+    if s.preferred.is_empty() || s.apps.is_empty() { return false }
+    !(s.preferred[0] == "en" || s.preferred[0].starts_with("en-"))
 }
 
 /// Turns a program's complaint into something to do, when it is one of the usual ones.

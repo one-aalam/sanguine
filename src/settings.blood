@@ -64,6 +64,9 @@ pub fn State.setting_rows(s: State) -> Vec<Item> {
         switch("timer_pill", "Countdown at the Top", "Shows a running timer under the notch or menu bar", "timer", c.timer_pill)
         switch("icloud", "Share Settings Between Macs", "Keeps settings, snippets and themes in iCloud Drive", "icloud", !s.paths.shared.is_empty())
     ]
+    let speaks = Item.simple("set:language", "Language", if s.config.language.is_empty() { "Follows macOS where there are words for it" } else { "Return moves to the next one" }, .Setting, .Symbol("character.bubble"), "Next", .Set("language"))
+    speaks.accessory = s.language_name()
+    let _ = try out.insert(3, move speaks)
     c.clip_skip.for_each { app, name =>
         let item = Item.simple("set:skip:$app", "Copies from $name", "Never kept in Clipboard History", .Setting, .Symbol("hand.raised"), "Keep Them Again", .KeepApp(app.clone()))
         item.accessory = "Not kept"
@@ -71,6 +74,12 @@ pub fn State.setting_rows(s: State) -> Vec<Item> {
     }
     out.push(Item.simple("set:file", "Open the Settings File", "For quicklinks, aliases and more", .Setting, .Symbol("doc.text"), "Open", .Set("file")))
     out
+}
+
+/// The language in use, in its own words.
+priv fn State.language_name(s: State) -> str {
+    if s.words.code.is_empty() { return "English" }
+    if read_language(s.words.code, s.languages) is .Some(l) { l.name.clone() } else { s.words.code.clone() }
 }
 
 /// The first screen anyone sees, once. Each row is worth doing, and none has to be done.

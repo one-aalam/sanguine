@@ -139,9 +139,58 @@ pub fn find_extensions(paths: Paths, search_path: str) -> FoundExtensions needs 
         if e.name.starts_with(".") || e.kind is .File { continue }
         let here = std.path.join(folder, e.name)
         match move (try open_extension(here, search_path)) {
-            .Ok(x) => out.usable.push(move x)
+            .Ok(x) => { let x = x.clone(); x.linked = !(e.kind is .Dir); out.usable.push(move x) }
             .Err(why) => out.broken.push(Broken { id: e.name.clone(), folder: here, why: why.advice() })
         }
+    }
+    out
+}
+
+/// The largest file that is read as a script command.
+priv const SCRIPT_MOST: u64 = 400_000
+priv const SCRIPTS_MOST: u64 = 1000
+
+/// Every script command in the scripts folder and the person's own, and one level of folders
+/// inside those. Only their first lines are looked at, and nothing runs.
+pub fn find_scripts(paths: Paths, more: Vec<str>) -> (Vec<Script>, Vec<Broken>) needs { std.sys.Fs } {
+    let out: Vec<Script> = []
+    let broken: Vec<Broken> = []
+    let seen: Set<str> = Set.new()
+    let folders: Vec<str> = [paths.at("scripts")]
+    for f in more { folders.push(expand_home(f, paths.home)) }
+    for f in folders { add_scripts(f, paths.home, 0, mut out, mut broken, mut seen) }
+    out.sort_by { (a: Script, b: Script) -> Ordering => a.title.lower().cmp(b.title.lower()) }
+    (out, broken)
+}
+
+priv fn add_scripts(folder: str, home: str, depth: u64, mut out: Vec<Script>, mut broken: Vec<Broken>, mut seen: Set<str>) needs { std.sys.Fs } {
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? { return }
+    for e in entries {
+        // Templates are for copying: Raycast leaves them out too.
+        if e.name.starts_with(".") || e.name.contains(".template.") || out.len() >= SCRIPTS_MOST { continue }
+        let path = std.path.join(folder, e.name)
+        if e.kind is .Dir { if depth == 0 { add_scripts(path, home, 1, mut out, mut broken, mut seen) }; continue }
+        let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+        if st.len == 0 || st.len > SCRIPT_MOST || !seen.insert(path.clone()) { continue }
+        let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        match read_script(path, text, home) {
+            .Some(.Ok(x)) => out.push(x.clone())
+            .Some(.Err(why)) => broken.push(Broken { id: e.name.clone(), folder: path, why: why.clone() })
+            .None => {}
+        }
+    }
+}
+
+/// The built in languages, then the person's own files.
+pub fn find_languages(paths: Paths, mut problems: Vec<str>) -> Vec<Offered> needs { std.sys.Fs } {
+    let out = built_in_languages()
+    let folder = paths.at("languages")
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? { return out }
+    for e in entries {
+        if !e.name.ends_with(".json") || e.name.starts_with(".") { continue }
+        let text = std.sys.Fs.read_text(std.path.join(folder, e.name)) catch { std.sys.IoError { .. } | std.Malformed { .. } => { problems.push("languages/${e.name} can't be read"); continue } }
+        if (try std.json.decode<Language>(text)) is .Err(why) { problems.push("languages/${e.name}, ${json_mistake(text, why)}"); continue }
+        out.push(Offered { code: e.name[0..e.name.len() - 5].clone(), text })
     }
     out
 }

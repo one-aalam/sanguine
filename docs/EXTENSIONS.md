@@ -180,6 +180,34 @@ Never put a password or key in the folder or a reply. Other programs can see the
 2. Put the folder in a public Git repository named `sanguine-something`.
 3. People choose *Install Extension from Git* and paste its https address. If it can't be used on their Mac, they are told why. Nothing of yours runs until they allow it.
 
+### Getting it listed
+
+*Browse Extensions* shows the ones in [`directory/extensions.json`](../directory/extensions.json). To add yours, open a pull request with one more entry, in order of `id`:
+
+```json
+{
+  "id": "tides",
+  "name": "Tides",
+  "description": "High and low water near you",
+  "author": "You",
+  "version": "1.0.0",
+  "icon": "water.waves",
+  "keywords": "sea beach",
+  "git": "https://github.com/you/sanguine-tides",
+  "commit": "all 40 letters and digits of the commit",
+  "online": ["api.example.com"]
+}
+```
+
+- `id` is the name its folder gets. `path` says which folder of the repository it is in, if not the top one. `needs` is the same as in `extension.json`.
+- `commit` is what people get: that exact one, whatever happens to the branch later. To send out a new version, change `commit` and `version` in another pull request. People then see *Update* beside it.
+- `sanguine check --directory directory/extensions.json` says what is wrong with the list.
+- To see your entry in the app first, set `"directory": "/full/path/to/extensions.json"` in `config.json` and reload.
+
+Someone reads what is at that commit before it is listed. That catches carelessness, not every bad intention, and each person is still asked before anything runs. To leave the directory, take your entry out. Those who have it keep it.
+
+Anyone can keep a directory of their own, for a team say. It is the same file at any https address, named in `directory` in `config.json`.
+
 The examples in [`examples/extensions`](../examples/extensions) pass the strict check, and stay that way: the gate runs it.
 
 ## What won't change

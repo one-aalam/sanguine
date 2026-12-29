@@ -109,20 +109,23 @@ static NSImage *slice_image(void) {
     return image;
 }
 
-int32_t sg_menu_bar(uint64_t host, int32_t on) {
+int32_t sg_menu_bar(uint64_t host, const uint8_t *titles, size_t len) {
     @autoreleasepool {
         g_host = host;
-        if (!on) {
+        NSString *all = len > 0 ? [[NSString alloc] initWithBytes:titles length:len encoding:NSUTF8StringEncoding] : nil;
+        NSArray<NSString *> *said = [all componentsSeparatedByString:@"\n"];
+        if (said.count != 3) {
             if (g_status) [NSStatusBar.systemStatusBar removeStatusItem:g_status];
             g_status = nil;
             return 1;
         }
-        if (g_status) return 1;
         g_menu_target = g_menu_target ?: [SanguineMenu new];
-        g_status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-        g_status.button.image = slice_image();
+        if (!g_status) {
+            g_status = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+            g_status.button.image = slice_image();
+        }
         NSMenu *menu = [NSMenu new];
-        NSArray *rows = @[@[@"Show Sanguine", @(ID_TOGGLE)], @[@"Settings…", @(ID_SETTINGS)], @[@"Quit Sanguine", @(ID_QUIT)]];
+        NSArray *rows = @[@[said[0], @(ID_TOGGLE)], @[said[1], @(ID_SETTINGS)], @[said[2], @(ID_QUIT)]];
         for (NSArray *row in rows) {
             if ([row[1] intValue] == ID_QUIT) [menu addItem:NSMenuItem.separatorItem];
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:row[0] action:@selector(send:) keyEquivalent:@""];

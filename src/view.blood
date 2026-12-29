@@ -91,7 +91,7 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
             v.row("field", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }) { mut v =>
                 // Only what can be clicked can hold the keyboard.
                 v.on_click(.Move(0))
-                v.describe_click_label("Press the keys to use")
+                v.describe_click_label(s.words.t("Press the keys to use"))
                 v.text("keys", if s.query.is_empty() { s.hint() } else { hotkey_label(s.query) }, v.style(words(19.0, ui.FACE_REGULAR, if s.query.is_empty() { p.quiet } else { p.ink })))
             }
             v.on_input() { move ev =>
@@ -173,7 +173,7 @@ priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
                 if !s.preview.is_none() && s.previewed == s.wants_preview() {
                     let (w, h) = fit(s.preview_w, s.preview_h, PANEL_W - 350.0 - 40.0, 280.0)
                     v.image_styled("picture", ui.Size { w, h }, s.preview, v.style(ui.Style { radius: 8.0 }))
-                    v.describe_image("Preview")
+                    v.describe_image(s.words.t("Preview"))
                 }
                 v.text_box("text", reading, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 19.0, ..ui.Font.sized(13.0, if s.mode is .Clips { ui.FACE_MONO } else { ui.FACE_REGULAR }) }, color: .Some(p.ink) }))
             }
@@ -186,7 +186,7 @@ priv fn draw_grid(s: State, p: Paint, mut v: ui.View<Msg>) {
     for n in s.top..lines_end(s.lines, s.top) {
         match s.lines[n] {
             .Heading(title) => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: HEADING_H }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-                v.text("group", title, v.style(words(12.0, ui.FACE_MEDIUM, p.quiet)))
+                v.text("group", s.words.t(title), v.style(words(12.0, ui.FACE_MEDIUM, p.quiet)))
                 v.describe_heading()
             }
             .Cells { from, to } => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: CELL_H } }) { mut v =>
@@ -266,7 +266,7 @@ priv fn draw_row(s: State, i: u64, narrow: bool, p: Paint, mut v: ui.View<Msg>) 
                 v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 17.0 }, note)
             }
         }
-        let side = if item.accessory.is_empty() { if narrow { "" } else { item.kind.label() } } else { item.accessory }
+        let side = if item.accessory.is_empty() { if narrow { "" } else { s.words.t(item.kind.label()) } } else { item.accessory }
         if !side.is_empty() { v.text("side", side, v.style(words(12.0, ui.FACE_REGULAR, p.quiet))) }
     }
 }
@@ -297,7 +297,7 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
             v.text_box("said", s.notice, .Fill, .Fixed { pt: 17.0 }, v.style(words(12.5, ui.FACE_REGULAR, p.ink)))
             v.describe_live_polite()
         } else {
-            v.text_box("said", s.count(), .Fill, .Fixed { pt: 17.0 }, quiet)
+            v.text_box("said", s.words.t(s.count()), .Fill, .Fixed { pt: 17.0 }, quiet)
         }
         let all = s.actions()
         if all.is_empty() { return }
@@ -307,7 +307,7 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
             v.rect("gap", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
             v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }) }) { mut v =>
                 v.on_click(.Actions)
-                v.text("name", "Actions", quiet)
+                v.text("name", s.words.t("Actions"), quiet)
                 cap("keys", "⌘K", p, mut v)
             }
         }
@@ -316,8 +316,8 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
 
 /// Names what is about to happen, so a second Return is never a guess.
 pub fn State.warning(s: State, a: Action) -> str {
-    let what = if a.title == "Run" && s.selected() is .Some(i) { i.title.clone() } else { a.title.clone() }
-    "$what? Press Return again, or Esc to leave it."
+    let what = if a.title == s.words.t("Run") && s.selected() is .Some(i) { i.title.clone() } else { a.title.clone() }
+    s.words.t("$what? Press Return again, or Esc to leave it.")
 }
 
 pub const PILL_W: f32 = 210.0

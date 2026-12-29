@@ -1,0 +1,141 @@
+namespace sanguine
+
+priv const LIGHTS: str = "#!/usr/bin/env python3\n\n# Required parameters:\n# @raycast.schemaVersion 1\n# @raycast.title Lights\n# @raycast.mode compact\n# @raycast.icon 💡\n# @raycast.packageName Home\n"
+
+priv fn read(text: str) -> Script {
+    match read_script("/s/home/lights.py", text, "/home/ada") {
+        .Some(.Ok(x)) => x.clone()
+        _ => Script { path: "", title: "not a script", shows: .Full, package: "", with: [], folder: "" }
+    }
+}
+
+priv fn why(text: str) -> str { if read_script("/s/x.sh", text, "/home/ada") is .Some(.Err(e)) { e.clone() } else { "" } }
+
+priv fn having(text: str, allowed: bool) -> State {
+    let s = State { paths: Paths.under("/home/ada") }
+    s.scripts = [read(text)]
+    if allowed { s.memory.trusted = [SCRIPTS_ALLOWED] }
+    s.rebuild()
+    s.reset()
+    s.shown = true
+    send(mut s, [.Typed("lights")])
+    s
+}
+
+priv fn enter() -> Msg { .Choose { other: false } }
+priv fn finish(mut s: State, ok: bool, out: str, err: str) { s.take(Done { tag: s.jobs[0].tag.clone(), ok, out: out.clone(), err: err.clone() }) }
+
+test "a script says what it is in the comments at its top" {
+    let x = read(LIGHTS)
+    assert x.title == "Lights" && x.package == "Home" && x.icon == "💡" && x.shows is .Compact
+    assert x.folder == "/s/home"
+    assert x.argv(["a b", "$$(x)"]) == ["/usr/bin/env", "python3", "/s/home/lights.py", "a b", "$$(x)"]
+    let js = read("#!/usr/bin/env node\n// @raycast.schemaVersion 1\n// @raycast.title T\n//@raycast.mode silent\n")
+    assert js.title == "T" && js.shows is .Silent && js.package == "home"
+}
+
+test "a file that isn't a script command is passed over, and one that means to be says what is missing" {
+    assert read_script("/s/x.sh", "#!/bin/sh\necho hi\n", "/home/ada") is .None
+    assert read_script("/s/x.ps1", "# @raycast.title T\n# @raycast.platform windows\n", "/home/ada") is .None
+    assert why("# @raycast.schemaVersion 1\n# @raycast.mode silent\n").contains("title")
+    assert why("# @raycast.schemaVersion 1\n# @raycast.title T\n").contains("mode")
+    assert why("# @raycast.title T\n# @raycast.mode silent\n").contains("schemaVersion")
+    assert why("# @raycast.schemaVersion 1\n# @raycast.title T\n# @raycast.mode loud\n").contains("mode has to be")
+    assert why("# @raycast.schemaVersion 1\n# @raycast.title T\n# @raycast.mode silent\n# @raycast.argument1 {oops}\n").contains("argument1")
+}
+
+test "a stray comma at the end of what it asks for is forgiven" {
+    let x = read("$LIGHTS# @raycast.argument1 { \"type\": \"text\", \"placeholder\": \"Room\", }\n")
+    assert x.asks.len() == 1 && x.asks[0].placeholder == "Room"
+}
+
+test "one that never refreshes is compact, and a folder of its own is found from home or beside it" {
+    let head = "# @raycast.schemaVersion 1\n# @raycast.title T\n# @raycast.mode inline\n"
+    assert read(head).shows is .Compact
+    assert read("$head# @raycast.refreshTime 1h\n").shows is .Inline
+    assert read("$head# @raycast.currentDirectoryPath ~\n").folder == "/home/ada"
+    assert read("$head# @raycast.currentDirectoryPath ~/Code\n").folder == "/home/ada/Code"
+    assert read("$head# @raycast.currentDirectoryPath lib\n").folder == "/s/home/lib"
+}
+
+test "no script runs until scripts have been allowed, once" {
+    let s = having(LIGHTS, false)
+    send(mut s, [enter()])
+    assert s.jobs.is_empty()
+    assert s.rows[0].title == "Let script commands run on this Mac?"
+    send(mut s, [enter()])
+    assert s.memory.trusted.contains(SCRIPTS_ALLOWED)
+    assert s.jobs.len() == 1
+    assert s.jobs[0].argv == ["/usr/bin/env", "python3", "/s/home/lights.py"]
+    assert s.jobs[0].folder == "/s/home"
+}
+
+test "a compact script's last line is shown, without its colors" {
+    let s = having(LIGHTS, true)
+    send(mut s, [enter()])
+    assert s.shown && s.waiting == 1
+    finish(mut s, true, "warming up\n\u{1b}[32mLights are on\u{1b}[0m\n\n", "")
+    assert s.notice == "Lights are on" && s.tone is .Good && s.waiting == 0
+}
+
+test "a failed script says its last line, even after the panel has closed" {
+    let s = having(LIGHTS.replace("compact", "silent"), true)
+    send(mut s, [enter()])
+    assert !s.shown && s.waiting == 0
+    finish(mut s, false, "trying\nNo bridge found\n", "")
+    assert s.errands.contains(.Show)
+    assert s.notice == "Lights didn't work. No bridge found"
+}
+
+test "a silent script's last line comes as a notification, and one that says nothing stays quiet" {
+    let s = having(LIGHTS.replace("compact", "silent"), true)
+    send(mut s, [enter()])
+    finish(mut s, true, "Lights are on\n", "")
+    assert s.jobs[1].argv == tell_argv("Lights", "Lights are on")
+    let t = having(LIGHTS.replace("compact", "silent"), true)
+    send(mut t, [enter()])
+    finish(mut t, true, "", "")
+    assert t.jobs.len() == 1
+}
+
+test "all of a full script's words are shown, unless someone has moved on" {
+    let s = having(LIGHTS.replace("compact", "fullOutput"), true)
+    send(mut s, [enter()])
+    assert s.rows[0].title == "One moment"
+    let early = s.jobs[0].tag.clone()
+    finish(mut s, true, "one\ntwo\n", "")
+    assert s.reading() == "one\ntwo"
+    assert s.rows[0].actions[0].does == (Do.Copy("one\ntwo"))
+    send(mut s, [.Escape])
+    s.take(Done { tag: early, ok: true, out: "late" })
+    assert s.mode is .Root
+}
+
+priv const ASKING: str = "# @raycast.argument1 { \"type\": \"text\", \"placeholder\": \"Room\", \"percentEncoded\": true }\n# @raycast.argument2 { \"type\": \"dropdown\", \"placeholder\": \"How bright\", \"data\": [{\"title\": \"Dim\", \"value\": \"10\"}, {\"title\": \"Full\", \"value\": \"100\"}] }\n# @raycast.argument3 { \"type\": \"text\", \"placeholder\": \"Color\", \"optional\": true }\n"
+
+test "a script asks for one thing at a time, and gets each as it was typed" {
+    let s = having("$LIGHTS$ASKING", true)
+    send(mut s, [enter()])
+    assert s.hint() == "Room" && s.jobs.is_empty()
+    send(mut s, [enter()])
+    assert s.tone is .Bad
+    send(mut s, [.Typed("front \"room\" & $$(x)"), enter()])
+    assert s.rows.len() == 2 && s.hint() == "How bright"
+    send(mut s, [.Typed("full"), enter()])
+    assert s.hint() == "Color"
+    send(mut s, [enter()])
+    assert s.jobs[0].argv[3..6].to_vec() == ["front%20%22room%22%20%26%20%24%28x%29", "100", ""]
+}
+
+test "one that needs confirmation asks twice" {
+    let s = having("$LIGHTS# @raycast.needsConfirmation true\n", true)
+    send(mut s, [enter()])
+    assert s.jobs.is_empty() && s.confirming is .Some(_)
+    send(mut s, [enter()])
+    assert s.jobs.len() == 1
+}
+
+test "terminal codes are left out of what is shown" {
+    assert plain_output("\u{1b}[1;31mred\u{1b}[0m \u{1b}]8;;http://x\u{7}link\u{1b}]8;;\u{7}\r\n") == "red link\n"
+    assert Shows.Inline.line("\n 21° \nmore") == "21°"
+}

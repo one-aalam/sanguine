@@ -1,0 +1,129 @@
+namespace sanguine
+
+priv const COMMIT: str = "0123456789abcdef0123456789abcdef01234567"
+priv const NEWER: str = "89abcdef0123456789abcdef0123456789abcdef"
+
+priv fn one(id: str, commit: str) -> Listed { Listed { id: id.clone(), name: "Tide Times", description: "When the river turns", author: "Ada", version: "1.0.0", git: "https://github.com/ada/sanguine-tides", commit: commit.clone() } }
+
+priv fn listing(all: Vec<Listed>) -> str { std.json.encode(Listing { extensions: all.clone() }) }
+
+priv fn opened(out: str, had: str) -> State {
+    let s = State { paths: Paths.under("/home/ada"), now: 1_798_459_200 }
+    if !had.is_empty() {
+        s.extensions = [Extension { id: "tides", folder: "/home/ada/.config/sanguine/extensions/tides", manifest: Manifest { name: "Tide Times", run: ["./main"], commands: [ExtCommand { id: "list", title: "Tides" }] } }]
+        if had != "their own" { s.memory.got.insert("tides", had.clone()) }
+    }
+    s.memory.trusted = ["tides"]
+    s.rebuild()
+    s.reset()
+    s.shown = true
+    send(mut s, [.Typed("browse extensions"), .Choose { other: false }])
+    s.take(Done { tag: .Tool { id: DIRECTORY, turn: s.turn }, ok: true, out: out.clone() })
+    s
+}
+
+
+test "the directory is only fetched when someone opens it, and over https" {
+    let s = opened(listing([one("tides", COMMIT)]), "")
+    assert s.jobs.len() == 1
+    assert s.jobs[0].argv[0] == "/usr/bin/curl"
+    assert s.jobs[0].argv.contains("=https")
+    assert s.jobs[0].argv[s.jobs[0].argv.len() - 1] == DIRECTORY_URL
+}
+
+test "a listed extension is installed at the exact commit that was listed" {
+    let s = opened(listing([one("tides", COMMIT)]), "")
+    assert s.rows[0].title == "Tide Times"
+    assert s.rows[0].detail.contains("Nothing in it runs until you allow it.")
+    s.jobs = []
+    send(mut s, [.Choose { other: false }])
+    assert s.jobs[0].tag == (Tag.Install { name: "tides", commit: COMMIT })
+    let argv = s.jobs[0].argv.clone()
+    assert argv[4..9].to_vec() == ["https://github.com/ada/sanguine-tides", COMMIT, "", "/home/ada/.config/sanguine/extensions/tides", ""]
+    s.take(Done { tag: .Install { name: "tides", commit: COMMIT }, ok: true })
+    assert s.memory.got.lookup("tides") == .Some(COMMIT)
+    // Something else may have had this name before, and been allowed.
+    assert !s.memory.trusted.contains("tides")
+}
+
+test "a newer listing offers an update, which asks twice and has to be allowed again" {
+    let s = opened(listing([one("a", COMMIT), one("tides", NEWER)]), COMMIT)
+    assert s.rows[0].id == "listed:tides"
+    assert s.rows[0].accessory == "Update"
+    s.jobs = []
+    send(mut s, [.Choose { other: false }])
+    assert s.jobs.is_empty()
+    send(mut s, [.Choose { other: false }])
+    assert s.jobs[0].argv[8] == FILES_TRASH
+    s.take(Done { tag: s.jobs[0].tag.clone(), ok: true })
+    assert !s.memory.trusted.contains("tides")
+    assert s.errands.contains(.Installed("tides"))
+}
+
+test "one that came some other way is never replaced from the directory" {
+    let s = opened(listing([one("tides", NEWER)]), "their own")
+    assert s.rows[0].accessory == "Installed"
+    assert s.rows[0].actions[0].title == "Show Its Commands"
+    s.jobs = []
+    s.rows = [Item.simple("x", "x", "", .Extension, .Symbol("x"), "Install", .GetListed(one("tides", NEWER)))]
+    send(mut s, [.Choose { other: false }])
+    assert s.jobs.is_empty()
+    assert s.tone is .Bad
+}
+
+test "a listing can't point outside its repository, at a branch, or anywhere but https" {
+    let ok = one("tides", COMMIT)
+    assert ok.trouble() == ""
+    for path in ["../x", "/etc", "a//b", "a/../b", ".git", "-x", "a\\b"] { let l = ok.clone(); l.path = path.clone(); assert l.trouble() != ""; assert get_argv(l, "/x", false) is .None }
+    for git in ["http://github.com/a/b", "git@github.com:a/b", "https://a@b.com/c", "https://github.com", "ext::sh -c x", "https://x.com/a b", "https://x.com/$$(x)"] { let l = ok.clone(); l.git = git.clone(); assert l.trouble() != "" }
+    for commit in ["main", "0123456", "0123456789ABCDEF0123456789abcdef01234567", ""] { let l = ok.clone(); l.commit = commit.clone(); assert l.trouble() != "" }
+    let l = ok.clone()
+    l.id = "../x"
+    assert l.trouble() != ""
+}
+
+test "a listing with trouble is left out, and the rest still show" {
+    let bad = one("bad", "main")
+    let (good, wrong) = read_listing(listing([bad, one("tides", COMMIT), one("Tides", COMMIT)]))
+    assert good.len() == 1
+    assert wrong.len() == 2
+    assert wrong[1].contains("same id")
+}
+
+test "a directory that can't be read says so" {
+    let s = opened("<html>", "")
+    assert s.rows[0].title == "The directory can't be read"
+    let t = opened("{\"extensions\":[]}", "")
+    assert t.rows[0].title == "Nothing is listed yet"
+}
+
+test "the check asks for a list in order, with everything a person decides by" {
+    let a = one("zebra", COMMIT)
+    let b = one("apple", COMMIT)
+    b.description = ""
+    let faults = listing_faults(listing([a, b]))
+    assert faults.len() == 2
+    assert listing_faults(listing([one("a", COMMIT), one("b", COMMIT)])).is_empty()
+}
+
+test "a directory of your own can be a file while you try it" {
+    let f = Facts { directory: "/x/list.json" }
+    assert directory_source(DIRECTORY, "", f) is .Some(s) && s.argv == ["/bin/cat", "/x/list.json"]
+    let g = Facts { directory: "http://x.com" }
+    assert directory_source(DIRECTORY, "", g) is .Some(s) && s.argv.is_empty()
+    assert directory_read(DIRECTORY, "", g)[0].title == "The directory's address isn't one"
+}
+
+test "an extension that goes to the Trash is a stranger if it comes back, and a linked folder is left alone" {
+    let s = opened(listing([one("tides", COMMIT)]), COMMIT)
+    send(mut s, [.Escape, .Typed("extensions"), .Choose { other: false }])
+    let row = s.rows.find({ r => r.id == "extension:tides" }) ?? { assert false; return }
+    let last = row.actions[row.actions.len() - 1].clone()
+    assert last.title == "Move to Trash" && last.confirm
+    s.take(Done { tag: .Moved { gone: ["/home/ada/.config/sanguine/extensions/tides"], now: "" }, ok: true })
+    assert s.extensions.is_empty() && s.memory.trusted.is_empty() && s.memory.got.is_empty()
+    let t = opened(listing([]), "their own")
+    t.extensions[0].linked = true
+    send(mut t, [.Escape, .Typed("extensions"), .Choose { other: false }])
+    assert !t.rows[0].actions.any({ a => a.does is .Trash(_) })
+}

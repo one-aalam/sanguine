@@ -69,6 +69,8 @@ pub struct Extension {
     pub missing: Vec<Need> = [],
     /// What its author could improve, found without running it.
     pub advice: Vec<Finding> = [],
+    /// Its folder is a link to somewhere else, as people have while making one.
+    pub linked: bool = false,
 }
 
 /// A folder that can't be used, and why.
