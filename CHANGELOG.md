@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0
+
 Doing more with what is already in front of you.
 
 - **Use What's Selected.** Select words in any app, and look them up, save them as a snippet, change their case, join their lines or count them. Select files in Finder, and copy their paths, rename one, open them or put them in the Trash. Give it a shortcut and it is one press away.
