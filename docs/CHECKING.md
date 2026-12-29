@@ -15,6 +15,11 @@ Copy the list into the release pull request, tick what works, and write what you
 - [ ] A changed shortcut works without a restart
 - [ ] Start at Login: log out and in. It is running, and the panel stayed closed
 
+**Finding files**
+- [ ] *Find Files* finds a file in iCloud Drive and one kept by an app there, such as Pages, and says *iCloud Drive/…*. Return opens it
+- [ ] Nothing from `~/Library` is listed otherwise, and a common word such as `report` still answers quickly
+- [ ] A file with an accent in its name is found with and without typing the accent
+
 **Words and the clipboard**
 - [ ] Paste a snippet into another app. What you had copied before is still on the clipboard
 - [ ] Clipboard History keeps text, a screenshot and a file from Finder, and pastes each one back

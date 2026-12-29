@@ -169,8 +169,8 @@ pub fn procs_read(id: str, out: str, _facts: Facts) -> Vec<Item> {
 /// Every word appears in the program's name or its app's, or it is the program's number.
 priv fn procs_matches(p: Proc, wanted: str) -> bool {
     if wanted.is_empty() || wanted == "${p.pid}" { return true }
-    let names = "${p.name} ${procs_last(p.app)} ${procs_last(p.comm)}".lower()
-    for word in wanted.lower().split(" ") { if !names.contains(word) { return false } }
+    let names = "${p.name} ${procs_last(p.app)} ${procs_last(p.comm)}"
+    for word in plain_letters(wanted.lower()).split(" ") { if !has_words(names, word) { return false } }
     true
 }
 

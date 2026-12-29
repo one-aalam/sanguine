@@ -38,6 +38,60 @@ test "the memory file can't grow without end" {
     assert m.used.lookup("id-699") is .Some(_)
 }
 
+test "picks are forgotten a few at a time, and the ones worth most are kept" {
+    let m = Memory {}
+    for i in 0..5 { m.note("daily", "d$i", 1_000_000) }
+    for i in 0..595 { m.note("once-$i", "q$i", i.to_i64()) }
+    assert m.picks.len() == 600
+    m.note("new", "a new search", 1_000_100)
+    assert m.picks.len() == 600
+    assert m.picks.lookup("a new search") == .Some("new")
+    assert m.picks.lookup("q0") is .None
+    assert m.picks.lookup("q1") == .Some("once-1")
+    for i in 0..500 { m.note("later-$i", "l$i", 1_000_200) }
+    assert m.picks.len() == 600
+    for i in 0..5 { assert m.picks.lookup("d$i") == .Some("daily") }
+    assert m.picks.lookup("l499") == .Some("later-499")
+}
+
+test "a new pick is kept even when everything else is used more" {
+    let m = Memory {}
+    for _again in 0..20 { m.note("daily", "", 1_000_000) }
+    for i in 0..600 { m.note("daily", "d$i", 1_000_000) }
+    m.note("rare", "something longer", 1_000_001)
+    assert m.picks.len() == 600
+    assert m.picks.lookup("something longer") == .Some("rare")
+}
+
+test "a memory file from an earlier version is read whole" {
+    let picks: Vec<str> = []
+    for i in 0..600 { picks.push("\"q$i\": \"app:/Applications/A$i.app\"") }
+    let text = """
+{
+  "version": 1,
+  "used": {"app:/Applications/A0.app": {"count": 3, "last": 1798459200}},
+  "picks": {${std.text.join(picks, ",\n")}},
+  "pins": ["command:clipboard"],
+  "trusted": ["ports"],
+  "emoji": ["🍊"],
+  "keep_clips": true,
+  "welcomed": true,
+  "timers": [{"id": 1, "label": "tea", "ends": 1798459300}]
+}
+"""
+    let m = std.json.decode<Memory>(text)?
+    assert m.picks.len() == 600
+    for i in 0..600 { assert m.picks.lookup("q$i") == .Some("app:/Applications/A$i.app") }
+    assert m.used.lookup("app:/Applications/A0.app") == .Some(Use { count: 3, last: 1798459200 })
+    assert m.pins == ["command:clipboard"] && m.trusted == ["ports"] && m.emoji == ["🍊"]
+    assert m.keep_clips && m.welcomed && m.timers.len() == 1
+    assert std.json.decode<Memory>(std.json.encode(m))? == m
+    // One more choice costs one old one, not all of them.
+    m.note("app:/Applications/B.app", "b", 1798459400)
+    assert m.picks.len() == 600
+    assert m.picks.lookup("q0") is .Some(_)
+}
+
 test "copying again moves a text up instead of repeating it" {
     let c = Clips {}
     assert c.add("one", 1, 10)

@@ -112,9 +112,20 @@ pub fn notify_argv(title: str, text: str) -> Vec<str> {
 }
 pub fn appearance_argv() -> Vec<str> { ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"] }
 
+/// Leaves out the home folder's Library, except what Finder shows as iCloud Drive: its own files,
+/// and the `Documents` folder of each app that keeps one there. Stops at 60, for `awk`.
+priv const FILES_SIFT: str = """
+BEGIN { library = ENVIRON["HOME"] "/Library/"; cloud = library "Mobile Documents/" }
+index($$0, library) == 1 {
+  if (index($$0, cloud) != 1) next
+  if (substr($$0, length(cloud) + 1) !~ "^(com~apple~CloudDocs|[^/]+/Documents)/.") next
+}
+{ print; if (++shown == 60) exit }
+"""
+
 /// Asks Spotlight for files by name. The words arrive as an argument and are never read as a script.
 pub fn files_argv(query: str) -> Vec<str> {
-    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null | /usr/bin/grep -v '/Library/' | /usr/bin/head -n 60", "find", query.clone()]
+    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null | /usr/bin/awk '$FILES_SIFT'", "find", query.clone()]
 }
 
 /// Copies an extension from Git into a new folder. Only `https:` addresses are taken.

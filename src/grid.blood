@@ -101,7 +101,7 @@ priv fn emoji_item(face: str, name: str, other: str) -> Item {
 /// Emoji whose name or nicknames have a word starting with each word typed. Names that start with
 /// what was typed come first. Empty when there is none.
 pub fn emoji_rows(query: str) -> Vec<Item> {
-    let typed = query.trim().lower()
+    let typed = plain_letters(query.trim().lower())
     let terms = typed.split(" ")
     let out: Vec<Item> = []
     let later: Vec<Item> = []
@@ -110,11 +110,12 @@ pub fn emoji_rows(query: str) -> Vec<Item> {
         let b = (try l.find_from("|", a + 1)).ok() ?? continue
         let name = l[a + 1..b].clone()
         let other = l[b + 1..l.len()].clone()
+        let plain = plain_letters(name)
         let fits = true
-        for t in terms { if !t.is_empty() && !starts_word(name, t) && !starts_word(other, t) { fits = false; break } }
+        for t in terms { if !t.is_empty() && !starts_word(plain, t) && !starts_word(other, t) { fits = false; break } }
         if !fits { continue }
         let item = emoji_item(l[0..a].clone(), name, other)
-        if typed.is_empty() || name.lower().starts_with(typed) { out.push(move item) } else { later.push(move item) }
+        if typed.is_empty() || plain.lower().starts_with(typed) { out.push(move item) } else { later.push(move item) }
     }
     out.append_move(move later)
     out

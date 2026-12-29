@@ -1,7 +1,7 @@
 /// The edge: opens the panel, reads and writes files, and carries out what the rules ask for.
 namespace sanguine
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.3.1"
 
 priv const HELP: str = """
 Sanguine, a calm launcher for the Mac.

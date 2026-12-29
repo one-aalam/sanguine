@@ -50,7 +50,7 @@ Breaking one needs the maintainer's yes, not only a passing gate.
 
 - **Typed words are arguments, never script.** Nothing a person types is joined into a shell line, AppleScript or an address without being encoded.
 - **Nothing goes online unasked.** A feature that sends anything says so on the row, waits for Return, and is listed in the README's privacy table.
-- **Private things stay put.** Clipboard history and snippet expansion are off until someone turns them on. Typed words, translations, passwords and addresses never reach the memory file or a log.
+- **Private things stay put.** Clipboard history and snippet expansion are off until someone turns them on. The memory file never leaves this Mac. Of what is typed, it keeps only the short text (24 bytes at most) used to find something in the main list, so the same letters find it again, and the names of running timers. Translations, reminders and made-up passwords never reach it, and nothing typed goes in a log.
 - **Losing something takes two presses.** Stopping a program or clearing a file sets `confirm: true`. Files go to the Trash, never `rm`.
 - **Every key stays quick.** A `x_now` function runs on each key: no lookups, no waiting. `src/speed.blood` measures it.
 - **Failure is written for a person.** Say what happened and what to do next. Never show nothing.

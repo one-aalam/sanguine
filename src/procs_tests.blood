@@ -167,3 +167,8 @@ test "no odd output about programs can stop the launcher" (seed: u64, mut t: std
         let _ = procs_read(id, "501\n 5 0.1 3 501 $text", Facts {})
     }
 }
+
+test "a program is found without the accents in its name, and with them" {
+    let list = "501\n  812  12.4 348160 501  /Applications/Café.app/Contents/MacOS/Café\n"
+    for typed in ["cafe", "Café", "cafe\u{301}"] { assert procs_read("kill:$typed", list, Facts {})[0].icon == .File("/Applications/Café.app") }
+}

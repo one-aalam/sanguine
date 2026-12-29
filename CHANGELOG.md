@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 0.3.1
+
+Fixes to finding things.
+
+- **It keeps to what you choose.** Pick Visual Studio Code after typing `code`, and it comes first the next time you type `code`, even if you also have Codex. A name typed out in full, such as `notes`, stays first until you use the other one more. An alias still beats both.
+- **It no longer forgets everything at once.** After 600 different searches, all your choices were dropped. Now only the least useful one makes way for a new one. What it has already learned is kept.
+- **Accents are optional.** `cafe` finds Café and `resume` finds Résumé Maker, in apps, settings, snippets, emoji and what you copied. Typing the accents still works.
+- **Finding files includes iCloud Drive**, which was left out, and says so: *iCloud Drive/Work*. Folders of your own called Library are searched too.
+
 ## 0.3.0
 
 The first version you can download. Until now you had to build it.

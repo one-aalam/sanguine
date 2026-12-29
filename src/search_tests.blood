@@ -248,3 +248,131 @@ test "a reply that isn't one, or says it failed, is told apart from no answer" {
     assert (try read_reply("{\"error\":\"Sign in first\"}")) == .Err(.Said { message: "Sign in first" })
     assert read_reply(" \n")? == Reply {}
 }
+
+/// Every match for `query`, best first, with what is known and any aliases.
+priv fn ranked(items: Vec<Item>, query: str, m: Memory, aliases: Map<str, str>) -> Vec<str> {
+    let matcher = fuzzy.Matcher.new(.Smart)
+    let out: Vec<str> = []
+    for h in rank(mut matcher, items, Asked { query: query.clone(), now: 1000 }, m, aliases, 50) { out.push(items[h.at].title.clone()) }
+    out
+}
+
+test "what was picked for these letters comes first, even when other names start with them" {
+    let none: Map<str, str> = Map.new()
+    for (typed, wanted, other) in [("code", "Visual Studio Code", "Codex"), ("ch", "Google Chrome", "Chess"), ("store", "App Store", "Store Kit")] {
+        let items: Vec<Item> = [app(other), app(wanted), app("Notes")]
+        assert ranked(items, typed, Memory {}, none) == [other.clone(), wanted.clone()]
+        let m = Memory {}
+        // The other one is opened far more, but never for these letters.
+        for _again in 0..40 { m.note("app:$other", "", 990) }
+        m.note("app:$wanted", typed, 990)
+        assert ranked(items, typed, m, none) == [wanted.clone(), other.clone()]
+    }
+}
+
+test "an alias still beats a pick, and a pick only counts for exactly what was typed" {
+    let items: Vec<Item> = [app("Codex"), app("Visual Studio Code"), app("Xcode")]
+    let m = Memory {}
+    for _again in 0..20 { m.note("app:Visual Studio Code", "code", 990) }
+    let aliases: Map<str, str> = Map.new()
+    aliases.insert("code", "app:Xcode")
+    let all = ranked(items, "code", m, aliases)
+    assert all == ["Xcode", "Visual Studio Code", "Codex"]
+    assert ranked(items, "cod", m, Map.new<str, str>())[0] == "Codex"
+}
+
+test "a whole name typed out keeps its place until the pick is what someone uses more" {
+    let items: Vec<Item> = [app("Notes"), app("Sticky Notes"), app("Notes Export")]
+    let none: Map<str, str> = Map.new()
+    let m = Memory {}
+    for _again in 0..3 { m.note("app:Notes", "notes", 900) }
+    m.note("app:Sticky Notes", "notes", 990)
+    assert ranked(items, "notes", m, none) == ["Notes", "Sticky Notes", "Notes Export"]
+    for _again in 0..2 { m.note("app:Sticky Notes", "notes", 990) }
+    assert ranked(items, "notes", m, none)[0] == "Notes"
+    m.note("app:Sticky Notes", "notes", 990)
+    assert ranked(items, "notes", m, none) == ["Sticky Notes", "Notes", "Notes Export"]
+    m.note("app:Notes", "notes", 995)
+    assert ranked(items, "notes", m, none)[0] == "Notes"
+}
+
+test "accents may be left out or typed, whichever way the name spells them" {
+    let whole: Vec<Item> = [app("Cafe\u{301}"), app("Re\u{301}sume\u{301} Maker"), app("Pokémon"), app("Übersicht"), app("Tiê\u{301}ng Việt"), app("Smørrebrød Łódź"), app("Straße")]
+    let parted: Vec<Item> = [app("Café"), app("Résumé Maker"), app("Poke\u{301}mon"), app("U\u{308}bersicht"), app("Tie\u{302}\u{301}ng Vie\u{323}\u{302}t"), app("Smørrebrød Ło\u{301}dz\u{301}"), app("Straße")]
+    for items in [whole, parted] {
+        for (typed, at) in [("cafe", 0u64), ("café", 0), ("cafe\u{301}", 0), ("CAFÉ", 0), ("resume", 1), ("résumé", 1), ("re\u{301}sume\u{301}", 1), ("resume maker", 1), ("rm", 1), ("pokemon", 2), ("ubersicht", 3), ("übersicht", 3), ("tieng viet", 4), ("smorrebrod", 5), ("lodz", 5), ("strasse", 6), ("straße", 6), ("reusme", 1)] {
+            assert found(items, typed) == [items[at].title.clone()]
+        }
+    }
+}
+
+test "of two names that differ only in accents, the one spelled as typed comes first" {
+    for names in [["Resume", "Résumé"], ["Résumé", "Resume"]] {
+        let items: Vec<Item> = [app(names[0]), app(names[1])]
+        assert found(items, "resume") == ["Resume", "Résumé"]
+        assert found(items, "résumé") == ["Résumé", "Resume"]
+    }
+}
+
+test "extra words, emoji and meanings are found without their accents too" {
+    let item = app("Lunch")
+    item.keywords = "Crème brûlée"
+    assert found([item], "brulee") == ["Lunch"]
+    assert emoji_rows("pinata")[0].title == emoji_rows("piñata")[0].title
+    assert emoji_rows("sao tome")[0].title.starts_with("São Tomé")
+    assert emoji_rows("são tomé")[0].title.starts_with("São Tomé")
+}
+
+test "only Latin letters lose their marks" {
+    assert plain_letters("Café Cafe\u{301} ÀÉÎõü Ñandú") == "Cafe Cafe AEIou Nandu"
+    assert plain_letters("Æon œuvre ẞß Ệ İı") == "AEon oeuvre SSss E Ii"
+    for text in ["", "plain", "हिन्दी की किताब", "फ़ोन", "Ελλάδα", "Ελλα\u{301}δα", "Йога", "Йога", "日本語 ガイド", "が", "한국어", "×÷«»", "\u{301}", "🇧🇷 1\u{20e3}", "ქართული"] { assert plain_letters(text) == text }
+}
+
+test "Hindi, Greek, Cyrillic and Japanese are told apart by their marks as before" {
+    let items: Vec<Item> = [app("की"), app("का"), app("Ελλάδα"), app("Йога"), app("ガイド"), app("カイト")]
+    assert found(items, "की") == ["की"]
+    assert found(items, "का") == ["का"]
+    assert found(items, "ελλάδα") == ["Ελλάδα"]
+    assert found(items, "йога") == ["Йога"]
+    assert found(items, "иога").is_empty()
+    assert found(items, "ガイ") == ["ガイド"]
+}
+
+test "files keep iCloud Drive and leave out the rest of the Library" {
+    let list = std.text.join(["/Users/you/Library/Caches/plan.db", "/Users/you/Library/Mobile Documents/com~apple~CloudDocs/Work/plan.txt", "/Users/you/Library/Mobile Documents/iCloud~com~apple~Pages/Documents/plan.pages", "/Users/you/Library/Mobile Documents/57T~net~chat~Chat/Accounts/plan.sqlite", "/Users/you/Documents/Library/plan of books.txt", "/Users/you/Documents/Cafe\u{301} \"plan\" $$HOME.txt"], "\n")
+    provide { std.sys.SystemProcess } {
+        let d = carry_out(Job { tag: .Appearance, argv: sifting(list) })
+        assert d.ok
+        assert d.out.trim().lines() == ["/Users/you/Library/Mobile Documents/com~apple~CloudDocs/Work/plan.txt", "/Users/you/Library/Mobile Documents/iCloud~com~apple~Pages/Documents/plan.pages", "/Users/you/Documents/Library/plan of books.txt", "/Users/you/Documents/Cafe\u{301} \"plan\" $$HOME.txt"]
+    }
+}
+
+test "files hidden away never use up the room for the ones shown" {
+    let list = "/Users/you/a.txt"
+    for i in 0..300 { list = "/Users/you/Library/x$i\n$list\n/Users/you/b$i.txt" }
+    provide { std.sys.SystemProcess } {
+        let d = carry_out(Job { tag: .Appearance, argv: sifting(list) })
+        assert d.ok
+        let lines = d.out.trim().lines()
+        assert lines.len() == 60
+        assert lines[0] == "/Users/you/a.txt"
+    }
+}
+
+/// The real search for files, with a list standing in for what Spotlight, which only a Mac has, would print.
+priv fn sifting(list: str) -> Vec<str> {
+    let argv = files_argv(list)
+    let asking = "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null"
+    let script = argv[2].replace(asking, "printf '%s\\n' \"$$1\"")
+    ["/usr/bin/env", "HOME=/Users/you", "/bin/sh", "-c", script, "find", list.clone()]
+}
+
+test "a file says where it is the way Finder does" {
+    let cloud = "/Users/you/Library/Mobile Documents"
+    for (path, wanted) in [("/Users/you/a.txt", "~"), ("/Users/you/Documents/a.txt", "~/Documents"), ("$cloud/com~apple~CloudDocs/a.txt", "iCloud Drive"), ("$cloud/com~apple~CloudDocs/Work/2026/a.txt", "iCloud Drive/Work/2026"), ("$cloud/iCloud~com~apple~Pages/Documents/a.pages", "iCloud Drive/Pages"), ("$cloud/iCloud~md~obsidian/Documents/Vault/a.md", "iCloud Drive/Obsidian/Vault"), ("/Users/younger/a.txt", "/Users/younger"), ("/Volumes/Disk/a.txt", "/Volumes/Disk")] {
+        let rows = file_items(path, "/Users/you")
+        assert rows[0].subtitle == wanted
+        assert rows[0].actions[0].does == .Open(path.clone())
+    }
+}

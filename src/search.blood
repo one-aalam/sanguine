@@ -8,9 +8,12 @@ pub struct Hit { pub at: u64, pub score: i64 }
 /// What someone has typed, and what is known about them.
 pub struct Asked { pub query: str, pub now: i64 }
 
-/// An alias or a remembered pick should win over any spelling, but not hide other matches.
+/// An alias wins over everything and a remembered pick over any spelling, but neither hides other
+/// matches. No spelling earns more than a few thousand points, so these can't be reached by one.
 priv const ALIAS_POINTS: i64 = 100_000
-priv const PICK_POINTS: i64 = 70
+priv const PICK_POINTS: i64 = 10_000
+/// A name typed out in full keeps its place above a pick that is used no more than it is.
+priv const WHOLE_POINTS: i64 = 20_000
 /// Taken from a match that needed a typo forgiven, so it comes after every ordinary one.
 priv const TYPO_POINTS: i64 = 50_000
 /// Longer words than this are not checked for typos.
@@ -19,23 +22,32 @@ priv const TYPO_LONGEST: u64 = 28
 /// The best `limit` items for `asked`, best first. Ties keep the order of `items`.
 pub fn rank(mut m: fuzzy.Matcher, items: [Item], asked: Asked, memory: Memory, aliases: Map<str, str>, limit: u64) -> Vec<Hit> {
     let hits: Vec<Hit> = []
-    let query = asked.query.trim().lower()
-    if query.is_empty() { return hits }
+    let typed = asked.query.trim().lower()
+    if typed.is_empty() { return hits }
+    let query = plain_letters(typed)
+    let accented = query != typed
     let terms = query.split(" ")
     terms.retain { t => !t.is_empty() }
-    let alias = aliases.lookup(query) ?? ""
-    let pick = memory.picks.lookup(query) ?? ""
+    let alias = aliases.lookup(typed) ?? ""
+    let pick = memory.picks.lookup(typed) ?? ""
+    let pick_uses = memory.uses(pick)
     // Whether something fits with no letter out of place. If so, nobody needs a guess.
     let sure = false
     for i in 0..items.len {
         let named = !alias.is_empty() && items[i].id == alias
         let score: i64 = 0
-        if score_item(mut m, items[i], query, terms) is .Some(found) {
+        let whole = false
+        if score_item(mut m, items[i], query, terms, accented) is .Some(found) {
             score = found.score
+            whole = found.whole
             if found.sure { sure = true }
         } else if !named { continue }
         if named { score += ALIAS_POINTS; sure = true }
-        if !pick.is_empty() && items[i].id == pick { score += PICK_POINTS }
+        if !pick.is_empty() {
+            let picked = items[i].id == pick
+            if picked { score += PICK_POINTS }
+            if whole && (picked || memory.uses(items[i].id) >= pick_uses) { score += WHOLE_POINTS }
+        }
         score += memory.warmth(items[i].id, asked.now)
         hits.push(Hit { at: i, score })
     }
@@ -45,34 +57,46 @@ pub fn rank(mut m: fuzzy.Matcher, items: [Item], asked: Asked, memory: Memory, a
     hits
 }
 
-/// How well something fits, and whether it does so without a stray letter.
+/// How well something fits, whether it does so without a stray letter, and whether its whole name
+/// was typed.
 @derive(Copy)
-priv struct Fit { score: i64, sure: bool }
+priv struct Fit { score: i64, sure: bool, whole: bool = false }
+
+/// Compares without accents. `accented` says whether what was typed had any: of two names that
+/// differ only in that, the one spelled as typed comes first.
+priv fn score_item(mut m: fuzzy.Matcher, item: Item, query: str, terms: Vec<str>, accented: bool) -> Option<Fit> {
+    // Most names have no accents, and those are compared where they are.
+    if !accented && !may_have_accents(item.title) && !may_have_accents(item.keywords) { return score_words(mut m, item.title, item.keywords, query, terms) }
+    let title = plain_letters(item.title)
+    let fit = score_words(mut m, title, plain_letters(item.keywords), query, terms) ?? { return .None }
+    if (title != item.title) != accented { fit.score -= 20 }
+    .Some(fit)
+}
 
 /// Every term must be found: loosely in the title, or as the start of a word in the keywords.
-priv fn score_item(mut m: fuzzy.Matcher, item: Item, query: str, terms: Vec<str>) -> Option<Fit> {
+priv fn score_words(mut m: fuzzy.Matcher, title: str, keywords: str, query: str, terms: Vec<str>) -> Option<Fit> {
     let total: i64 = 0
     let sure = true
     for term in terms {
-        let fit = score_term(mut m, item, term) ?? { return .None }
+        let fit = score_term(mut m, title, keywords, term) ?? { return .None }
         total += fit.score
         if !fit.sure { sure = false }
     }
-    let title = item.title.len().to_i64()
     // A whole or leading match is what people nearly always mean.
-    let plain = item.title.lower()
-    if plain == query { total += 60 } else if plain.starts_with(query) { total += 30 }
-    .Some(Fit { score: total * 4 - std.num.min(title, 60) / 4, sure })
+    let plain = title.lower()
+    let whole = plain == query
+    if whole { total += 60 } else if plain.starts_with(query) { total += 30 }
+    .Some(Fit { score: total * 4 - std.num.min(title.len().to_i64(), 60) / 4, sure, whole })
 }
 
 /// Letters scattered through a title are noise. Each run of matched letters should start a word;
 /// one run that doesn't is forgiven in longer terms, which is what a missed letter looks like.
-priv fn score_term(mut m: fuzzy.Matcher, item: Item, term: str) -> Option<Fit> {
-    if m.match_indices(term, item.title) is .Some(hit) {
-        let loose = loose_runs(item.title, hit.positions)
+priv fn score_term(mut m: fuzzy.Matcher, title: str, keywords: str, term: str) -> Option<Fit> {
+    if m.match_indices(term, title) is .Some(hit) {
+        let loose = loose_runs(title, hit.positions)
         if hit.score >= 0 && loose <= (if term.len() > 2 { 1 } else { 0 }) { return .Some(Fit { score: hit.score, sure: loose == 0 }) }
     }
-    if starts_word(item.keywords, term) { return .Some(Fit { score: term.len().to_i64() * 12, sure: true }) }
+    if starts_word(keywords, term) { return .Some(Fit { score: term.len().to_i64() * 12, sure: true }) }
     .None
 }
 
@@ -101,18 +125,26 @@ priv fn add_near_misses(mut m: fuzzy.Matcher, items: [Item], now: i64, terms: Ve
     let next: u64 = 0
     for i in 0..items.len {
         if next < ordinary && hits[next].at == i { next += 1; continue }
-        let total: i64 = 0
-        let all = for t in 0..terms.len() {
-            // A single term has already been looked for the ordinary way.
-            if terms.len() > 1 && score_term(mut m, items[i], terms[t]) is .Some(fit) { total += fit.score; continue }
-            let wrong = typos_in(items[i].title, terms[t], allowed[t]) ?? { break false }
-            total += terms[t].len().to_i64() * 12 - wrong.to_i64() * 20
-        } else { true }
-        if !all { continue }
-        let score = total * 4 - std.num.min(items[i].title.len().to_i64(), 60) / 4 - TYPO_POINTS + memory.warmth(items[i].id, now)
+        let near = if may_have_accents(items[i].title) || may_have_accents(items[i].keywords) {
+            near_miss(mut m, plain_letters(items[i].title), plain_letters(items[i].keywords), terms, allowed)
+        } else { near_miss(mut m, items[i].title, items[i].keywords, terms, allowed) }
+        let score = near ?? { continue }
+        score += memory.warmth(items[i].id, now)
         if !pick.is_empty() && items[i].id == pick { score += PICK_POINTS }
         hits.push(Hit { at: i, score })
     }
+}
+
+/// The points for a title that nearly has every term, or nothing if one is too far off.
+priv fn near_miss(mut m: fuzzy.Matcher, title: str, keywords: str, terms: Vec<str>, allowed: Vec<u64>) -> Option<i64> {
+    let total: i64 = 0
+    for t in 0..terms.len() {
+        // A single term has already been looked for the ordinary way.
+        if terms.len() > 1 && score_term(mut m, title, keywords, terms[t]) is .Some(fit) { total += fit.score; continue }
+        let wrong = typos_in(title, terms[t], allowed[t]) ?? { return .None }
+        total += terms[t].len().to_i64() * 12 - wrong.to_i64() * 20
+    }
+    .Some(total * 4 - std.num.min(title.len().to_i64(), 60) / 4 - TYPO_POINTS)
 }
 
 /// One wrong letter in a word of 4 or 5, two in a longer one, and none in anything shorter or in
@@ -202,6 +234,49 @@ priv fn same_letters(text: str, at: u64, term: str) -> bool {
         if low(text.byte(at + j)) != term.byte(j) { return false }
     }
     true
+}
+
+/// Whether `text` has `typed` somewhere in it, whatever the case or accents. `typed` is already
+/// lower case and plain.
+pub fn has_words(text: str, typed: str) -> bool {
+    let low = text.lower()
+    if may_have_accents(low) { plain_letters(low).contains(typed) } else { low.contains(typed) }
+}
+
+/// The plain letter for each one from U+00C0 to U+024F, and from U+1E00 to U+1EFF. A dot means it
+/// stays as it is, and a digit stands for one of `PLAIN_PAIRS`.
+priv const PLAIN_LATIN: str = "AAAAAA0CEEEEIIII.NOOOOO.OUUUUY.4aaaaaa1ceeeeiiii.nooooo.ouuuuy.yAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhHhIiIiIiIiIi..JjKk.LlLlLl..LlNnNnNn...OoOoOo23RrRrRrSsSsSsSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZz.................................Oo.............Uu............................AaIiOoUuUuUuUuUu.AaAa....GgKkOoOo..j...Gg..NnAa....AaAaEeEeIiIiOoOoRrRrUuUuSsTt..Hh......AaEeOoOoOoOoYy............................"
+priv const PLAIN_LATIN_MORE: str = "AaBbBbBbCcDdDdDdDdDdEeEeEeEeEeFfGgHhHhHhHhHhIiIiKkKkKkLlLlLlLlMmMmMmNnNnNnNnOoOoOoOoPpPpRrRrRrRrSsSsSsSsSsTtTtTtTtUuUuUuUuUuVvVvWwWwWwWwWwXxXxYyZzZzZzhtwy....5.AaAaAaAaAaAaAaAaAaAaAaAaEeEeEeEeEeEeEeEeIiIiOoOoOoOoOoOoOoOoOoOoOoOoUuUuUuUuUuUuUuYyYyYyYy......"
+priv const PLAIN_PAIRS: [str; 6] = ["AE", "ae", "OE", "oe", "ss", "SS"]
+
+/// Whether `text` could hold an accented Latin letter or a loose accent, told from the first byte
+/// of each letter alone. Hindi, Greek, Cyrillic, Chinese and Japanese never do.
+priv fn may_have_accents(text: str) -> bool {
+    if std.text.is_ascii(text) { return false }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if (b >= 0xC3 && b <= 0xC9) || b == 0xCC || b == 0xCD || b == 0xE1 { return true }
+    }
+    false
+}
+
+/// `text` with the accents taken off its Latin letters: `Café` becomes `Cafe`, whether é is one
+/// letter or an e and a mark, as it often is in file names. Every other script stays as it is,
+/// because there the marks can make another letter or word.
+pub fn plain_letters(text: str) -> str {
+    if !may_have_accents(text) { return text.clone() }
+    let out: str = ""
+    let latin = false
+    for c in text.chars() {
+        if c >= 0x300 && c <= 0x36F {
+            if !latin { out.push_char(c) }
+            continue
+        }
+        let plain: u8 = if c >= 0xC0 && c <= 0x24F { PLAIN_LATIN.byte((c - 0xC0).to_u64()) } else if c >= 0x1E00 && c <= 0x1EFF { PLAIN_LATIN_MORE.byte((c - 0x1E00).to_u64()) } else { '.' }
+        latin = plain != '.' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+        if plain == '.' { out.push_char(c) } else if plain <= '9' { out.push(PLAIN_PAIRS[(plain - '0').to_u64()]) } else { out.push_char(std.text.Char(plain.to_u32())) }
+    }
+    out
 }
 
 /// What to show before anything is typed: pinned first, then what is used most.

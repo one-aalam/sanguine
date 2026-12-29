@@ -17,9 +17,13 @@
 | Exchange rates are kept, not asked for as you type | Answers stay instant, work offline, and never tell anyone what you typed |
 | Translation waits for Return | Words leave the Mac only when someone means them to |
 | Snippet shortcuts start with a colon, and expansion is off at first | Watching what is typed should be someone's choice, and nothing should expand by accident |
+| What was picked for the same letters comes first, except above a whole name | One stray choice shouldn't stop `notes` from opening Notes. The whole name gives way once the pick is used more than it is. An alias settles it at once |
+| When there are too many picks, one is forgotten, by how much and how lately its thing is used | It needs nothing new in the memory file, so older files are read as they are |
+| Only Latin letters are compared without their accents | People leave those out when typing. In Hindi, Greek, Cyrillic and Japanese a mark can make another letter or word |
+| *Find Files* leaves out other disks | Each disk has to be asked in turn, and one that is asleep or holds backups could hold up or crowd out the files on this Mac. It is worth doing once it can be timed on a real one |
 | Timers sit below pinned things, and stopping one asks | What Return does on opening should never change under someone's hand |
 | Stopping programs and clearing files always asks | They can lose work. Files go to the Trash |
-| Only things always in the list are remembered | Typed words, reminders and translations stay out of the memory file |
+| Only things always in the list are remembered, with the short text that found them | Those letters are how it learns what someone means. They stay in `state/` on this Mac. Reminders, translations and made-up passwords are never kept |
 | No "free memory" button | macOS fills memory on purpose. Emptying it makes a Mac slower, so the list by memory is offered instead |
 | No volume for each app | It needs an audio driver, which is a lot to ask someone to install |
 | No automatic updates | Without a steady signature each update would lose people's permissions. Worth another look once releases are signed |

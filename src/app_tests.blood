@@ -563,3 +563,17 @@ test "the list of extensions names what is broken, what an answer got wrong, and
     send(mut none, [.Typed("extensions"), choose()])
     assert none.rows[0].actions[0].title == "Create Extension"
 }
+
+test "copied text is found without its accents, and with them" {
+    let s = fresh()
+    s.memory.keep_clips = true
+    let _ = s.clips.add("Meet at the Café", 1, 10)
+    let _ = s.clips.add("Cafe\u{301} menu", 2, 10)
+    let _ = s.clips.add("हिन्दी", 3, 10)
+    s.mode = .Clips
+    for (typed, many) in [("cafe", 2u64), ("café", 2), ("cafe\u{301}", 2), ("हिन्दी", 1)] {
+        s.query = typed.clone()
+        s.refresh()
+        assert s.rows.len() == many && s.rows[0].kind is .Clip
+    }
+}

@@ -110,7 +110,7 @@ pub fn countdown(seconds: i64) -> str {
     "${s / 3600}:${if m < 10 { "0" } else { "" }}$m:$two"
 }
 
-/// How many learned entries to keep, so the file never grows without end.
+/// How many learned entries to keep of each kind, so the file never grows without end.
 priv const MEMORY_LIMIT: u64 = 600
 
 /// Remembers that `id` was chosen after typing `query`.
@@ -118,9 +118,21 @@ pub fn Memory.note(mut m: Memory, id: str, query: str, now: i64) {
     let before = m.used.lookup(id) ?? Use {}
     m.used.insert(id.clone(), Use { count: before.count + 1, last: now })
     let typed = query.trim().lower()
-    if !typed.is_empty() && typed.len() <= 24 { m.picks.insert(typed, id.clone()) }
+    if !typed.is_empty() && typed.len() <= 24 { m.picks.insert(typed.clone(), id.clone()) }
     if m.used.len() > MEMORY_LIMIT { m.forget_oldest() }
-    if m.picks.len() > MEMORY_LIMIT { m.picks = Map.new() }
+    if m.picks.len() > MEMORY_LIMIT { m.forget_a_pick(typed, now) }
+}
+
+/// Lets go of one pick, but never the one just made: whichever leads to what is used least, then
+/// longest ago, and then the one with the most letters, as those are typed again least often.
+priv fn Memory.forget_a_pick(mut m: Memory, newest: str, now: i64) {
+    let gone: str = ""
+    let least: (i64, i64, i64) = (std.i64.MAX, 0, 0)
+    m.picks.for_each { typed, id =>
+        let worth = (m.warmth(id, now), (m.used.lookup(id) ?? Use {}).last, 0 - typed.len().to_i64())
+        if typed != newest && worth < least { least = worth; gone = typed.clone() }
+    }
+    let _ = m.picks.remove(gone)
 }
 
 priv fn Memory.forget_oldest(mut m: Memory) {
@@ -129,6 +141,9 @@ priv fn Memory.forget_oldest(mut m: Memory) {
     m.used.for_each { id, u => if u.last < at { at = u.last; oldest = id.clone() } }
     let _ = m.used.remove(oldest)
 }
+
+/// How many times something was chosen.
+pub fn Memory.uses(m: Memory, id: str) -> u64 { (m.used.lookup(id) ?? Use {}).count }
 
 /// Points earned by use: many visits count for more, and old ones fade over weeks.
 pub fn Memory.warmth(m: Memory, id: str, now: i64) -> i64 {

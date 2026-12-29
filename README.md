@@ -8,7 +8,7 @@ A calm, quick launcher for the Mac. Press Option-Space, type a few letters, pres
 
 ## What it does
 
-- **Opens things.** Apps, files, settings pages and web addresses. It learns which one you mean, forgives slips (`soptify`) and knows what apps are for (`music`).
+- **Opens things.** Apps, files, settings pages and web addresses. It learns which one you mean, forgives slips (`soptify`) and missing accents (`cafe`), and knows what apps are for (`music`).
 - **Finds what's already open.** Windows, browser tabs, bookmarks, history, and every menu item of the app in front.
 - **Answers.** `18% of 4,250`, `$100 in eur`, `5 ft 11 in in cm`, `time in tokyo`, `30 days from now`, `255 in hex`, `#818cf8`. Return copies the answer.
 - **Keeps what you copy.** Text, links, pictures and files, with a preview. Off until you turn it on.
@@ -73,7 +73,7 @@ Everything is plain JSON in `~/.config/sanguine`. Copy the folder to take it all
 | `snippets.json` | your snippets |
 | `themes/` | themes you add ([how to make one](docs/THEMES.md)) |
 | `extensions/` | extensions you add ([how to make one](docs/EXTENSIONS.md)) |
-| `state/` | what it has learned, running timers, exchange rates, and what you copied if you turned that on |
+| `state/` | what it has learned (what you open, and the letters you typed to find it), running timers, exchange rates, and what you copied if you turned that on |
 
 *Share Settings Between Macs* moves the first three into iCloud Drive. `state/` always stays on this Mac.
 
@@ -101,6 +101,7 @@ Clipboard history stays on your Mac, skips what password managers mark as secret
 - An extension can do anything you can. Only allow ones you trust.
 - macOS doesn't let apps switch Focus on. `dnd 2 hours` runs a Shortcut you make once, called *Sanguine Focus*, which receives the number of minutes.
 - Brightness moves in the 16 steps your keyboard has, on the built-in screen.
+- *Find Files* looks in your home folder and iCloud Drive, not on other disks.
 - There is no volume for each app, no "free memory" button, and no automatic updates. [The decisions](docs/DECISIONS.md) say why.
 
 ## Joining in

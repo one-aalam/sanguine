@@ -350,7 +350,7 @@ pub fn State.refresh(mut s: State) {
     s.lines = []
     match s.mode.clone() {
         .Root => rows = s.root_rows()
-        .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.found.clone() }
+        .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder and iCloud Drive", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.found.clone() }
         .Clips => rows = s.clip_rows()
         .Emoji => { let (found, sections) = emoji_grid(s.query, s.memory.emoji); if found[0].kind is .Emoji { s.lines = grid_lines(found.len(), sections) }; rows = move found }
         .Snippets => rows = s.snippet_rows()
@@ -482,10 +482,10 @@ priv fn State.clip_rows(mut s: State) -> Vec<Item> {
     if !s.memory.keep_clips {
         return [Item.simple("clips:on", "Turn on clipboard history", "What you copy is kept on this Mac only. Passwords marked as private are skipped.", .Note, .Symbol("doc.on.clipboard"), "Turn On", .KeepClips(true))]
     }
-    let typed = s.query.trim().lower()
+    let typed = plain_letters(s.query.trim().lower())
     let out: Vec<Item> = []
     for c in s.clips.items {
-        if !typed.is_empty() && !c.text.lower().contains(typed) { continue }
+        if !typed.is_empty() && !has_words(c.text, typed) { continue }
         let link = c.picture.is_empty() && c.files.is_empty() && is_web_or_app_link(c.text) && !c.text.contains(" ") && !c.text.contains("\n")
         let item = if !c.picture.is_empty() {
             Item.simple("clip:${out.len()}", c.text, "", .Clip, .Symbol("photo"), "Paste", .PutPicture { path: c.picture.clone(), paste: true })
@@ -866,7 +866,8 @@ priv fn State.act(mut s: State, move a: Action) {
     }
     s.confirming = .None
     let item = s.selected()
-    // Only things that are always there are remembered, so typed words never end up in the file.
+    // Only things that are always there are remembered, with the short text that found them.
+    // Reminders, translations and made-up passwords never end up in the file.
     if s.mode is .Root && item is .Some(i) && s.catalog.any({ c => c.id == i.id }) && !(a.does is .TogglePin(_) | .RemoveAlias(_) | .Fill(_)) {
         s.memory.note(i.id, s.query, s.now)
         s.errands.push(.SaveMemory)
@@ -1255,13 +1256,32 @@ pub fn file_items(out: str, home: str) -> Vec<Item> {
         let path = l.clone()
         let slash: u64 = 0
         for i in 0..path.len() { if path.byte(i) == '/' { slash = i } }
-        let folder = path[0..slash].clone()
-        if folder.starts_with(home) { folder = "~${folder[home.len()..folder.len()]}" }
+        let folder = folder_shown(path[0..slash].clone(), home)
         rows.push(Item.simple("file:$path", path[slash + 1..path.len()].clone(), folder, .File, .File(path.clone()), "Open", .Open(path.clone()))
             .also("Show in Finder", "folder", .Reveal(path.clone()))
             .also("Copy Path", "doc.on.doc", .Copy(path.clone())))
     }
     rows
+}
+
+/// A folder the way Finder names it. In iCloud Drive each app's own folder goes by the app's name:
+/// `iCloud~com~apple~Pages/Documents` is Pages.
+priv fn folder_shown(folder: str, home: str) -> str {
+    let cloud = "$home/Library/Mobile Documents/"
+    if folder.starts_with(cloud) {
+        let inside = folder[cloud.len()..folder.len()].clone()
+        let cut = (try inside.find("/")).ok() ?? inside.len()
+        let owner = inside[0..cut].clone()
+        let rest = inside[cut..inside.len()].clone()
+        if owner == "com~apple~CloudDocs" { return "iCloud Drive$rest" }
+        if rest == "/Documents" || rest.starts_with("/Documents/") {
+            let parts = owner.split("~")
+            let app = parts[parts.len() - 1].clone()
+            if !app.is_empty() && app.byte(0) < 128 { app = "${app[0..1].upper()}${app[1..app.len()]}" }
+            return "iCloud Drive/$app${rest[10..rest.len()]}"
+        }
+    }
+    if folder == home || folder.starts_with("$home/") { "~${folder[home.len()..folder.len()]}" } else { folder.clone() }
 }
 
 priv fn letters_in(text: str) -> u64 {
