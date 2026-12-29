@@ -64,6 +64,13 @@ pub fn Words.t(w: Words, text: str) -> str {
     text.clone()
 }
 
+/// Where something is in a list, such as `2 of 8`.
+pub fn Words.of(w: Words, at: u64, all: u64) -> str {
+    let said = "Row $at of $all"
+    let out = w.t(said)
+    if out == said { "$at of $all" } else { out }
+}
+
 /// Whether there are words for `text`.
 pub fn Words.knows(w: Words, text: str) -> bool {
     if w.exact.contains(text) { return true }

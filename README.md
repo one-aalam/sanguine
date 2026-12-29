@@ -24,6 +24,8 @@ A calm, quick launcher for the Mac. Press Option-Space, type a few letters, pres
 - **Runs your scripts.** Raycast's [script commands](docs/SCRIPTS.md) work as they are, without Raycast.
 - **Speaks your language.** Spanish, French, German, Brazilian Portuguese, Hindi and Japanese, besides English. The translations are [first drafts](docs/LANGUAGES.md) and would love a reader.
 
+On an M2 Pro, the results for each key are worked out in well under a millisecond. [Check it on your own Mac](docs/SPEED.md).
+
 ## Get it
 
 You need an Apple silicon Mac with macOS 15 or later.

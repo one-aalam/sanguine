@@ -1,7 +1,36 @@
-/// Times what happens on each key, with no extensions and with two hundred.
+/// Times what happens on each key, for anyone who wants to check. It uses made-up apps and
+/// extensions, reads none of the person's files, opens no window and never goes online.
+/// `docs/SPEED.md` says what is measured and what isn't.
 ///
-///   blood run --release sanguine.speed.main
+///   sanguine speed        from the app
+///   sh dev/speed.sh       from the source
 namespace sanguine.speed
+
+/// Times each word is typed, after a first few that aren't counted.
+priv const ROUNDS: u64 = 200
+priv const WARM_UP: u64 = 10
+
+/// One refresh of a 120 Hz screen, in nanoseconds: the shortest time anyone could see.
+priv const REFRESH: u64 = 8_333_333
+
+/// What a row of the results says, worked out from every time that was taken.
+@derive(Eq, Show)
+pub struct Timing { pub keys: u64, pub half: u64, pub most: u64, pub worst: u64 }
+
+/// Half of keys were at least as quick as `half`, and 99 in 100 as quick as `most`.
+pub fn summed(move times: Vec<u64>) -> Timing {
+    if times.is_empty() { return Timing { keys: 0, half: 0, most: 0, worst: 0 } }
+    times.sort()
+    let n = times.len()
+    Timing { keys: n, half: times[(n - 1) / 2], most: times[(n * 99 + 99) / 100 - 1], worst: times[n - 1] }
+}
+
+/// `0.42 ms`, rounded up so it never flatters.
+pub fn in_ms(ns: u64) -> str {
+    let hundredths = (ns + 9_999) / 10_000
+    let rest = hundredths % 100
+    "${hundredths / 100}.${if rest < 10 { "0" } else { "" }}$rest ms"
+}
 
 priv fn state_with(extensions: u64) -> sanguine.State {
     let s = sanguine.State { paths: sanguine.Paths.under("/Users/you"), now: 1_798_459_200 }
@@ -13,39 +42,59 @@ priv fn state_with(extensions: u64) -> sanguine.State {
         for j in 0..5u64 { commands.push(sanguine.ExtCommand { id: "c$j", title: "${second[(i + j) % 10]} Tool $i ${first[(i * j) % 10]}", keywords: "alpha beta gamma" }) }
         s.extensions.push(sanguine.Extension { id: "e$i", folder: "/x", manifest: sanguine.Manifest { name: "Extension $i", run: ["./x"], commands } })
     }
+    s.shown = true
     s.rebuild()
     s.reset()
     s
 }
 
-pub fn main() -> u8 needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
-    for extensions in [0u64, 200] {
-        let s = state_with(extensions)
-        let times: Vec<u64> = []
-        for _round in 0..40 {
-            for typed in ["s", "st", "stu", "stud", "studio", "vis stu", "note", "12*3", "xyzzy", ""] {
-                let cmds = ui.Cmds.new<sanguine.Msg>()
-                let from = std.sys.Clock.now()
-                sanguine.on(mut s, .Typed(typed.clone()), mut cmds)
-                times.push(std.sys.Clock.now() - from)
-            }
-        }
-        times.sort()
-        std.sys.Stdio.write_out("$extensions extensions, ${s.catalog.len()} things to search: half of keys under ${times[times.len() / 2] / 1000} µs, 99 in 100 under ${times[times.len() * 99 / 100] / 1000} µs\n")?
-    }
-    // Opening the emoji grid, which lists every one of them, and searching it.
-    let s = state_with(0)
+/// Types each of `words` over and over. Everything the panel works out on a key is counted: the
+/// answers, the search, the order, and what VoiceOver would be told.
+priv fn time_keys(mut s: sanguine.State, words: [str], emoji: bool) -> Timing needs { std.sys.Clock } {
     let times: Vec<u64> = []
-    for _round in 0..60 {
-        for typed in ["", "h", "heart", ""] {
-            s.mode = .Emoji
+    for round in 0..ROUNDS + WARM_UP {
+        for typed in words {
+            if emoji { s.mode = .Emoji }
             let cmds = ui.Cmds.new<sanguine.Msg>()
             let from = std.sys.Clock.now()
             sanguine.on(mut s, .Typed(typed.clone()), mut cmds)
-            times.push(std.sys.Clock.now() - from)
+            let _ = s.speak(from)
+            let took = std.sys.Clock.now() - from
+            if round >= WARM_UP { times.push(took) }
+            // What a key asks other programs for is left undone, and mustn't pile up.
+            s.jobs.clear()
+            s.errands.clear()
         }
     }
-    times.sort()
-    std.sys.Stdio.write_out("the emoji grid: half of keys under ${times[times.len() / 2] / 1000} µs, 99 in 100 under ${times[times.len() * 99 / 100] / 1000} µs\n")?
-    0
+    summed(move times)
 }
+
+priv const TYPED: [str; 10] = ["s", "st", "stu", "stud", "studio", "vis stu", "note", "12*3", "xyzzy", ""]
+
+priv fn line(what: str, things: u64, t: Timing) -> str {
+    "$what\n  $things things to search, ${t.keys} keys\n  half within ${in_ms(t.half)}, 99 in 100 within ${in_ms(t.most)}, slowest ${in_ms(t.worst)}\n\n"
+}
+
+/// Runs the whole test and prints it. Returns 0 when 99 in 100 keys fit in one screen refresh.
+pub fn run() -> u8 needs { std.sys.Clock, std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_out("Sanguine ${sanguine.VERSION}: from a key to the rows being worked out.\nMade-up apps and extensions. None of your files, no window, nothing online.\n\n")
+    let slowest: u64 = 0
+    for extensions in [0u64, 200] {
+        let s = state_with(extensions)
+        let t = time_keys(mut s, TYPED, false)
+        slowest = std.num.max(slowest, t.most)
+        let _ = try std.sys.Stdio.write_out(line(if extensions == 0 { "300 apps, no extensions" } else { "300 apps, $extensions extensions" }, s.catalog.len(), t))
+    }
+    let s = state_with(0)
+    let t = time_keys(mut s, ["", "h", "heart", ""], true)
+    slowest = std.num.max(slowest, t.most)
+    s.mode = .Emoji
+    s.query = ""
+    s.refresh()
+    let _ = try std.sys.Stdio.write_out(line("The emoji grid", s.rows.len(), t))
+    let fits = slowest < REFRESH
+    let _ = try std.sys.Stdio.write_out("One refresh of a 120 Hz screen is 8.33 ms. ${if fits { "99 in 100 keys fit in one, everywhere above." } else { "Not everything above fits in one." }}\n")
+    if fits { 0 } else { 1 }
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Stdio } { run() }

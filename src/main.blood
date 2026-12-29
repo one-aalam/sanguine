@@ -1,7 +1,7 @@
 /// The edge: opens the panel, reads and writes files, and carries out what the rules ask for.
 namespace sanguine
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.5.0"
 
 priv const HELP: str = """
 Sanguine, a calm launcher for the Mac.
@@ -11,6 +11,7 @@ Sanguine, a calm launcher for the Mac.
   sanguine --check     read your settings, themes and extensions, and report mistakes
   sanguine check DIR   hold one extension to the standard; --run also tries it out
   sanguine check --directory FILE   look for mistakes in a directory of extensions
+  sanguine speed       time how long a key takes on this Mac; nothing goes online
   sanguine --version   print the version
 
 Your files are in ~/.config/sanguine.
@@ -224,6 +225,8 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     let args = std.os.args()
     if args.contains("--version") { let _ = try std.sys.Stdio.write_out("sanguine $VERSION\n"); return 0 }
     if args.contains("--help") || args.contains("-h") { let _ = try std.sys.Stdio.write_out(HELP); return 0 }
+
+    if args.get_view(0) is .Some(first) && first == "speed" { return sanguine.speed.run() }
 
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { std.sys.Stdio.eprintln("Sanguine needs to know your home folder, and HOME isn't set."); return 1 }

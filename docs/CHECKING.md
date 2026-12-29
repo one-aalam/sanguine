@@ -53,13 +53,13 @@ Copy the list into the release pull request, tick what works, and write what you
 - [ ] ⌘K says the first action, arrows say the others, and *Empty Trash* says its question before anything happens
 - [ ] A message at the foot is said, good or bad. A running timer isn't read out every second
 - [ ] With VoiceOver's own cursor, the rows are inside *Results*, the chosen one is said to be selected, each emoji has its name, and VO-Space chooses a row
+- [ ] With another language chosen, the rows and *2 of 8* are said in it, in a voice that suits it
 - [ ] All of this also works when the panel is opened over another app, not only over Finder
 
 **Extensions**
 - [ ] *Create Extension*, then Return: it works. In its folder, `sanguine check . --run` asks only for a description and an author
 - [ ] Take a comma out of its extension.json and reload: *Extensions* says which line
 - [ ] `sanguine check --run` on *Ports* has nothing to fix, and stopping a program asks twice
-
 - [ ] *Browse Extensions* lists some. Install *Busy Programs*, allow it, and it works. The list then says *Installed*
 - [ ] In *Extensions*, move it to the Trash (it asks). It is gone from the list, and *Put Back* in Finder works
 - [ ] With Wi-Fi off, *Browse Extensions* says what to do

@@ -32,6 +32,19 @@ test "opening the panel says the first thing Return would open" {
     assert s.speak(2) is .None
 }
 
+test "with another language chosen, VoiceOver is given its words" {
+    let s = voiced()
+    s.languages = built_in_languages()
+    s.config.language = "fr"
+    s.use_language()
+    s.rebuild()
+    s.reset()
+    s.shown = true
+    let first = s.speak(1) ?? Speech { text: "", now: true }
+    assert first.text.starts_with("Historique du presse-papiers, ") && first.text.ends_with(", 1 sur 8")
+    assert heard(s).any({ l => l.ends_with("Résultats") })
+}
+
 test "each arrow says the row it reaches, at once" {
     let s = voiced()
     let _ = s.speak(1)

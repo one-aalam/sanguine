@@ -65,13 +65,13 @@ pub fn State.voice_words(s: State) -> str {
     if s.confirming is .Some(a) { return s.warning(a) }
     if s.menu {
         let all = s.actions()
-        return if all.get_cloned(s.menu_at) is .Some(a) { "${a.title}, ${s.menu_at + 1} of ${all.len()}" } else { "" }
+        return if all.get_cloned(s.menu_at) is .Some(a) { "${a.title}, ${s.words.of(s.menu_at + 1, all.len())}" } else { "" }
     }
     let row = s.rows.get_cloned(s.at) ?? { return "" }
     let parts: Vec<str> = [row.title.clone(), row.subtitle.clone()]
     // The foot of an emoji says its name, and nobody needs to hear that each one is an emoji.
-    if !(row.kind is .Emoji) { parts.push(if row.accessory.is_empty() { row.kind.label() } else { row.accessory.clone() }) }
-    if s.rows.len() > 1 { parts.push("${s.at + 1} of ${s.rows.len()}") }
+    if !(row.kind is .Emoji) { parts.push(if row.accessory.is_empty() { s.words.t(row.kind.label()) } else { row.accessory.clone() }) }
+    if s.rows.len() > 1 { parts.push(s.words.of(s.at + 1, s.rows.len())) }
     parts.retain { p => !p.is_empty() }
     std.text.join(parts, ", ")
 }

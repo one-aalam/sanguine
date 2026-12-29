@@ -21,7 +21,7 @@ jobs       runs another program to its end            needs Process
 native     what macOS keeps for native code, in native/        needs Mac
 main       the loop: window, errands, jobs
 gallery    draws every screen to a picture
-speed      times a keystroke
+speed      times a keystroke; see SPEED.md
 ```
 
 One turn of the loop:

@@ -87,7 +87,7 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
                 v.on_click(.Erase)
                 v.icon("back", "chevron.left", ui.Size { w: 10.0, h: 12.0 }, ui.IconSpec { weight: 2, pt_size: 10.0, tint: .Color { color: p.quiet } })
                 v.text("name", place, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)))
-                unseen("Go Back", mut v)
+                unseen(s.words.t("Go Back"), mut v)
             }
         }
         if s.recording() {
@@ -159,7 +159,7 @@ priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill, w: .Fill }) { mut v =>
         let reading = s.reading()
         v.col("list", ui.Box { w: if reading.is_empty() { .Fill } else { .Fixed { pt: 350.0 } }, h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 8.0 } }) { mut v =>
-            v.describe(0, "Results")
+            v.describe(0, s.words.t("Results"))
             if s.is_grid() {
                 draw_grid(s, p, mut v)
             } else {
@@ -392,7 +392,7 @@ priv fn draw_menu(s: State, p: Paint, mut v: ui.View<Msg>) {
         let card = v.style(ui.Style { bg: .Some(p.lifted), radius: 12.0, border_w: 1.0, border: .Some(p.line), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.45 } else { 0.18 }, fade_enter: true, overlay: true, blocks_input: false })
         v.col("card", ui.Box { w: .Fixed { pt: 300.0 }, h: .Hug, gap: 1.0, pad: ui.Insets.all(6.0), style: card }) { mut v =>
             v.describe_dialog()
-            v.describe(0, "Actions")
+            v.describe(0, s.words.t("Actions"))
             for i in 0..all.len() {
                 let chosen = i == s.menu_at
                 let look = v.style(ui.Style { radius: 8.0, bg: .Some(if chosen { p.selected } else { ui.Color.clear() }), hover_bg: .Some(if chosen { p.selected } else { p.hover }), overlay: true, blocks_input: false })
