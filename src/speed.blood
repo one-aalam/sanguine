@@ -33,5 +33,19 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Stdio } fails { std.sys.IoErr
         times.sort()
         std.sys.Stdio.write_out("$extensions extensions, ${s.catalog.len()} things to search: half of keys under ${times[times.len() / 2] / 1000} µs, 99 in 100 under ${times[times.len() * 99 / 100] / 1000} µs\n")?
     }
+    // Opening the emoji grid, which lists every one of them, and searching it.
+    let s = state_with(0)
+    let times: Vec<u64> = []
+    for _round in 0..60 {
+        for typed in ["", "h", "heart", ""] {
+            s.mode = .Emoji
+            let cmds = ui.Cmds.new<sanguine.Msg>()
+            let from = std.sys.Clock.now()
+            sanguine.on(mut s, .Typed(typed.clone()), mut cmds)
+            times.push(std.sys.Clock.now() - from)
+        }
+    }
+    times.sort()
+    std.sys.Stdio.write_out("the emoji grid: half of keys under ${times[times.len() / 2] / 1000} µs, 99 in 100 under ${times[times.len() * 99 / 100] / 1000} µs\n")?
     0
 }

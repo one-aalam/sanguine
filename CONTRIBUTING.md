@@ -5,7 +5,7 @@ Thank you for looking. Small, finished things are the most welcome.
 **A first change you can finish in an evening**
 
 - A theme: one JSON file in `examples/themes`. See [docs/THEMES.md](docs/THEMES.md).
-- An extension: a folder in `examples/extensions`. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+- An extension: a folder in `examples/extensions`. See [docs/EXTENSIONS.md](docs/EXTENSIONS.md). The gate holds it to the strict check.
 - A unit or a settings page: one line in `src/calc.blood` or `src/builtin.blood`, and a line in its test.
 
 **Setting up**

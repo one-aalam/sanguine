@@ -90,6 +90,8 @@ pub struct Memory {
     pub pins: Vec<str> = [],
     /// Extensions allowed to run.
     pub trusted: Vec<str> = [],
+    /// The emoji used last, newest first.
+    pub emoji: Vec<str> = [],
     pub keep_clips: bool = false,
     pub welcomed: bool = false,
     pub timers: Vec<Running> = [],
@@ -138,6 +140,13 @@ pub fn Memory.warmth(m: Memory, id: str, now: i64) -> i64 {
 }
 
 pub fn Memory.is_pinned(m: Memory, id: str) -> bool { m.pins.contains(id) }
+
+/// Puts an emoji first among the ones used last. One line of the grid is kept.
+pub fn Memory.used_emoji(mut m: Memory, face: str) {
+    m.emoji.retain { e => e != face }
+    let _ = try m.emoji.insert(0, face.clone())
+    m.emoji.truncate(COLUMNS)
+}
 
 pub fn Memory.toggle_pin(mut m: Memory, id: str) {
     if m.pins.contains(id) { m.pins.retain { p => p != id } } else { m.pins.push(id.clone()) }

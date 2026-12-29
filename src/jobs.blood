@@ -60,6 +60,15 @@ pub fn work(jobs: std.sync.Channel<Job>, done: std.sync.Channel<Done>) needs { s
     }
 }
 
+/// The line of a program's complaint that says what happened. Python puts it last.
+pub fn complaint(err: str) -> str {
+    if !err.trim().starts_with("Traceback") { return first_line(err) }
+    let lines = err.trim().lines()
+    let last: str = ""
+    for l in lines { if !l.trim().is_empty() { last = l.clone() } }
+    first_line(last)
+}
+
 /// One line of an error message, short enough for the foot of the panel.
 pub fn first_line(text: str) -> str {
     for l in text.trim().lines() {

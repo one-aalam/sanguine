@@ -1,0 +1,134 @@
+namespace sanguine
+
+priv fn rules_in(all: Vec<Finding>) -> str {
+    let out: Vec<str> = []
+    for f in all { if !out.contains(f.rule) { out.push(f.rule.clone()) } }
+    std.text.join(out, " ")
+}
+
+priv const TIDY: str = """
+{"protocol":1,"name":"Demo","description":"Lists demos","author":"Ada","version":"1.0.0","run":["/bin/sh","./main.sh"],"commands":[{"id":"list","title":"Demos"}]}
+"""
+
+priv fn manifest_of(text: str) -> Manifest fails { ExtError } { read_manifest("demo", "/x/demo", text)?.manifest }
+
+test "a tidy manifest has nothing to fix, and a slip in spelling is named" {
+    assert lint_manifest(TIDY, manifest_of(TIDY)?).is_empty()
+    let slip = TIDY.replace("\"title\"", "\"timeout\":900,\"title\"").replace("\"author\"", "\"auther\"")
+    let all = lint_manifest(slip, manifest_of(slip)?)
+    assert rules_in(all) == "known-fields described"
+    assert all[0].says.contains("Did you mean “author”?")
+    assert all[1].place.contains("command 1") && all[1].says.contains("timeout_ms")
+}
+
+test "what can't work is refused before it can run, in words that say what to do" {
+    let bad: Vec<(str, str, str)> = [
+        ("\"./main.sh\"", "\"./../other.sh\"", "leave the folder")
+        ("\"title\":\"Demos\"", "\"title\":\" \"", "no title")
+        ("\"title\":\"Demos\"", "\"title\":\"Demos\",\"timeout_ms\":5", "200 to 60000")
+        ("\"protocol\":1", "\"online\":[\"https://a.example/x\"]", "host names")
+        ("\"protocol\":1", "\"needs\":[{\"program\":\"\"}]", "no program")
+        ("\"protocol\":1", "\"needs\":[\"jq\"]", "expected")
+    ]
+    for (from, to, word) in bad {
+        let text = TIDY.replace(from, to)
+        if (try read_manifest("demo", "/x/demo", text)) is .Err(e) { assert e.advice().contains(word) } else { assert word == "refused" }
+    }
+}
+
+test "a folder is only used when what it names is there" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/e/demo")?
+        std.sys.write_text("/e/demo/extension.json", TIDY.replace("/bin/sh", "jq"))?
+        assert (try open_extension("/e/demo", "/bin")) is .Err(why) && why.advice().contains("isn't in the folder")
+        std.sys.write_text("/e/demo/main.sh", "echo\n")?
+        let e = open_extension("/e/demo", "/bin:/usr/bin")?
+        assert e.missing == [Need { program: "jq" }]
+        std.sys.Fs.make_dir_all("/usr/bin")?
+        std.sys.write_text("/usr/bin/jq", "")?
+        assert open_extension("/e/demo", "/bin:/usr/bin")?.missing.is_empty()
+        let (_, all) = check_files("/e/demo", "/usr/bin")
+        assert rules_in(all) == "says-needs readme"
+        let (none, why) = check_files("/e/nothing", "/usr/bin")
+        assert none is .None && count_musts(why) == 1
+    }
+}
+
+test "an extension's own files are read for the usual trouble" {
+    let m = manifest_of(TIDY)?
+    let sh = "#!/bin/sh\n# curl is only mentioned here\nname=$$1\nprintf '{\"items\":[{\"title\":\"%s\"}]}' \"$$name\"\ncurl -s https://api.example.com\n/opt/homebrew/bin/jq .\n"
+    assert rules_in(lint_source("main.sh", sh, m)) == "safe-json says-online any-mac"
+    let says = manifest_of(TIDY.replace("\"protocol\":1", "\"online\":[\"api.example.com\"]"))?
+    assert rules_in(lint_source("main.sh", sh, says)) == "safe-json any-mac"
+    assert lint_source("main.sh", "echo '{\"items\":[]}'\n/usr/bin/jq -n '{items: []}'\n", m).is_empty()
+    assert lint_source("notes.md", sh, m).is_empty()
+    // Made up, and put together here so nothing mistakes this file for a leak.
+    let key = std.text.join(["ghp", ""], "_")
+    assert rules_in(lint_source("notes.md", "token: ${key}0123456789abcdefghij", m)) == "no-secrets"
+    assert lint_source("main.py", "if t.startswith('$key'): pass", m).is_empty()
+}
+
+test "a reply is held to the standard row by row" {
+    assert lint_reply("").is_empty()
+    assert lint_reply("{\"items\":[{\"id\":\"1\",\"title\":\"One\",\"actions\":[{\"title\":\"Copy\",\"type\":\"copy\",\"value\":\"1\"}]}]}").is_empty()
+    let noisy = lint_reply("Loading…\n{\"items\":[]}")
+    assert rules_in(noisy) == "reply" && noisy[0].says.contains("“Loading…”") && noisy[0].says.contains("standard error")
+    let text = "{\"items\":[{\"id\":\"1\",\"title\":\"\"},{\"id\":\"1\",\"title\":\"B\",\"sub_title\":\"x\",\"actions\":[{\"title\":\"Go\",\"type\":\"cpoy\",\"value\":\"x\"},{\"title\":\"Open\",\"type\":\"open\",\"value\":\"notes.txt\"},{\"title\":\"Delete It\",\"type\":\"run\",\"value\":\"rm\"}]}]}"
+    let all = lint_reply(text)
+    assert rules_in(all) == "known-fields row-title row-id action asks-first"
+    assert all.any { f => f.says.contains("Did you mean “copy”?") }
+    assert all.any { f => f.says.contains("Did you mean “subtitle”?") }
+    assert count_musts(all) == 3
+}
+
+test "rows that break a rule never reach the screen, and two with one id stay apart" {
+    let r = read_reply("{\"items\":[{\"title\":\" \"},{\"id\":\"1\",\"title\":\"A\",\"actions\":[{\"title\":\"Open\",\"type\":\"url\",\"value\":\"nowhere\"},{\"title\":\"Stop\",\"type\":\"run\",\"value\":\"x\",\"confirm\":true}]},{\"id\":\"1\",\"title\":\"B\"}]}")?
+    let rows = r.to_items("demo", "list", "star")
+    assert rows.len() == 2 && rows[0].id != rows[1].id
+    assert rows[0].actions.len() == 1 && rows[0].actions[0].confirm
+}
+
+/// The fields a schema gives the object `parts` leads to.
+priv fn names_under(schema: Vec<u8>, parts: Vec<str>, depth: u64, mut out: Vec<str>) fails { std.json.Bad } {
+    let here = std.json.Cursor.new(schema.view_of()).field("properties")?
+    if depth < parts.len() { names_under(here.field(parts[depth])?.field("items")?.raw()?.to_vec(), parts, depth + 1, mut out)?; return }
+    let at = here
+    while at.next_field()? is .Some(f) { out.push(f.key_str()?) }
+}
+
+test "the schemas for editors have exactly the fields the checker knows" {
+    for (schema, path, known) in [
+        (EXTENSION_SCHEMA, "", MANIFEST_FIELDS), (EXTENSION_SCHEMA, "commands", COMMAND_FIELDS), (EXTENSION_SCHEMA, "needs", NEED_FIELDS)
+        (REPLY_SCHEMA, "", REPLY_FIELDS), (REPLY_SCHEMA, "items", ROW_FIELDS), (REPLY_SCHEMA, "items/actions", ACTION_FIELDS)
+    ] {
+        let names: Vec<str> = []
+        let parts = path.split("/")
+        parts.retain { p => !p.is_empty() }
+        names_under(std.bytes.of_str(schema), parts, 0, mut names)?
+        let want = known.split(" ")
+        names.sort()
+        want.sort()
+        assert names == want
+    }
+}
+
+test "every finding belongs to a rule, and no rule is there twice" {
+    let ids: Vec<str> = []
+    for r in ext_rules() { assert !ids.contains(r.id); ids.push(r.id.clone()) }
+    for text in ["{", "nonsense", "{\"items\":[{\"title\":\"\"}]}"] { for f in lint_reply(text) { assert ids.contains(f.rule) } }
+}
+
+test "nothing an extension prints or says about itself can stop the launcher" {
+    let bits = ["{", "}", "[", "]", "\"", ":", ",", "items", "\"title\"", "\"actions\"", "null", "1e999", "é", "\\", "\\u12", "-", "{\"items\":[{}]}", "\"commands\":[{\"id\":\"\"}]", " \n"]
+    let seed: u64 = 7
+    let m = manifest_of(TIDY)?
+    for _ in 0..400 {
+        let text: str = ""
+        for _ in 0..12 { seed = (seed * 1103515 + 12345) % 2147483647; text.push(bits[seed % bits.len()]) }
+        let _ = lint_reply(text)
+        let _ = lint_manifest(text, m)
+        let _ = lint_source("main.sh", text, m)
+        let _ = try read_manifest("demo", "/x", text)
+    }
+    assert true
+}

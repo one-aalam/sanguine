@@ -1,0 +1,106 @@
+/// What *Create Extension* writes: a small extension that works, passes its own check, and shows
+/// the safe way to do each thing.
+namespace sanguine
+
+pub const STARTER_DESCRIPTION: str = "Say what it does in one line"
+
+/// The files of a new extension called `name`, by file name.
+pub fn starter_files(name: str) -> Vec<(str, str)> {
+    // The name is plain letters by now, so it can go into JSON and Markdown as it is.
+    [
+        ("extension.json", STARTER_MANIFEST.replace("NAME", name).trim_start())
+        ("main.sh", STARTER_MAIN.trim_start())
+        ("README.md", STARTER_README.replace("NAME", name).trim_start())
+        ("AGENTS.md", STARTER_AGENTS.trim_start())
+    ]
+}
+
+priv const STARTER_MANIFEST: str = """
+{
+  "$$schema": "https://raw.githubusercontent.com/one-aalam/sanguine/main/docs/schema/extension.schema.json",
+  "protocol": 1,
+  "name": "NAME",
+  "description": "Say what it does in one line",
+  "author": "",
+  "version": "0.1.0",
+  "icon": "sparkles",
+  "run": ["/bin/sh", "./main.sh"],
+  "commands": [
+    { "id": "hello", "title": "Hello from NAME", "subtitle": "Edit main.sh to change this", "view": "list" }
+  ],
+  "needs": [],
+  "online": []
+}
+"""
+
+priv const STARTER_MAIN: str = """
+#!/bin/sh
+# Sanguine starts this with one argument, a JSON request, and reads one JSON reply.
+#
+# Read and write JSON with jq, which comes with macOS. Then a quote in someone's file name can't
+# break the reply. Print notes to yourself with `echo "..." >&2`, never to standard output.
+set -eu
+ask() { printf '%s' "$$request" | /usr/bin/jq -r "$$1"; }
+request=$$1
+command=$$(ask '.command')
+action=$$(ask '.action // ""')
+
+case "$$command/$$action" in
+  hello/)
+    /usr/bin/jq -n --arg who "$$(id -un)" '{
+      items: [{
+        id: "greeting",
+        title: "It works",
+        subtitle: "Press Return to copy a greeting",
+        icon: "👋",
+        actions: [
+          { title: "Copy Greeting", type: "copy", value: "Hello, \\($$who)!" },
+          { title: "Say Hello Here", type: "run", value: "wave" }
+        ]
+      }]
+    }'
+    ;;
+  hello/wave)
+    # A `run` action starts this program again, with its value as `action`.
+    /usr/bin/jq -n '{ message: "Hello!" }'
+    ;;
+  *)
+    /usr/bin/jq -n --arg command "$$command" '{ error: "There is no command called \\($$command) here." }'
+    ;;
+esac
+"""
+
+priv const STARTER_README: str = """
+# NAME
+
+An extension for [Sanguine](https://github.com/one-aalam/sanguine). Say here what it is for, and show what someone types.
+
+## Working on it
+
+Change `main.sh`, then open the command again to see the change. After changing `extension.json`, choose *Reload Settings and Extensions*.
+
+Before you share it, check it from this folder:
+
+```sh
+~/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run
+```
+
+## Sharing it
+
+Put this folder in a public Git repository named `sanguine-NAME`. People choose *Install Extension from Git* and paste its https address.
+"""
+
+priv const STARTER_AGENTS: str = """
+# A Sanguine extension
+
+Sanguine starts the program in `run` with one JSON request as its last argument, and reads one JSON reply from standard output. The standard is https://github.com/one-aalam/sanguine/blob/main/docs/EXTENSIONS.md.
+
+- `extension.json` says what it is. Only use fields the standard has.
+- After every change run `~/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run --strict`. It has to say *Nothing to fix*. `--run` starts the `list` and `search` commands for real, but never an `action`.
+- Build JSON with a library or `jq`, never by joining strings.
+- Standard output is only for the reply. Everything else goes to standard error.
+- Never rename a command's `id`, or change what a row's `id` means. Pins and aliases remember them.
+- An action that can lose something has `"confirm": true`.
+- A new host goes in `online`, and a new program that doesn't come with macOS goes in `needs`.
+- No passwords or keys in this folder, in a reply, or in the request. Read them from the Keychain.
+"""

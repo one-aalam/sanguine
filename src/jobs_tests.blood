@@ -19,3 +19,8 @@ test "a program that fails, hangs or isn't there is reported, never lost" {
         assert !none.ok && !none.err.is_empty()
     }
 }
+
+test "a Python complaint is told by its last line, which says what happened" {
+    assert complaint("Traceback (most recent call last):\n  File \"main.py\", line 3\nKeyError: 'name'\n") == "KeyError: 'name'"
+    assert complaint("\nboom\n  at line 3") == "boom"
+}

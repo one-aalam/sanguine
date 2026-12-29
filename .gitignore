@@ -1,2 +1,5 @@
 .dev/
 .DS_Store
+# Promo material stays on this Mac.
+/promo/
+/assets/social-preview.png

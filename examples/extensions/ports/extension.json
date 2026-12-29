@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/one-aalam/sanguine/main/docs/schema/extension.schema.json",
   "protocol": 1,
   "name": "Ports",
   "description": "See which programs are listening on this Mac, and stop one",

@@ -144,6 +144,7 @@ pub fn command_items() -> Vec<Item> {
         entry("themes", "Change Theme", "See each one as you move", "paintpalette", "appearance colors look", .Enter(.Themes))
         entry("new-snippet", "New Snippet from Clipboard", "Keeps the text you copied last", "plus.square", "create add", .Enter(.Prompt { ask: .SnippetName, about: "" }))
         entry("new-link", "New Quicklink", "A web address with a place for words", "link.badge.plus", "create add bookmark search", .Enter(.Prompt { ask: .LinkUrl, about: "" }))
+        entry("extensions", "Extensions", "What is installed, and what needs fixing", "puzzlepiece.extension", "plugins manage remove installed broken", .Enter(.Extensions))
         entry("install-extension", "Install Extension from Git", "Paste its https address", "square.and.arrow.down", "add plugin community", .Enter(.Prompt { ask: .InstallExtension, about: "" }))
         entry("new-extension", "Create Extension", "Starts a folder that already works", "hammer", "plugin develop make", .Enter(.Prompt { ask: .NewExtension, about: "" }))
         entry("settings", "Settings", "Shortcut, theme, login and more", "gearshape", "preferences options configure setup", .Enter(.Settings))

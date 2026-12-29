@@ -39,7 +39,7 @@ def item(port, pid, name):
         "actions": [
             {"title": "Open in Browser", "type": "url", "value": f"http://{address}"},
             {"title": "Copy Address", "type": "copy", "value": address},
-            {"title": f"Stop {name}", "type": "run", "value": f"stop:{pid}"},
+            {"title": f"Stop {name}", "type": "run", "value": f"stop:{pid}", "confirm": True},
         ],
     }
 

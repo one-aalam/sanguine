@@ -249,8 +249,8 @@ priv fn mash(start: u64) {
     let _ = s.clips.add("é copied\ntext", NOW, 9)
     let words = ["", "s", "é", "clip", "emoji", "theme", "new", "demo", "2+2", "gh x", "a.com", "zzzz", "“", " "]
     for _i in 0..60 {
-        let n = roll(mut seed, 18)
-        let m: Msg = if n < 5 { .Typed(words[roll(mut seed, words.len())].clone()) } else if n < 8 { choose() } else if n == 8 { .Choose { other: true } } else if n == 9 { .Actions } else if n == 10 { .Escape } else if n == 11 { .Erase } else if n == 12 { .Move(-1) } else if n == 13 { .Page(1) } else if n == 14 { .Wheel(1) } else if n == 15 { .Quick(roll(mut seed, 9)) } else if n == 16 { .Toggle } else { .Move(1) }
+        let n = roll(mut seed, 20)
+        let m: Msg = if n < 5 { .Typed(words[roll(mut seed, words.len())].clone()) } else if n < 8 { choose() } else if n == 8 { .Choose { other: true } } else if n == 9 { .Actions } else if n == 10 { .Escape } else if n == 11 { .Erase } else if n == 12 { .Move(-1) } else if n == 13 { .Page(1) } else if n == 14 { .Wheel(1) } else if n == 15 { .Quick(roll(mut seed, 9)) } else if n == 16 { .Toggle } else if n == 17 { .Across(-1) } else { .Move(1) }
         send(mut s, [m])
         assert s.rows.is_empty() || s.at < s.rows.len()
         assert s.top <= s.at
@@ -268,7 +268,7 @@ test "files are read, mistakes are named, and a damaged file is never written ov
         std.sys.Fs.make_dir_all("/Applications/Tools/Deep.app")?
         std.sys.Fs.make_dir_all("/Applications/Top.app")?
         std.sys.write_text("/home/ada/.config/sanguine/config.json", "{ oops")?
-        std.sys.write_text("/home/ada/.config/sanguine/extensions/ok/extension.json", GOOD)?
+        std.sys.write_text("/home/ada/.config/sanguine/extensions/ok/extension.json", GOOD.replace("./main.py", "python3"))?
         std.sys.write_text("/home/ada/.config/sanguine/extensions/bad/extension.json", "{}")?
         std.sys.write_text("/home/ada/.config/sanguine/themes/mine.json", "{\"name\":\"Mine\",\"background\":\"#111\",\"text\":\"#eee\",\"accent\":\"#f80\"}")?
         read_files(mut s)
@@ -292,8 +292,10 @@ test "a new extension works as it is made" {
         assert file_errand(mut s, .Scaffold("greeter"))
         assert s.extensions.len() == 1 && s.extensions[0].id == "greeter"
         assert s.memory.trusted.contains("greeter")
-        let body = STARTER.split("cat <<'JSON'\n")[1].split("\nJSON")[0].clone()
-        assert read_reply(body)?.items.len() == 1
+        // It passes its own check, but for the two things only its author can say.
+        let (e, all) = check_files("/home/ada/.config/sanguine/extensions/greeter", "/usr/bin")
+        assert e is .Some(_)
+        assert all.len() == 2 && all[0].rule == "described" && all[1].rule == "described"
         assert file_errand(mut s, .Scaffold("greeter"))
         assert s.notice.contains("already")
     }
@@ -484,4 +486,80 @@ test "the phrases people will try first give a sensible first row, once each" {
         for r in s.rows { for t in s.rows { if r.id != t.id && r.title == t.title && r.subtitle == t.subtitle && !(r.kind is .App) { wrong.push("$typed same words: ${r.title}") } } }
     }
     assert std.text.join(wrong, "\n") == ""
+}
+
+test "emoji fill a grid: arrows go every way, the foot names one, and what is used comes first" {
+    let s = fresh()
+    send(mut s, [.Typed("emoji"), choose()])
+    assert s.is_grid() && s.lines[0] == .Heading("Smileys")
+    assert top_title(s) == "grinning face"
+    send(mut s, [.Across(1)])
+    assert s.at == 1
+    send(mut s, [.Move(1)])
+    assert s.at == 11
+    send(mut s, [.Across(-1), .Move(-1)])
+    assert s.at == 0
+    send(mut s, [.Move(1), .Actions, .Move(1), .Across(1)])
+    // With the actions open, arrows belong to them.
+    assert s.at == 10
+    send(mut s, [.Actions, .Typed("rocket")])
+    assert s.is_grid() && s.at == 0 && top_title(s) == "rocket"
+    send(mut s, [choose()])
+    assert s.errands.contains(.Insert { text: "🚀", erase: 0 })
+    assert s.memory.emoji == ["🚀"]
+    s.shown = true
+    send(mut s, [.Typed("emoji"), choose()])
+    assert s.lines[0] == .Heading("Used Last") && top_title(s) == "rocket"
+    send(mut s, [.Typed("s")])
+    assert top_title(s) != "rocket"
+    s.memory.emoji = ["🚀", "❤️"]
+    send(mut s, [.Typed("heart")])
+    assert top_title(s) == "red heart"
+    send(mut s, [.Typed("zzzz")])
+    assert !s.is_grid() && s.rows[0].kind is .Note
+    send(mut s, [.Escape, .Wheel(1), .Wheel(1), .Wheel(400)])
+    assert s.top == last_top(s.lines) && line_of(s.lines, s.at) >= s.top
+}
+
+test "an extension that needs a program says so, and doesn't run without it" {
+    let s = fresh()
+    s.extensions[0].missing = [Need { program: "ffmpeg", get: "brew install ffmpeg" }]
+    s.memory.trusted.push("demo")
+    s.rebuild()
+    send(mut s, [.Typed("demo list"), choose()])
+    assert s.jobs.is_empty()
+    assert top_title(s).contains("ffmpeg") && s.rows[0].subtitle.contains("brew install ffmpeg")
+    // Once it is there, trying again goes straight on.
+    send(mut s, [choose()])
+    assert s.mode is .Ext { .. } && s.errands.contains(.ReadFiles)
+    s.extensions[0].missing = []
+    s.look_again()
+    assert s.jobs.len() == 1
+    let t = fresh()
+    t.extensions[0].missing = [Need { program: "ffmpeg" }]
+    t.memory.trusted.push("demo")
+    t.rebuild()
+    send(mut t, [.Typed("demo ping"), choose()])
+    assert t.jobs.is_empty() && top_title(t).contains("ffmpeg")
+}
+
+test "the list of extensions names what is broken, what an answer got wrong, and takes back permission" {
+    let s = fresh()
+    s.broken = [Broken { id: "sad", folder: "/x/sad", why: "extension.json can't be used: run is empty" }]
+    s.memory.trusted.push("demo")
+    send(mut s, [.Typed("demo list"), choose()])
+    s.take(Done { tag: .Ext { ext: "demo", command: "list", turn: s.turn }, ok: true, out: "{\"items\":[{\"id\":\"1\",\"title\":\"A\",\"actions\":[{\"title\":\"Go\",\"type\":\"cpoy\",\"value\":\"x\"}]}]}" })
+    assert s.notice.contains("Extensions")
+    send(mut s, [.Escape, .Typed("extensions"), choose()])
+    assert s.mode is .Extensions && s.rows.len() == 2
+    assert s.rows[0].title == "sad" && s.reading().contains("run is empty")
+    assert s.rows[1].accessory == "1 to fix" && s.rows[1].detail.contains("Did you mean “copy”?")
+    s.at = 1
+    let stop = s.actions().find_index({ a => a.title == "Stop Allowing It" }) ?? 99
+    send(mut s, [.ChooseAction(stop)])
+    assert !s.memory.trusted.contains("demo")
+    let none = fresh()
+    none.extensions = []
+    send(mut none, [.Typed("extensions"), choose()])
+    assert none.rows[0].actions[0].title == "Create Extension"
 }

@@ -1,4 +1,5 @@
 {
+  "$schema": "https://raw.githubusercontent.com/one-aalam/sanguine/main/docs/schema/extension.schema.json",
   "protocol": 1,
   "name": "Wikipedia",
   "description": "Looks things up as you type",
@@ -6,6 +7,7 @@
   "version": "0.1.0",
   "icon": "book",
   "run": ["/usr/bin/python3", "./main.py"],
+  "online": ["en.wikipedia.org"],
   "commands": [
     { "id": "search", "title": "Look Up on Wikipedia", "subtitle": "Reads as you type", "view": "search", "keywords": "encyclopedia what is who is", "timeout_ms": 8000 }
   ]

@@ -9,6 +9,7 @@ Sanguine, a calm launcher for the Mac.
   sanguine             start, and show the panel
   sanguine --hidden    start without showing it, for when you log in
   sanguine --check     read your settings, themes and extensions, and report mistakes
+  sanguine check DIR   hold one extension to the standard; --run also tries it out
   sanguine --version   print the version
 
 Your files are in ~/.config/sanguine.
@@ -25,9 +26,10 @@ pub fn read_files(mut s: State) needs { std.sys.Fs } {
     s.snippets = keep(mut s, "snippets.json", load_json(s.paths, "snippets.json", Snippets {}))
     s.clips = keep(mut s, "state/clips.json", load_json(s.paths, "state/clips.json", Clips {}))
     s.rates = load_json(s.paths, "state/rates.json", Rates {}).value
-    let found = find_extensions(s.paths)
-    for p in found.problems { s.problems.push(p.clone()) }
+    let found = find_extensions(s.paths, s.search_path)
+    for b in found.broken { s.problems.push("${b.id}: ${b.why}") }
     s.extensions = move found.usable
+    s.broken = move found.broken
     let theme_problems: Vec<str> = []
     s.themes = find_themes(s.paths, mut theme_problems)
     s.problems.append_move(move theme_problems)
@@ -69,8 +71,14 @@ pub fn file_errand(mut s: State, e: Errand) -> bool needs { std.sys.Fs } {
         .SaveConfig => save(mut s, "config.json", s.config.clone())
         .ReadFiles => {
             read_files(mut s)
-            s.refresh()
+            if s.mode is .Ext { .. } { s.look_again() } else { s.refresh() }
             if !s.problems.is_empty() { s.say(s.problems[0].clone(), .Bad) }
+        }
+        .Installed(name) => {
+            read_files(mut s)
+            let why: str = ""
+            for b in s.broken { if b.id == name { why = b.why.clone() } }
+            if why.is_empty() { s.reset(); s.query = name.clone(); s.refresh(); s.say("Installed $name. Open it to allow it to run.", .Good) } else { s.open_extensions(name); s.say("$name was copied, but it can't be used.", .Bad) }
         }
         .Scaffold(name) => {
             match move (try scaffold_extension(s.paths, name)) {
@@ -204,8 +212,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Cloc
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { std.sys.Stdio.eprintln("Sanguine needs to know your home folder, and HOME isn't set."); return 1 }
     let state = State { paths: Paths.under(home) }
+    // Apps start with a short PATH, so the usual places come first.
     state.search_path = "/opt/homebrew/bin:/usr/local/bin:$home/.local/bin:${std.sys.Env.var("PATH") ?? "/usr/bin:/bin:/usr/sbin:/sbin"}"
     state.picture = args.contains("--headless-render")
+    if args.get_view(0) is .Some(first) && first == "check" { let _ = try args.remove(0); return check_command(args, state.search_path) }
     read_clock(mut state)
     read_files(mut state)
 

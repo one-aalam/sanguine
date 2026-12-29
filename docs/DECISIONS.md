@@ -3,6 +3,10 @@
 | Decided | Because |
 |---|---|
 | Extensions are separate programs that answer once | Blood has no stable plug-in format, any language works, and an idle extension costs nothing |
+| Extensions have a standard, and a program that checks it | A rule nobody checks is a hope. The app and `sanguine check` read an extension through the same code, so they can't disagree |
+| Only what can't work is refused; the rest is advice | An unknown field may be a slip, or may be from a newer Sanguine. The check tells an author, and the launcher carries on |
+| `online` is shown, not enforced | Extensions are ordinary programs. Pretending to fence them in would be worse than saying so |
+| Emoji scroll by whole lines and show no names | The faces are what people look for. The name of the chosen one is at the foot |
 | Requests are an argument, not stdin | Anyone can try an extension by hand with one line |
 | Clipboard history is off until turned on | It keeps private things, so it should be someone's choice |
 | Selection jumps, it doesn't glide | Animation here would make every key press feel late |

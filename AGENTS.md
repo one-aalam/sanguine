@@ -21,6 +21,9 @@ Blood is younger than your training data. Read the skill that came with the pinn
 | What each key and each finished job does | `src/app.blood` |
 | How it looks | `src/view.blood`, `src/theme.blood` |
 | The settings screen and the welcome | `src/settings.blood` |
+| The emoji grid: its lines, its arrows, its search | `src/grid.blood`, `src/emoji.blood` |
+| Extensions: their files and replies, the standard, the checker | `src/ext.blood`, `src/lint.blood`, `src/check.blood` |
+| What a new extension starts as, and the schemas | `src/starter.blood`, `src/schema.blood` |
 | Files, other programs, the main loop | `src/disk.blood`, `src/jobs.blood`, `src/main.blood` |
 | What only native code may do | `native/sanguine_mac.m`, `src/native.blood` |
 
@@ -52,6 +55,7 @@ Breaking one needs the maintainer's yes, not only a passing gate.
 - **Every key stays quick.** A `x_now` function runs on each key: no lookups, no waiting. `src/speed.blood` measures it.
 - **Failure is written for a person.** Say what happened and what to do next. Never show nothing.
 - **Say what is true.** If macOS can't do it, say so in the row or the docs. Don't imitate it.
+- **The extension standard only grows.** Within protocol 1 nothing is removed or made stricter. A new rule goes in `src/lint.blood` and `docs/EXTENSIONS.md` together, and starts as advice.
 - **It stays small.** Most people, most weeks, or it is an extension (`docs/EXTENSIONS.md`). A new dependency or native function needs a reason in `docs/DECISIONS.md`.
 
 ## Only the maintainer

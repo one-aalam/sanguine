@@ -20,6 +20,19 @@ pub struct Manifest {
     /// The program and its first arguments. A program starting with `./` is in the folder.
     pub run: Vec<str>,
     pub commands: Vec<ExtCommand>,
+    /// Programs it can't work without that don't come with macOS.
+    pub needs: Vec<Need> = [],
+    /// Hosts it talks to. Shown before someone allows it. Sanguine can't enforce it.
+    pub online: Vec<str> = [],
+}
+
+/// A program an extension needs, and how to get it.
+@derive(std.Json, Eq, Show)
+pub struct Need {
+    /// Its name, such as `ffmpeg`, or its full path.
+    pub program: str,
+    /// Words or a command for someone who doesn't have it, such as `brew install ffmpeg`.
+    pub get: str = "",
 }
 
 /// How a command is used.
@@ -48,7 +61,19 @@ pub struct ExtCommand {
 
 /// An extension found on disk. `id` is its folder's name.
 @derive(Eq, Show)
-pub struct Extension { pub id: str, pub folder: str, pub manifest: Manifest }
+pub struct Extension {
+    pub id: str,
+    pub folder: str,
+    pub manifest: Manifest,
+    /// What it needs that isn't on this Mac.
+    pub missing: Vec<Need> = [],
+    /// What its author could improve, found without running it.
+    pub advice: Vec<Finding> = [],
+}
+
+/// A folder that can't be used, and why.
+@derive(Eq, Show)
+pub struct Broken { pub id: str, pub folder: str, pub why: str }
 
 /// Why a folder can't be used, for its author.
 @derive(Eq, Show)
@@ -71,8 +96,14 @@ pub fn read_manifest(id: str, folder: str, text: str) -> Extension fails { ExtEr
     if m.name.trim().is_empty() { fail .BadManifest { why: "name is empty" } }
     if m.run.is_empty() || m.run[0].is_empty() { fail .BadManifest { why: "run is empty" } }
     if m.commands.is_empty() { fail .BadManifest { why: "there are no commands" } }
+    for part in m.run { if part.split("/").contains("..") { fail .BadManifest { why: "run may not leave the folder with .." } } }
+    for h in m.online { if !is_host(h) { fail .BadManifest { why: "online lists host names such as api.example.com, not “$h”" } } }
+    for n in m.needs { if n.program.trim().is_empty() { fail .BadManifest { why: "something in needs has no program" } } }
     for i in 0..m.commands.len() {
         if !is_plain_name(m.commands[i].id) { fail .BadManifest { why: "command ids may only have letters, digits, - and _" } }
+        if m.commands[i].title.trim().is_empty() { fail .BadManifest { why: "the command ${m.commands[i].id} has no title" } }
+        let wait = m.commands[i].timeout_ms
+        if wait < 200 || wait > 60_000 { fail .BadManifest { why: "timeout_ms of ${m.commands[i].id} is $wait. It can be 200 to 60000" } }
         for j in 0..i {
             if m.commands[j].id == m.commands[i].id { fail .BadManifest { why: "two commands are called ${m.commands[i].id}" } }
         }
@@ -154,6 +185,8 @@ pub struct ExtAction {
     /// `open`, `url`, `copy`, `paste`, `reveal` or `run`.
     @std.Json(rename: "type") pub does: str,
     pub value: str = "",
+    /// Asks once more first, for what can't be taken back.
+    pub confirm: bool = false,
 }
 
 /// The most rows taken from one reply.
@@ -162,7 +195,7 @@ pub const MAX_ROWS: u64 = 500
 pub fn read_reply(text: str) -> Reply fails { ExtError } {
     // An action with nothing to say may print nothing.
     if text.trim().is_empty() { return Reply {} }
-    let r = std.json.decode<Reply>(text) catch { e => fail .BadReply { why: json_mistake(text, e) } }
+    let r = std.json.decode<Reply>(text) catch { e => fail .BadReply { why: reply_mistake(text, e) } }
     if !r.error.is_empty() { fail .Said { message: r.error.clone() } }
     r
 }
@@ -173,20 +206,26 @@ pub fn icon_from(name: str, fallback: str) -> Icon {
     if name.byte(0) >= 128 { .Emoji(name.clone()) } else { .Symbol(name.clone()) }
 }
 
-/// Turns a reply's rows into items of `ext`'s `command`.
+/// Turns a reply's rows into items of `ext`'s `command`. Rows with no title and actions that can't
+/// work are left out; `lint_reply` says which.
 pub fn Reply.to_items(r: Reply, ext: str, command: str, fallback_icon: str) -> Vec<Item> {
     let out: Vec<Item> = []
+    let seen: Set<str> = Set.new()
     for i in 0..std.num.min(r.items.len(), MAX_ROWS) {
         let row: view ExtItem = r.items[i]
+        if row.title.trim().is_empty() { continue }
         let actions: Vec<Action> = []
         for a in row.actions {
             if a.to_do(ext, command) is .Some(d) {
-                actions.push(Action { title: a.title.clone(), icon: action_icon(a.does), does: d.clone() })
+                actions.push(Action { title: a.title.clone(), icon: action_icon(a.does), does: d.clone(), confirm: a.confirm })
             }
         }
         let key = if row.id.is_empty() { row.title.clone() } else { row.id.clone() }
+        // Two rows with one id would be taken for each other.
+        let id = "ext:$ext/$command/$key"
+        if !seen.insert(id.clone()) { id = "$id#$i" }
         out.push(Item {
-            id: "ext:$ext/$command/$key"
+            id
             title: row.title.clone()
             subtitle: row.subtitle.clone()
             kind: .Extension
@@ -202,6 +241,7 @@ pub fn Reply.to_items(r: Reply, ext: str, command: str, fallback_icon: str) -> V
 
 /// Unknown kinds of action are left out, so a newer extension still mostly works.
 priv fn ExtAction.to_do(a: ExtAction, ext: str, command: str) -> Option<Do> {
+    if !action_trouble(a).is_empty() { return .None }
     let value = a.value.clone()
     match a.does {
         "open" => .Some(.Open(value))

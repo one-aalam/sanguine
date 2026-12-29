@@ -127,23 +127,20 @@ pub fn expand_home(path: str, home: str) -> str {
     if path.starts_with("~/") { std.path.join(home, path[2..path.len()].clone()) } else { path.clone() }
 }
 
-/// Extensions that can be used, and a line about each that can't.
-pub struct FoundExtensions { pub usable: Vec<Extension> = [], pub problems: Vec<str> = [] }
+/// Extensions that can be used, and those that can't with the reason.
+pub struct FoundExtensions { pub usable: Vec<Extension> = [], pub broken: Vec<Broken> = [] }
 
 /// Reads manifests only. No extension runs because of this.
-pub fn find_extensions(paths: Paths) -> FoundExtensions needs { std.sys.Fs } {
+pub fn find_extensions(paths: Paths, search_path: str) -> FoundExtensions needs { std.sys.Fs } {
     let out = FoundExtensions {}
     let folder = paths.at("extensions")
     let entries = (try std.sys.Fs.list(folder)).ok() ?? { return out }
     for e in entries {
         if e.name.starts_with(".") || e.kind is .File { continue }
         let here = std.path.join(folder, e.name)
-        let text = std.sys.Fs.read_text(std.path.join(here, "extension.json")) catch {
-            std.sys.IoError { .. } | std.Malformed { .. } => { out.problems.push("${e.name}: there is no readable extension.json"); continue }
-        }
-        match move (try read_manifest(e.name, here, text)) {
+        match move (try open_extension(here, search_path)) {
             .Ok(x) => out.usable.push(move x)
-            .Err(why) => out.problems.push("${e.name}: ${why.advice()}")
+            .Err(why) => out.broken.push(Broken { id: e.name.clone(), folder: here, why: why.advice() })
         }
     }
     out
@@ -174,35 +171,6 @@ pub fn scaffold_extension(paths: Paths, name: str) -> str needs { std.sys.Fs } f
     let folder = std.path.join(paths.at("extensions"), name)
     if std.sys.Fs.exists(folder)? { fail std.sys.IoError { kind: .Exists, path: folder } }
     std.sys.Fs.make_dir_all(folder)?
-    let m = Manifest {
-        name: name.clone()
-        description: "Say what it does in one line"
-        version: "0.1.0"
-        icon: "sparkles"
-        run: ["/bin/sh", "./main.sh"]
-        commands: [ExtCommand { id: "hello", title: "Hello from $name", subtitle: "Edit main.sh to change this" }]
-    }
-    std.sys.Fs.write_atomic(std.path.join(folder, "extension.json"), std.json.format_pretty(std.json.encode(m)) ?? "")?
-    std.sys.Fs.write_atomic(std.path.join(folder, "main.sh"), "$STARTER\n")?
+    for (file, text) in starter_files(name) { std.sys.Fs.write_atomic(std.path.join(folder, file), text)? }
     folder
 }
-
-priv const STARTER: str = """
-#!/bin/sh
-# Sanguine starts this with one argument: a JSON request.
-# Print one JSON reply. Try it by hand:  sh main.sh '{"protocol":1,"command":"hello"}'
-cat <<'JSON'
-{
-  "items": [
-    {
-      "title": "It works",
-      "subtitle": "Press Return to copy a greeting",
-      "icon": "👋",
-      "actions": [
-        { "title": "Copy Greeting", "type": "copy", "value": "Hello!" }
-      ]
-    }
-  ]
-}
-JSON
-"""

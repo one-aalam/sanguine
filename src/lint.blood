@@ -1,0 +1,278 @@
+/// The extension standard, as rules a program can check. `docs/EXTENSIONS.md` explains each one,
+/// and the gate makes sure none is missing there.
+///
+/// A rule that `must` hold is enforced: a folder that breaks one isn't loaded, and a row or action
+/// that breaks one isn't shown. The others are advice for whoever shares an extension.
+namespace sanguine
+
+@derive(Eq, Show)
+pub struct Rule { pub id: str, pub must: bool, pub says: str }
+
+priv fn must(id: str, says: str) -> Rule { Rule { id: id.clone(), must: true, says: says.clone() } }
+priv fn should(id: str, says: str) -> Rule { Rule { id: id.clone(), must: false, says: says.clone() } }
+
+/// Every rule, in the order an author meets them.
+pub fn ext_rules() -> Vec<Rule> {
+    [
+        must("manifest", "extension.json is JSON with a name, what to run, and at least one command")
+        must("protocol", "It asks for a protocol this Sanguine speaks")
+        must("plain-ids", "The folder and every command have a plain, different id")
+        must("run-inside", "Files named with ./ are in the folder, and a program among them may be run")
+        must("timeout", "A timeout is between 200 and 60000 milliseconds")
+        must("online-hosts", "online lists plain host names, such as api.example.com")
+        must("no-secrets", "No password or key is in the folder")
+        should("known-fields", "Every field is one the standard has, so a slip in spelling is caught")
+        should("described", "It says what it does, who made it, and a version such as 1.2.0")
+        should("readme", "There is a README.md")
+        should("any-mac", "No path is one that only your Mac has")
+        should("says-needs", "Programs that don't come with macOS are listed in needs")
+        should("says-online", "If it goes online, online says where")
+        should("safe-json", "JSON is made by a tool or library, never by joining strings")
+        must("reply", "The reply is one JSON object, with nothing else printed around it")
+        must("row-title", "Every row has a title")
+        must("action", "Every action has a known type and a value that type can use")
+        should("row-id", "Every row has an id that is different and stays the same")
+        should("asks-first", "An action that can lose something has confirm")
+        should("row-count", "There are at most 500 rows")
+        should("quick", "It answers within a second")
+    ]
+}
+
+/// One place where a rule is broken.
+@derive(Eq, Show)
+pub struct Finding { pub rule: str, pub must: bool, pub place: str, pub says: str }
+
+priv fn broke(rule: str, place: str, says: str) -> Finding {
+    let hard = true
+    for r in ext_rules() { if r.id == rule { hard = r.must } }
+    Finding { rule: rule.clone(), must: hard, place: place.clone(), says: says.clone() }
+}
+
+pub fn Finding.line(f: Finding) -> str { if f.place.is_empty() { f.says.clone() } else { "${f.place}: ${f.says}" } }
+
+/// How many of the findings stop something from working.
+pub fn count_musts(all: Vec<Finding>) -> u64 {
+    let n: u64 = 0
+    for f in all { if f.must { n += 1 } }
+    n
+}
+
+// The fields each part has. `docs/schema` says the same for editors, and a test compares the two.
+pub const MANIFEST_FIELDS: str = "$$schema protocol name description author version icon run commands needs online"
+pub const COMMAND_FIELDS: str = "id title subtitle icon keywords view timeout_ms"
+pub const NEED_FIELDS: str = "program get"
+pub const REPLY_FIELDS: str = "items message error"
+pub const ROW_FIELDS: str = "id title subtitle icon accessory keywords detail actions"
+pub const ACTION_FIELDS: str = "title type value confirm"
+pub const ACTION_TYPES: str = "open url copy paste reveal run"
+
+/// Letters to change, add or drop to turn one word into the other.
+priv fn slips(a: str, b: str) -> u64 {
+    let row: Vec<u64> = []
+    for j in 0..=b.len() { row.push(j) }
+    for i in 0..a.len() {
+        let corner = row[0]
+        row[0] = i + 1
+        for j in 0..b.len() {
+            let above = row[j + 1]
+            row[j + 1] = std.num.min(std.num.min(above, row[j]) + 1, corner + (if a.byte(i) == b.byte(j) { 0 } else { 1 }))
+            corner = above
+        }
+    }
+    row[b.len()]
+}
+
+/// “, did you mean x?” when one of `options` is close or starts the same.
+priv fn meant(word: str, options: str) -> str {
+    let best: str = ""
+    let least: u64 = 3
+    if word.len() > 40 { return "" }
+    for o in options.split(" ") {
+        let n = slips(word.lower(), o)
+        if n < least && n < o.len() { least = n; best = o.clone() }
+    }
+    if best.is_empty() { for o in options.split(" ") { if word.len() >= 4 && o.starts_with(word.lower()) { best = o.clone() } } }
+    if best.is_empty() { "" } else { " Did you mean “$best”?" }
+}
+
+/// Fields of the object at `c` that aren't in `known`.
+priv fn strays(c: std.json.Cursor, known: str, place: str, mut out: Vec<Finding>) {
+    let names = known.split(" ")
+    let at = c
+    while ((try at.next_field()).ok() ?? .None) is .Some(f) {
+        let key = (try f.key_str()).ok() ?? { return }
+        if !names.contains(key) { out.push(broke("known-fields", place, "“$key” isn't a field here, so it does nothing.${meant(key, known)}")) }
+    }
+}
+
+/// `1.2.0`, three whole numbers.
+priv fn is_three_numbers(v: str) -> bool {
+    let parts = v.split(".")
+    if parts.len() != 3 { return false }
+    for p in parts { if (try std.num.parse_u64(p)).ok() is .None { return false } }
+    true
+}
+
+/// A name such as `api.example.com`, with no scheme, path or port. `*.` in front covers what is under it.
+pub fn is_host(h: str) -> bool {
+    let name = if h.starts_with("*.") { h[2..h.len()].clone() } else { h.clone() }
+    if name.is_empty() || name.starts_with(".") || name.ends_with(".") || name.contains("..") { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.') { return false }
+    }
+    name.contains(".") || name == "localhost"
+}
+
+/// What an author should look at in a manifest that already loads.
+pub fn lint_manifest(text: str, m: Manifest) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    let place = "extension.json"
+    let raw = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(raw.view_of())
+    strays(c, MANIFEST_FIELDS, place, mut out)
+    if ((try c.get_field("commands")).ok() ?? .None) is .Some(list) {
+        let at = list
+        let i: u64 = 0
+        while ((try at.next_elem()).ok() ?? .None) is .Some(one) { strays(one, COMMAND_FIELDS, "$place, command ${i + 1}", mut out); i += 1 }
+    }
+    if ((try c.get_field("needs")).ok() ?? .None) is .Some(list) {
+        let at = list
+        while ((try at.next_elem()).ok() ?? .None) is .Some(one) { strays(one, NEED_FIELDS, "$place, needs", mut out) }
+    }
+    let blank = m.description.trim()
+    if blank.is_empty() || blank == STARTER_DESCRIPTION { out.push(broke("described", place, "Say in description what it does, in one line.")) }
+    if m.author.trim().is_empty() { out.push(broke("described", place, "Put your name in author. People see it before they allow it to run.")) }
+    if !is_three_numbers(m.version) { out.push(broke("described", place, "Give it a version of three numbers, such as 0.1.0.")) }
+    for part in m.run { if only_here(part) is .Some(p) { out.push(broke("any-mac", place, "run has $p, which other Macs may not have.")) } }
+    // A bare name is looked up, so say what it is and where it comes from.
+    let first: view str = m.run[0]
+    if !first.contains("/") && !m.needs.any({ n => n.program == first }) { out.push(broke("says-needs", place, "run starts $first, so list it in needs with how to get it.")) }
+    out
+}
+
+/// A part of a path that belongs to one person's Mac.
+priv fn only_here(text: str) -> Option<str> {
+    for p in ["/Users/", "/opt/homebrew/", "/usr/local/bin/"] { if text.contains(p) { return .Some(p.clone()) } }
+    .None
+}
+
+priv fn is_comment(line: str) -> bool { line.starts_with("#") || line.starts_with("//") || line.starts_with("*") || line.starts_with("\"\"\"") }
+
+/// Whether a file is one worth reading for `lint_source`.
+pub fn is_source(name: str) -> bool {
+    for end in [".sh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".lua", ".php", ".swift", ".go", ".rs", ".blood", ".zsh", ".bash", ".fish"] { if name.ends_with(end) { return true } }
+    name == "main" || name == "run"
+}
+
+/// What an author should look at in one of the extension's own files. It reads words, not meaning,
+/// so everything but a secret is advice.
+pub fn lint_source(name: str, text: str, m: Manifest) -> Vec<Finding> {
+    let out: Vec<Finding> = lint_secrets(name, text)
+    if !is_source(name) { return out }
+    let net = false
+    let joined = false
+    let path = false
+    let n: u64 = 0
+    for l in text.lines() {
+        n += 1
+        let line = l.trim()
+        if line.is_empty() || is_comment(line) { continue }
+        if !path && only_here(line) is .Some(p) { path = true; out.push(broke("any-mac", "$name, line $n", "$p may not be there on other Macs. A bare name is found wherever it is installed.")) }
+        if !net && m.online.is_empty() {
+            for sign in ["curl ", "wget ", "urllib.request", "http.client", "requests.get(", "requests.post(", "fetch(", "URLSession", "Net::HTTP", "axios", "httpx."] {
+                if line.contains(sign) { net = true }
+            }
+            if net { out.push(broke("says-online", "$name, line $n", "This looks like it goes online. List the hosts in online, so people know before they allow it.")) }
+        }
+        let shell = name.ends_with(".sh") || name.ends_with(".zsh") || name.ends_with(".bash")
+        if shell && !joined && (line.contains("{\"") || line.contains("{\\\"")) && (line.contains("%s") || line.contains("$$")) {
+            joined = true
+            out.push(broke("safe-json", "$name, line $n", "A quote in a name would break this JSON. Build it with /usr/bin/jq -n --arg, which comes with macOS."))
+        }
+    }
+    out
+}
+
+/// Things that look like keys to someone's account.
+pub fn lint_secrets(name: str, text: str) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    let n: u64 = 0
+    for l in text.lines() {
+        n += 1
+        for sign in ["sk-ant-", "sk-proj-", "ghp_", "github_pat_", "xoxb-", "AKIA", "PRIVATE KEY-----"] {
+            let at = (try l.find(sign)).ok() ?? continue
+            // The prefix alone may be there to be recognized; a key has more after it.
+            let rest = l.len() - at - sign.len()
+            if rest < 12 && !sign.starts_with("PRIVATE") { continue }
+            out.push(broke("no-secrets", "$name, line $n", "This looks like a password or key. Take it out, make a new one, and read it from the Keychain."))
+            break
+        }
+    }
+    out
+}
+
+/// What is wrong with one reply. Empty output is fine: an action may have nothing to say.
+pub fn lint_reply(text: str) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    if text.trim().is_empty() { return out }
+    let r = std.json.decode<Reply>(text) catch { e => return [broke("reply", "the reply", reply_mistake(text, e))] }
+    let raw = std.bytes.of_str(text)
+    let c = std.json.Cursor.new(raw.view_of())
+    strays(c, REPLY_FIELDS, "the reply", mut out)
+    if ((try c.get_field("items")).ok() ?? .None) is .Some(list) {
+        let at = list
+        let i: u64 = 0
+        while ((try at.next_elem()).ok() ?? .None) is .Some(one) {
+            i += 1
+            strays(one, ROW_FIELDS, "row $i", mut out)
+            if ((try one.get_field("actions")).ok() ?? .None) is .Some(acts) {
+                let a = acts
+                while ((try a.next_elem()).ok() ?? .None) is .Some(act) { strays(act, ACTION_FIELDS, "row $i, an action", mut out) }
+            }
+            // One slip is usually in every row. Saying it a few times is enough.
+            if out.len() >= 6 { break }
+        }
+    }
+    if r.items.len() > MAX_ROWS { out.push(broke("row-count", "the reply", "It has ${r.items.len()} rows. Only the first $MAX_ROWS are shown.")) }
+    let seen: Set<str> = Set.new()
+    let ids_said = false
+    for i in 0..r.items.len() {
+        if out.len() >= 20 { break }
+        let row: view ExtItem = r.items[i]
+        let name = "row ${i + 1}"
+        if row.title.trim().is_empty() { out.push(broke("row-title", name, "It has no title, so it isn't shown.")) }
+        if !ids_said && row.id.is_empty() { ids_said = true; out.push(broke("row-id", name, "Give rows an id that stays the same between runs.")) }
+        if !row.id.is_empty() && !seen.insert(row.id.clone()) && !ids_said { ids_said = true; out.push(broke("row-id", name, "Another row has the id “${row.id}” too.")) }
+        for a in row.actions {
+            let trouble = action_trouble(a)
+            if !trouble.is_empty() { out.push(broke("action", "$name, “${a.title}”", trouble)) }
+            if a.does == "run" && !a.confirm && loses_something(a.title) { out.push(broke("asks-first", "$name, “${a.title}”", "Add \"confirm\": true, so one key press can't do it by accident.")) }
+        }
+    }
+    out
+}
+
+/// Why an action can't be used, or nothing when it can.
+pub fn action_trouble(a: ExtAction) -> str {
+    if a.title.trim().is_empty() { return "It has no title." }
+    match a.does {
+        "url" => if is_web_or_app_link(a.value) { "" } else { "“${a.value}” isn't an address. Start it with https:// or an app's own scheme." }
+        "open" | "reveal" => if a.value.starts_with("/") { "" } else { "“${a.value}” isn't a full path. Start it with /." }
+        "copy" | "paste" | "run" => if a.value.is_empty() { "Its value is empty." } else { "" }
+        _ => "“${a.does}” isn't a type of action.${meant(a.does, ACTION_TYPES)}"
+    }
+}
+
+priv fn loses_something(title: str) -> bool {
+    let first = title.trim().lower().split(" ")[0].clone()
+    for w in ["delete", "remove", "stop", "kill", "quit", "clear", "erase", "reset", "uninstall", "empty", "force", "discard", "revoke"] { if first == w { return true } }
+    false
+}
+
+/// Tells printing around the JSON from a mistake inside it, since the first is the usual one.
+pub fn reply_mistake(text: str, e: std.json.Bad) -> str {
+    let start = text.trim()
+    if !start.starts_with("{") { return "it printed “${first_line(text)}” where the JSON should start. Print notes to standard error instead" }
+    json_mistake(text, e)
+}

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/one-aalam/sanguine/main/docs/schema/reply.schema.json",
+  "title": "What a Sanguine extension prints",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "type": "array",
+      "maxItems": 500,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Different for each row, and the same each time."
+          },
+          "title": {
+            "type": "string",
+            "description": "The row's words.",
+            "minLength": 1
+          },
+          "subtitle": {
+            "type": "string",
+            "description": "Quiet words after the title."
+          },
+          "icon": {
+            "type": "string",
+            "description": "An SF Symbol name, such as network, or one emoji."
+          },
+          "accessory": {
+            "type": "string",
+            "description": "A short note at the right."
+          },
+          "keywords": {
+            "type": "string",
+            "description": "More words it can be found by."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Longer text for the reading pane."
+          },
+          "actions": {
+            "type": "array",
+            "description": "The first is Return, the second is Command-Return.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title",
+                "type",
+                "value"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "description": "A verb, such as Copy Link.",
+                  "minLength": 1
+                },
+                "type": {
+                  "enum": [
+                    "open",
+                    "url",
+                    "copy",
+                    "paste",
+                    "reveal",
+                    "run"
+                  ]
+                },
+                "value": {
+                  "type": "string",
+                  "description": "What to open, copy, paste or pass back as action.",
+                  "minLength": 1
+                },
+                "confirm": {
+                  "type": "boolean",
+                  "default": false,
+                  "description": "Asks once more first. For anything that can lose something."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "message": {
+      "type": "string",
+      "description": "A short line for the foot of the panel."
+    },
+    "error": {
+      "type": "string",
+      "description": "What went wrong and what to do next, for the person using it."
+    }
+  }
+}

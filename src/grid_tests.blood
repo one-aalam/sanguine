@@ -1,0 +1,35 @@
+namespace sanguine
+
+priv fn three() -> Vec<Line> { grid_lines(35, [Section { title: "Recent", from: 0 }, Section { title: "Smileys", from: 3 }, Section { title: "Flags", from: 28 }]) }
+
+test "each group starts a line of its own, under its heading" {
+    let l = three()
+    assert l == [.Heading("Recent"), .Cells { from: 0, to: 3 }, .Heading("Smileys"), .Cells { from: 3, to: 13 }, .Cells { from: 13, to: 23 }, .Cells { from: 23, to: 28 }, .Heading("Flags"), .Cells { from: 28, to: 35 }]
+    assert grid_lines(0, [Section { title: "", from: 0 }]).is_empty()
+    assert grid_lines(4, [Section { title: "", from: 0 }]) == [.Cells { from: 0, to: 4 }]
+}
+
+test "down and up keep the column, or take the nearest there is" {
+    let l = three()
+    assert step_lines(l, 9, 1) == 19
+    assert step_lines(l, 19, 1) == 27
+    assert step_lines(l, 5, -1) == 2
+    assert step_lines(l, 12, -1) == 2
+    assert step_lines(l, 30, 1) == 2
+    assert step_lines(l, 1, -1) == 29
+    assert step_lines(l, 0, 50) == 28
+    assert step_lines([], 0, 1) == 0
+}
+
+test "what is chosen can always be seen, whichever way it was reached" {
+    let l = grid_lines(1900, [Section { title: "A", from: 0 }, Section { title: "B", from: 400 }, Section { title: "C", from: 405 }, Section { title: "D", from: 1700 }])
+    let top: u64 = 0
+    let at: u64 = 0
+    for i in 0..900u64 {
+        at = if i % 7 == 3 { step_lines(l, at, 5) } else if i % 11 == 0 { step_lines(l, at, -1) } else if i % 5 == 0 { (at + 1) % 1900 } else { step_lines(l, at, 1) }
+        top = top_for(l, at, top)
+        let line = line_of(l, at)
+        assert top <= line && line < lines_end(l, top)
+        assert top <= last_top(l)
+    }
+}

@@ -7,6 +7,8 @@ pub enum Msg {
     Typed(str),
     Move(i64),
     Page(i64),
+    /// Left and right in a grid.
+    Across(i64),
     /// Return, with the second action when `other` is true.
     Choose { other: bool },
     ChooseRow(u64),
@@ -64,6 +66,8 @@ pub enum Errand {
     SaveConfig,
     ReadFiles,
     Scaffold(str),
+    /// An extension has been copied into place; see whether it can be used.
+    Installed(str),
     CheckClipboard,
     Quit,
 }
@@ -80,6 +84,10 @@ pub struct State {
     pub clips: Clips = Clips {},
     pub themes: Vec<Theme> = built_in_themes(),
     pub extensions: Vec<Extension> = [],
+    /// Folders among the extensions that can't be used.
+    pub broken: Vec<Broken> = [],
+    /// What was wrong with each extension's last answer, by its id.
+    pub faults: Map<str, Vec<Finding>> = Map.new<str, Vec<Finding>>(),
     pub apps: Vec<Item> = [],
     /// Everything that can be found from the first screen.
     pub catalog: Vec<Item> = [],
@@ -97,8 +105,10 @@ pub struct State {
     pub query: str = "",
     pub rows: Vec<Item> = [],
     pub at: u64 = 0,
-    /// The first row on screen.
+    /// The first row on screen, or the first line of a grid.
     pub top: u64 = 0,
+    /// The lines of the grid on screen. Empty for a list.
+    pub lines: Vec<Line> = [],
     pub menu: bool = false,
     pub menu_at: u64 = 0,
     /// The action waiting for a second Return.
@@ -189,6 +199,7 @@ pub fn State.hint(s: State) -> str {
         .Snippets => "Find a snippet"
         .Themes => "Find a theme"
         .Settings => "Find a setting"
+        .Extensions => "Find an extension"
         .Welcome => "What do you need?"
         .Tool { .. } => if s.source is .Some(x) { x.hint.clone() } else { "Search" }
         .Ext { ext, command } => s.command_title(ext, command)
@@ -215,6 +226,7 @@ pub fn State.place(s: State) -> str {
         .Snippets => "Snippets"
         .Themes => "Themes"
         .Settings => "Settings"
+        .Extensions => "Extensions"
         .Welcome => ""
         .Tool { .. } => if s.source is .Some(x) { x.title.clone() } else { "" }
         .Ext { ext, .. } => {
@@ -237,6 +249,9 @@ priv fn State.command_title(s: State, ext: str, command: str) -> str {
     for e in s.extensions { if e.id == ext && e.command(command) is .Some(c) { return c.title.clone() } }
     "Search"
 }
+
+/// Whether the rows on screen are drawn side by side.
+pub fn State.is_grid(s: State) -> bool { !s.lines.is_empty() }
 
 pub fn State.selected(s: State) -> Option<Item> { s.rows.get_cloned(s.at) }
 
@@ -332,15 +347,17 @@ pub fn State.facts(s: State) -> Facts { Facts { now: s.now, zone: s.zone, home: 
 /// Works out the rows for what is typed and where someone is.
 pub fn State.refresh(mut s: State) {
     let rows: Vec<Item> = []
+    s.lines = []
     match s.mode.clone() {
         .Root => rows = s.root_rows()
         .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.found.clone() }
         .Clips => rows = s.clip_rows()
-        .Emoji => rows = emoji_rows(s.query)
+        .Emoji => { let (found, sections) = emoji_grid(s.query, s.memory.emoji); if found[0].kind is .Emoji { s.lines = grid_lines(found.len(), sections) }; rows = move found }
         .Snippets => rows = s.snippet_rows()
         .Themes => rows = s.theme_rows()
         .Settings => { let all = s.setting_rows(); rows = s.filter(all); if rows.is_empty() { rows.push(s.nothing_like("setting")) } }
         .Welcome => { rows = s.welcome_rows() }
+        .Extensions => rows = s.extension_rows()
         .Tool { .. } => rows = s.tool_rows()
         .Ext { ext, command } => rows = s.ext_rows(ext, command)
         .Prompt { ask, about } => rows = s.prompt_rows(ask, about)
@@ -352,6 +369,7 @@ pub fn State.refresh(mut s: State) {
 }
 
 priv fn State.keep_in_view(mut s: State) {
+    if s.is_grid() { s.top = top_for(s.lines, s.at, s.top); return }
     if s.at < s.top { s.top = s.at }
     if s.at >= s.top + VISIBLE { s.top = s.at + 1 - VISIBLE }
     let last = if s.rows.len() > VISIBLE { s.rows.len() - VISIBLE } else { 0 }
@@ -397,7 +415,7 @@ priv fn State.root_rows(mut s: State) -> Vec<Item> {
         let rest = typed[1..typed.len()].lower()
         for x in s.snippets.items { if x.keyword.starts_with(typed) || (!rest.is_empty() && x.keyword.starts_with(rest)) { out.push(snippet_item(x)) } }
         if !rest.is_empty() {
-            for e in emoji_rows(rest) { if out.len() < MOST_ROWS && e.kind is .Emoji { out.push(e.clone()) } }
+            for e in emoji_rows(rest) { if out.len() < MOST_ROWS { out.push(e.clone()) } }
         }
         if !out.is_empty() { return out }
     }
@@ -525,13 +543,85 @@ priv fn State.theme_rows(mut s: State) -> Vec<Item> {
     out
 }
 
+/// Every extension, the ones that need something first. The reading pane says all there is to know.
+priv fn State.extension_rows(mut s: State) -> Vec<Item> {
+    let bad: Vec<Item> = []
+    let good: Vec<Item> = []
+    for b in s.broken {
+        let item = Item.simple("extension:${b.id}", b.id, "", .Extension, .Symbol("exclamationmark.triangle"), "Show in Finder", .Reveal(b.folder.clone())).also("Try Again", "arrow.triangle.2.circlepath", .Reload)
+        item.accessory = "Can't be used"
+        item.detail = "${b.why}\n\nFix it, then choose Try Again."
+        bad.push(move item)
+    }
+    for e in s.extensions {
+        let m: view Manifest = e.manifest
+        let allowed = s.memory.trusted.contains(e.id)
+        let item = Item.simple("extension:${e.id}", m.name, m.description, .Extension, icon_from(m.icon, "puzzlepiece.extension"), "Show Its Commands", .Fill(m.name.clone())).also("Show in Finder", "folder", .Reveal(e.folder.clone()))
+        if allowed { item = (move item).also("Stop Allowing It", "hand.raised", .Untrust(e.id.clone())) }
+        item.keywords = e.id.clone()
+        let faults = if s.faults.get_view(e.id) is .Some(f) { f.to_owned() } else { [] }
+        let hard = count_musts(faults)
+        item.accessory = if !e.missing.is_empty() { "Needs ${last_part(e.missing[0].program)}" } else if hard > 0 { "$hard to fix" } else if !allowed { "Not allowed yet" } else { "" }
+        let says: Vec<str> = [if m.description.is_empty() { "It doesn't say what it does." } else { m.description.clone() }]
+        says.push("${if m.author.is_empty() { "Its author isn't named" } else { "By ${m.author}" }}${if m.version.is_empty() { "" } else { ", version ${m.version}" }}")
+        for n in e.missing { says.push(missing_line(n)) }
+        says.push(if m.online.is_empty() { "It doesn't mention going online." } else { "Goes online to ${std.text.join(m.online, ", ")}" })
+        if !faults.is_empty() { says.push("Its last answer:\n${findings_text(faults)}") }
+        if !e.advice.is_empty() { says.push("For its author:\n${findings_text(e.advice)}") }
+        item.detail = std.text.join(says, "\n\n")
+        if e.missing.is_empty() && hard == 0 { good.push(move item) } else { bad.push(move item) }
+    }
+    bad.append_move(move good)
+    if bad.is_empty() { return [Item.simple("extensions:first", "No extensions yet", "Make one from a small working example", .Note, .Symbol("hammer"), "Create Extension", .Enter(.Prompt { ask: .NewExtension, about: "" })).also("Install from Git", "square.and.arrow.down", .Enter(.Prompt { ask: .InstallExtension, about: "" }))] }
+    let out = s.filter(bad)
+    if out.is_empty() { out.push(s.nothing_like("extension")) }
+    out
+}
+
+priv fn missing_line(n: Need) -> str { "It needs ${n.program}, which isn't on this Mac.${if n.get.is_empty() { "" } else { " To get it: ${n.get}" }}" }
+
+priv fn findings_text(all: Vec<Finding>) -> str {
+    let lines: Vec<str> = []
+    for i in 0..std.num.min(all.len(), 6) { lines.push("• ${all[i].line()}") }
+    if all.len() > 6 { lines.push("• and ${all.len() - 6} more") }
+    std.text.join(lines, "\n")
+}
+
+/// Looks again at where someone is, once files have been read.
+pub fn State.look_again(mut s: State) { s.reopen(); s.refresh() }
+
+/// Opens the list of extensions on one of them.
+pub fn State.open_extensions(mut s: State, id: str) {
+    s.go(.Extensions, "")
+    s.refresh()
+    for i in 0..s.rows.len() { if s.rows[i].id == "extension:$id" { s.at = i; s.keep_in_view() } }
+}
+
+priv fn State.missing_for(s: State, ext: str) -> Vec<Need> {
+    for e in s.extensions { if e.id == ext { return e.missing.clone() } }
+    []
+}
+
 priv fn State.ext_rows(mut s: State, ext: str, command: str) -> Vec<Item> {
     if !s.memory.trusted.contains(ext) {
+        let more: Vec<Item> = []
         let by: str = ""
         for e in s.extensions { if e.id == ext { by = if e.manifest.author.is_empty() { "Its author isn't named." } else { "Made by ${e.manifest.author}." } } }
         let item = Item.simple("trust:$ext", "Let “${s.place()}” run on this Mac?", "$by Extensions can do anything you can, so only allow ones you trust.", .Note, .Symbol("hand.raised"), "Allow", .Trust { ext: ext.clone(), command: command.clone() })
-        for e in s.extensions { if e.id == ext { item = (move item).also("Look at Its Files First", "folder", .Reveal(e.folder.clone())) } }
-        return [item]
+        for e in s.extensions { if e.id == ext { item = (move item).also("Look at Its Files First", "folder", .Reveal(e.folder.clone())); if !e.manifest.online.is_empty() { more.push(Item.note("trust-online", "It says it goes online", "To ${std.text.join(e.manifest.online, ", ")}", "network")) } } }
+        for n in s.missing_for(ext) { more.push(Item.note("trust-needs-${n.program}", "It needs ${n.program} first", if n.get.is_empty() { "That isn't on this Mac" } else { "To get it: ${n.get}" }, "shippingbox")) }
+        let _ = try more.insert(0, move item)
+        return more
+    }
+    let missing = s.missing_for(ext)
+    if !missing.is_empty() {
+        let out: Vec<Item> = []
+        for n in missing {
+            let item = Item.simple("needs:${n.program}", "It needs ${n.program}, which isn't on this Mac", if n.get.is_empty() { "Install it, then try again" } else { "To get it: ${n.get}" }, .Note, .Symbol("shippingbox"), "Try Again", .Reload)
+            if !n.get.is_empty() { item = (move item).also("Copy How to Get It", "doc.on.doc", .Copy(n.get.clone())) }
+            out.push(move item)
+        }
+        return out
     }
     let live = s.live_search()
     let all = s.found.clone()
@@ -567,31 +657,6 @@ priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
         if item.detail.is_empty() { return [Item.note("prompt", "Copy some text first", "Then come back here to name it", "doc.on.clipboard")] }
     }
     [item]
-}
-
-/// Looks through emoji by the start of the words in their names.
-pub fn emoji_rows(query: str) -> Vec<Item> {
-    let typed = query.trim().lower()
-    let terms = typed.split(" ")
-    let out: Vec<Item> = []
-    let later: Vec<Item> = []
-    for l in EMOJI.lines() {
-        let a = (try l.find("|")).ok() ?? continue
-        let b = (try l.find_from("|", a + 1)).ok() ?? continue
-        let name = l[a + 1..b].clone()
-        let other = l[b + 1..l.len()].clone()
-        let fits = true
-        for t in terms { if !t.is_empty() && !starts_word(name, t) && !starts_word(other, t) { fits = false; break } }
-        if !fits { continue }
-        let face = l[0..a].clone()
-        let item = Item.simple("emoji:$face", name, other, .Emoji, .Emoji(face.clone()), "Paste", .Paste(face.clone())).also("Copy", "doc.on.doc", .Copy(face.clone()))
-        if typed.is_empty() || name.lower().starts_with(typed) { out.push(move item) } else { later.push(move item) }
-        if out.len() >= MOST_ROWS { break }
-    }
-    out.append_move(move later)
-    out.truncate(MOST_ROWS)
-    if out.is_empty() { out.push(Item.note("note:none", "No emoji like “$typed”", "Try a feeling or a thing", "face.smiling")) }
-    out
 }
 
 // ---- changes ----
@@ -647,8 +712,20 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             s.refresh()
         }
         .Move(by) => s.step(by)
-        .Page(by) => s.step(by * VISIBLE.to_i64())
-        .Wheel(by) => {
+        .Page(by) => s.step(by * (if s.is_grid() && !s.menu { 5 } else { VISIBLE.to_i64() }))
+        .Across(by) => if s.is_grid() && !s.menu {
+            s.confirming = .None
+            let count = s.rows.len().to_i64()
+            s.at = ((s.at.to_i64() + by + count) % count).to_u64()
+            s.keep_in_view()
+        } else { s.step(by) }
+        .Wheel(by) => if s.is_grid() {
+            s.top = std.num.clamp(s.top.to_i64() + by, 0, last_top(s.lines).to_i64()).to_u64()
+            // The chosen one follows, so Return never acts on something out of sight.
+            while line_of(s.lines, s.at) < s.top { s.at = step_lines(s.lines, s.at, 1) }
+            while line_of(s.lines, s.at) >= lines_end(s.lines, s.top) { s.at = step_lines(s.lines, s.at, -1) }
+            s.confirming = .None
+        } else {
             // Scrolls the list and leaves the selection on a row that can be seen.
             let last = if s.rows.len() > VISIBLE { (s.rows.len() - VISIBLE).to_i64() } else { 0 }
             s.top = std.num.clamp(s.top.to_i64() + by, 0, last).to_u64()
@@ -668,8 +745,9 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             if s.actions().get_cloned(0) is .Some(a) { s.act(a) }
         }
         .Quick(n) => {
-            if s.top + n < s.rows.len() && !s.menu {
-                s.at = s.top + n
+            let first = if s.is_grid() { s.first_seen() } else { s.top }
+            if first + n < s.rows.len() && !s.menu {
+                s.at = first + n
                 if s.actions().get_cloned(0) is .Some(a) { s.act(a) }
             }
         }
@@ -762,10 +840,17 @@ pub fn State.ring(mut s: State) -> Vec<Running> {
 /// The search field, which keeps the keyboard at all times.
 pub const FIELD: ui.Id = ui.key("root").child("main").child("top").child("field")
 
+/// The first thing on screen in a grid.
+priv fn State.first_seen(s: State) -> u64 {
+    for i in s.top..s.lines.len() { if s.lines[i] is .Cells { from, .. } { return from } }
+    0
+}
+
 priv fn State.step(mut s: State, by: i64) {
     s.confirming = .None
     let count = if s.menu { s.actions().len() } else { s.rows.len() }
     if count == 0 { return }
+    if s.is_grid() && !s.menu { s.at = step_lines(s.lines, s.at, by); s.keep_in_view(); return }
     let from = (if s.menu { s.menu_at } else { s.at }).to_i64()
     let last = count.to_i64() - 1
     // One step past the end comes round to the start; a page stops there.
@@ -784,6 +869,11 @@ priv fn State.act(mut s: State, move a: Action) {
     // Only things that are always there are remembered, so typed words never end up in the file.
     if s.mode is .Root && item is .Some(i) && s.catalog.any({ c => c.id == i.id }) && !(a.does is .TogglePin(_) | .RemoveAlias(_) | .Fill(_)) {
         s.memory.note(i.id, s.query, s.now)
+        s.errands.push(.SaveMemory)
+    }
+    // Which emoji someone uses is kept, but not where or when.
+    if item is .Some(i) && i.kind is .Emoji && a.does is .Paste(face) | .Copy(face) {
+        s.memory.used_emoji(face)
         s.errands.push(.SaveMemory)
     }
     s.menu = false
@@ -814,7 +904,7 @@ priv fn State.act(mut s: State, move a: Action) {
             s.refresh()
         }
         .RunExt { ext, command, value } => {
-            if !s.memory.trusted.contains(ext) { s.go(.Ext { ext: ext.clone(), command: command.clone() }, ""); s.refresh(); return }
+            if !s.memory.trusted.contains(ext) || !s.missing_for(ext).is_empty() { s.go(.Ext { ext: ext.clone(), command: command.clone() }, ""); s.refresh(); return }
             if s.ext_job(ext, command, value, .ExtAction { ext: ext.clone(), command: command.clone() }) is .Some(job) {
                 s.jobs.push(job)
                 s.waiting += 1
@@ -826,6 +916,12 @@ priv fn State.act(mut s: State, move a: Action) {
             for e in s.extensions { if e.id == ext && e.command(command) is .Some(c) && c.view is .action { s.reset(); s.act(Action { title: "Run", does: .RunExt { ext: ext.clone(), command: command.clone(), value: "" } }); return } }
             s.reopen()
             s.refresh()
+        }
+        .Untrust(ext) => {
+            s.memory.trusted.retain { t => t != ext }
+            s.errands.push(.SaveMemory)
+            s.refresh()
+            s.say("It won't run again until you allow it.", .Good)
         }
         .UseTheme(id) => {
             for t in s.themes { if t.id == id { if t.dark || !s.config.match_system { s.config.dark_theme = id.clone() } else { s.config.light_theme = id.clone() } } }
@@ -860,7 +956,12 @@ priv fn State.act(mut s: State, move a: Action) {
             }
         }
         .Answer => s.take_answer()
-        .Reload => { s.errands.push(.ReadFiles); s.reset(); s.say("Settings, themes and extensions reloaded.", .Good) }
+        .Reload => {
+            s.errands.push(.ReadFiles)
+            // Trying again from an extension stays there, to see whether it helped.
+            if !(s.mode is .Extensions | .Ext { .. }) { s.reset() }
+            s.say("Settings, themes and extensions reloaded.", .Good)
+        }
         .Quit => s.errands.push(.Quit)
         .Run { argv, said, again } => {
             if argv.is_empty() { return }
@@ -1015,7 +1116,7 @@ priv fn State.look_up(mut s: State) {
             s.waiting += 1
         }
         .Ext { ext, command } => {
-            if !s.memory.trusted.contains(ext) { return }
+            if !s.memory.trusted.contains(ext) || !s.missing_for(ext).is_empty() { return }
             if s.ext_job(ext, command, "", .Ext { ext: ext.clone(), command: command.clone(), turn: s.turn }) is .Some(job) {
                 s.jobs.push(job)
                 s.waiting += 1
@@ -1060,13 +1161,15 @@ pub fn State.take(mut s: State, move d: Done) {
         .Ext { ext, command, turn } => {
             let icon: str = "puzzlepiece.extension"
             for e in s.extensions { if e.id == ext { icon = e.manifest.icon.clone() } }
+            let faults = if d.ok { lint_reply(d.out) } else { [] }
+            s.faults.insert(ext.clone(), faults.clone())
             match move read_done(d) {
                 .Ok(r) => {
                     let items = r.to_items(ext, command, icon)
                     if s.live_search() == false { s.remembered.insert("$ext/$command", items.clone()) }
                     if turn != s.turn { return }
                     s.found = move items
-                    if !r.message.is_empty() { s.say(r.message, .Plain) }
+                    if !r.message.is_empty() { s.say(r.message, .Plain) } else if count_musts(faults) > 0 { s.say("Part of its answer couldn't be used. Look under Extensions for why.", .Plain) }
                 }
                 .Err(e) => { if turn != s.turn { return }; s.say(e.advice(), .Bad) }
             }
@@ -1082,9 +1185,7 @@ pub fn State.take(mut s: State, move d: Done) {
         }
         .Install { name } => {
             if d.ok {
-                s.errands.push(.ReadFiles)
-                s.go(.Root, name)
-                s.say("Installed $name. Open it to allow it to run.", .Good)
+                s.errands.push(.Installed(name.clone()))
             } else {
                 s.say(if d.timed_out { "That took too long. Check your connection and try again." } else { "Couldn't get it: ${first_line(d.err)}" }, .Bad)
             }
@@ -1142,7 +1243,7 @@ pub fn State.wants_preview(s: State) -> str {
 
 priv fn read_done(d: Done) -> Result<Reply, ExtError> {
     if d.timed_out { return .Err(.Said { message: "It took too long to answer, so it was stopped." }) }
-    if !d.ok { return .Err(.Said { message: "It stopped with an error. ${first_line(d.err)}" }) }
+    if !d.ok { return .Err(.Said { message: "It stopped with an error. ${complaint(d.err)}" }) }
     try read_reply(d.out)
 }
 

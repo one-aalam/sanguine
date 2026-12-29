@@ -1,0 +1,130 @@
+/// `sanguine check`: holds one extension folder to the standard, for its author, an agent or CI.
+///
+///   sanguine check FOLDER             reads it, and runs nothing
+///   sanguine check FOLDER --run       also starts its lists and searches, and reads what they print
+///   sanguine check FOLDER --strict    advice counts as a failure too
+///   sanguine check --rules            every rule
+///   sanguine check --schema extension the JSON Schema, or `reply`
+namespace sanguine
+
+/// Files of this size are data, not something an author wrote.
+priv const MAX_SOURCE: u64 = 400_000
+
+/// Where a program is, looking through `search_path` for a bare name.
+pub fn has_program(program: str, search_path: str) -> bool needs { std.sys.Fs } {
+    if program.contains("/") { return (try std.sys.Fs.exists(program)).ok() ?? false }
+    for folder in search_path.split(":") {
+        if !folder.is_empty() && ((try std.sys.Fs.exists(std.path.join(folder, program))).ok() ?? false) { return true }
+    }
+    false
+}
+
+/// Reads one folder as an extension, with everything that must hold before it may run. This is the
+/// one door in, so loading and checking can't disagree.
+pub fn open_extension(folder: str, search_path: str) -> Extension needs { std.sys.Fs } fails { ExtError } {
+    let text = std.sys.Fs.read_text(std.path.join(folder, "extension.json")) catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => fail .BadManifest { why: "there is no extension.json that can be read" }
+    }
+    let e = read_manifest(last_part(folder), folder, text)?
+    for i in 0..e.manifest.run.len() {
+        let part = e.manifest.run[i].clone()
+        if !part.starts_with("./") { continue }
+        let path = std.path.join(folder, part[2..part.len()].clone())
+        let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => fail .BadManifest { why: "run names $part, which isn't in the folder" } }
+        // Only the program itself is started by macOS; the rest are read by it.
+        if i == 0 && st.mode != 0 && st.mode & 73 == 0 { fail .BadManifest { why: "macOS may not run $part yet. In its folder, do: chmod +x $part" } }
+    }
+    let first = e.manifest.run[0].clone()
+    let wanted = e.manifest.needs.clone()
+    if !first.starts_with("./") && !wanted.any({ n => n.program == first }) { wanted.push(Need { program: first }) }
+    for n in wanted { if !has_program(n.program, search_path) { e.missing.push(n.clone()) } }
+    e.advice = lint_manifest(text, e.manifest)
+    e
+}
+
+/// What an author should fix, from the files alone. Nothing is run.
+pub fn check_files(folder: str, search_path: str) -> (Option<Extension>, Vec<Finding>) needs { std.sys.Fs } {
+    let e = open_extension(folder, search_path) catch { why => return (.None, [Finding { rule: rule_of(why), must: true, place: "", says: why.advice() }]) }
+    let out = e.advice.clone()
+    let entries = (try std.sys.Fs.list(folder)).ok() ?? []
+    if !entries.any({ f => f.name.lower() == "readme.md" }) { out.push(Finding { rule: "readme", must: false, place: "the folder", says: "Add a README.md that says what it is for and what to type." }) }
+    for f in entries {
+        if !(f.kind is .File) || f.name.starts_with(".") { continue }
+        let path = std.path.join(folder, f.name)
+        let st = std.sys.Fs.stat(path) catch { std.sys.IoError { .. } => continue }
+        if st.len > MAX_SOURCE { continue }
+        let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        out.append_move(lint_source(f.name, text, e.manifest))
+    }
+    (.Some(move e), move out)
+}
+
+/// The rule behind a refusal to load.
+priv fn rule_of(e: ExtError) -> str {
+    let why = e.advice()
+    if e is .TooNew { .. } { "protocol" } else if why.contains("timeout_ms") { "timeout" } else if why.contains("online lists") { "online-hosts" } else if why.contains("run names") || why.contains("run may not leave") || why.contains("chmod") { "run-inside" } else if why.contains("may only have letters") || why.contains("two commands") { "plain-ids" } else { "manifest" }
+}
+
+/// Words that catch a program which puts what is typed straight into a script or a string.
+priv const ODD: str = "it's \"odd\" \\ $$(x) & é"
+
+/// Starts each list and search the way Sanguine would, and reads the replies. Commands that do
+/// something are left alone.
+pub fn check_replies(e: Extension, search_path: str) -> Vec<Finding> needs { std.sys.Process, std.sys.Clock } {
+    let out: Vec<Finding> = []
+    for c in e.manifest.commands {
+        if c.view is .action { continue }
+        let asks: Vec<str> = if c.view is .search { ["", "a", ODD] } else { [""] }
+        for query in asks {
+            let place = if query.is_empty() { c.id.clone() } else { "${c.id}, typing “$query”" }
+            let from = std.sys.Clock.now()
+            let d = carry_out(Job {
+                tag: .Quiet { what: "" }
+                argv: e.argv(Request { command: c.id.clone(), query: query.clone() })
+                timeout_ms: c.timeout_ms
+                folder: e.folder.clone()
+                path: search_path.clone()
+            })
+            let took = (std.sys.Clock.now() - from) / 1_000_000
+            if d.timed_out { out.push(Finding { rule: "reply", must: true, place, says: "It took longer than its ${c.timeout_ms} ms and was stopped." }); continue }
+            if !d.ok { out.push(Finding { rule: "reply", must: true, place, says: "It stopped with an error: ${complaint(d.err)}" }); continue }
+            for f in lint_reply(d.out) { out.push(Finding { rule: f.rule.clone(), must: f.must, place: "$place, ${f.place}", says: f.says.clone() }) }
+            if d.out.trim().is_empty() { out.push(Finding { rule: "reply", must: true, place: place.clone(), says: "It printed nothing. With nothing to list, print {\"items\": []}." }) }
+            if took > 1000 { out.push(Finding { rule: "quick", must: false, place, says: "It took $took ms. Show what you have at once, or keep a cache." }) }
+        }
+    }
+    out
+}
+
+/// The command itself. Returns 0 when there is nothing to fix, 1 when there is, 2 for a wrong ask.
+pub fn check_command(args: Vec<str>, search_path: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.contains("--rules") {
+        for r in ext_rules() { let _ = try std.sys.Stdio.write_out("${if r.must { "must  " } else { "should" }}  ${r.id}: ${r.says}\n") }
+        return 0
+    }
+    if args.contains("--schema") {
+        let _ = try std.sys.Stdio.write_out("${(if args.contains("reply") { REPLY_SCHEMA } else { EXTENSION_SCHEMA }).trim()}\n")
+        return 0
+    }
+    let folder: str = ""
+    for a in args {
+        if a == "--run" || a == "--strict" { continue }
+        if a.starts_with("-") || !folder.is_empty() { folder = ""; break }
+        folder = a.clone()
+    }
+    if folder.is_empty() { std.sys.Stdio.eprintln("Say which folder: sanguine check FOLDER [--run] [--strict]"); return 2 }
+    let whole = std.sys.Fs.resolve(folder) catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("There is no folder at $folder."); return 2 } }
+    if !((try std.sys.Fs.exists(whole)).ok() ?? false) { std.sys.Stdio.eprintln("There is no folder at $folder."); return 2 }
+    let (ext, all) = check_files(whole, search_path)
+    if ext is .Some(e) {
+        for n in e.missing { let _ = try std.sys.Stdio.write_out("note    ${n.program} isn't on this Mac${if n.get.is_empty() { "" } else { ". To get it: ${n.get}" }}\n") }
+        if args.contains("--run") {
+            if e.missing.is_empty() { all.append_move(check_replies(e, search_path)) } else { let _ = try std.sys.Stdio.write_out("note    so nothing was run\n") }
+        }
+    }
+    for f in all { let _ = try std.sys.Stdio.write_out("${if f.must { "must  " } else { "should" }}  ${f.line()}  [${f.rule}]\n") }
+    let hard = count_musts(all)
+    let name = last_part(whole)
+    let _ = try std.sys.Stdio.write_out(if all.is_empty() { "$name: Nothing to fix.\n" } else { "$name: $hard to fix, ${all.len() - hard} to improve. docs/EXTENSIONS.md explains the names in brackets.\n" })
+    if hard > 0 || (args.contains("--strict") && !all.is_empty()) { 1 } else { 0 }
+}

@@ -1,980 +1,1588 @@
 /// Every emoji with its Unicode name and common nicknames, one to a line: emoji, name, nicknames.
+/// They are in Unicode's own order. A line with no bars, such as `#Smileys`, names the group after it.
 /// Generated from Unicode data by way of the `emoji` package; see NOTICES.md.
 namespace sanguine
 
 pub const EMOJI: str = """
-🥇|1st place medal|
-🥈|2nd place medal|
-🥉|3rd place medal|
-🆎|AB button (blood type)|blood type
-🏧|ATM sign|
-🅰️|A button (blood type)|blood type
-🇦🇫|Afghanistan|flag for
-🇦🇱|Albania|flag for
-🇩🇿|Algeria|flag for
-🇦🇸|American Samoa|flag for
-🇦🇩|Andorra|flag for
-🇦🇴|Angola|flag for
-🇦🇮|Anguilla|flag for
-🇦🇶|Antarctica|flag for
-🇦🇬|Antigua & Barbuda|flag for
-♒|Aquarius|
-🇦🇷|Argentina|flag for
-♈|Aries|
-🇦🇲|Armenia|flag for
-🇦🇼|Aruba|flag for
-🇦🇨|Ascension Island|flag for
-🇦🇺|Australia|flag for
-🇦🇹|Austria|flag for
-🇦🇿|Azerbaijan|flag for
-🔙|BACK arrow|
-🅱️|B button (blood type)|blood type
-🇧🇸|Bahamas|flag for
-🇧🇭|Bahrain|flag for
-🇧🇩|Bangladesh|flag for
-🇧🇧|Barbados|flag for
-🇧🇾|Belarus|flag for
-🇧🇪|Belgium|flag for
-🇧🇿|Belize|flag for
-🇧🇯|Benin|flag for
-🇧🇲|Bermuda|flag for
-🇧🇹|Bhutan|flag for
-🇧🇴|Bolivia|flag for
-🇧🇦|Bosnia & Herzegovina|flag for
-🇧🇼|Botswana|flag for
-🇧🇻|Bouvet Island|flag for
-🇧🇷|Brazil|flag for
-🇮🇴|British Indian Ocean Territory|flag for
-🇻🇬|British Virgin Islands|flag for
-🇧🇳|Brunei|flag for
-🇧🇬|Bulgaria|flag for
-🇧🇫|Burkina Faso|flag for
-🇧🇮|Burundi|flag for
-🆑|CL button|
-🆒|COOL button|
-🇰🇭|Cambodia|flag for
-🇨🇲|Cameroon|flag for
-🇨🇦|Canada|flag for
-🇮🇨|Canary Islands|flag for
-♋|Cancer|
-🇨🇻|Cape Verde|flag for
-♑|Capricorn|
-🇧🇶|Caribbean Netherlands|flag for
-🇰🇾|Cayman Islands|flag for
-🇨🇫|Central African Republic|flag for
-🇪🇦|Ceuta & Melilla|flag for
-🇹🇩|Chad|flag for
-🇨🇱|Chile|flag for
-🇨🇳|China|cn flag for
-🇨🇽|Christmas Island|flag for
-🎄|Christmas tree|
-🇨🇵|Clipperton Island|flag for
-🇨🇨|Cocos (Keeling) Islands|flag for
-🇨🇴|Colombia|flag for
-🇰🇲|Comoros|flag for
-🇨🇬|Congo-Brazzaville|brazzaville congo flag for
-🇨🇩|Congo-Kinshasa|congo flag for kinshasa
-🇨🇰|Cook Islands|flag for
-🇨🇷|Costa Rica|flag for
-🇭🇷|Croatia|flag for
-🇨🇺|Cuba|flag for
-🇨🇼|Curaçao|curacao flag for
-🇨🇾|Cyprus|flag for
-🇨🇿|Czechia|czech flag for republic
-🇨🇮|Côte d'Ivoire|cote divoire d’ivoire flag for
-🇩🇰|Denmark|flag for
-🇩🇬|Diego Garcia|flag for
-🇩🇯|Djibouti|flag for
-🇩🇲|Dominica|flag for
-🇩🇴|Dominican Republic|flag for
-🔚|END arrow|
-🇪🇨|Ecuador|flag for
-🇪🇬|Egypt|flag for
-🇸🇻|El Salvador|flag for
-🏴󠁧󠁢󠁥󠁮󠁧󠁿|England|
-🇬🇶|Equatorial Guinea|flag for
-🇪🇷|Eritrea|flag for
-🇪🇪|Estonia|flag for
-🇸🇿|Eswatini|flag for swaziland
-🇪🇹|Ethiopia|flag for
-🇪🇺|European Union|eu flag for
-🆓|FREE button|
-🇫🇰|Falkland Islands|flag for
-🇫🇴|Faroe Islands|flag for
-🇫🇯|Fiji|flag for
-🇫🇮|Finland|flag for
-🇫🇷|France|flag for fr
-🇬🇫|French Guiana|flag for
-🇵🇫|French Polynesia|flag for
-🇹🇫|French Southern and Antarctic Lands|flag for territories
-🇬🇦|Gabon|flag for
-🇬🇲|Gambia|flag for
-♊|Gemini|
-🇬🇪|Georgia|flag for
-🇩🇪|Germany|de flag for
-🇬🇭|Ghana|flag for
-🇬🇮|Gibraltar|flag for
-🇬🇷|Greece|flag for
-🇬🇱|Greenland|flag for
-🇬🇩|Grenada|flag for
-🇬🇵|Guadeloupe|flag for
-🇬🇺|Guam|flag for
-🇬🇹|Guatemala|flag for
-🇬🇬|Guernsey|flag for
-🇬🇳|Guinea|flag for
-🇬🇼|Guinea-Bissau|bissau flag for guinea
-🇬🇾|Guyana|flag for
-🇭🇹|Haiti|flag for
-🇭🇲|Heard Island & McDonald Islands|flag for
-🇭🇳|Honduras|flag for
-🇭🇰|Hong Kong SAR China|flag for
-🇭🇺|Hungary|flag for
-🆔|ID button|
-🇮🇸|Iceland|flag for
-🇮🇳|India|flag for
-🇮🇩|Indonesia|flag for
-🇮🇷|Iran|flag for
-🇮🇶|Iraq|flag for
-🇮🇪|Ireland|flag for
-🇮🇲|Isle of Man|flag for
-🇮🇱|Israel|flag for
-🇮🇹|Italy|flag for it
-🇯🇲|Jamaica|flag for
-🇯🇵|Japan|flag for jp
-🉑|Japanese acceptable button|accept
-🈸|Japanese application button|u7533
-🉐|Japanese bargain button|advantage ideograph
-🏯|Japanese castle|
-㊗️|Japanese congratulations button|
-🈹|Japanese discount button|u5272
-🎎|Japanese dolls|
-🈚|Japanese free of charge button|u7121
-🈁|Japanese here button|koko
-🈷️|Japanese monthly amount button|u6708
-🈵|Japanese no vacancy button|u6e80
-🈶|Japanese not free of charge button|u6709
-🈺|Japanese open for business button|u55b6
-🈴|Japanese passing grade button|u5408
-🏣|Japanese post office|
-🈲|Japanese prohibited button|u7981
-🈯|Japanese reserved button|u6307
-㊙️|Japanese secret button|
-🈂️|Japanese service charge button|sa
-🔰|Japanese symbol for beginner|
-🈳|Japanese vacancy button|u7a7a
-🇯🇪|Jersey|flag for
-🇯🇴|Jordan|flag for
-🇰🇿|Kazakhstan|flag for
-🇰🇪|Kenya|flag for
-🇰🇮|Kiribati|flag for
-🇽🇰|Kosovo|flag for
-🇰🇼|Kuwait|flag for
-🇰🇬|Kyrgyzstan|flag for
-🇱🇦|Laos|flag for
-🇱🇻|Latvia|flag for
-🇱🇧|Lebanon|flag for
-♌|Leo|
-🇱🇸|Lesotho|flag for
-🇱🇷|Liberia|flag for
-♎|Libra|
-🇱🇾|Libya|flag for
-🇱🇮|Liechtenstein|flag for
-🇱🇹|Lithuania|flag for
-🇱🇺|Luxembourg|flag for
-🇲🇴|Macao SAR China|flag for macau
-🇲🇬|Madagascar|flag for
-🇲🇼|Malawi|flag for
-🇲🇾|Malaysia|flag for
-🇲🇻|Maldives|flag for
-🇲🇱|Mali|flag for
-🇲🇹|Malta|flag for
-🇲🇭|Marshall Islands|flag for
-🇲🇶|Martinique|flag for
-🇲🇷|Mauritania|flag for
-🇲🇺|Mauritius|flag for
-🇾🇹|Mayotte|flag for
-🇲🇽|Mexico|flag for
-🇫🇲|Micronesia|flag for
-🇲🇩|Moldova|flag for
-🇲🇨|Monaco|flag for
-🇲🇳|Mongolia|flag for
-🇲🇪|Montenegro|flag for
-🇲🇸|Montserrat|flag for
-🇲🇦|Morocco|flag for
-🇲🇿|Mozambique|flag for
-🤶|Mrs. Claus|mrs
-🧑‍🎄|Mx Claus|
-🇲🇲|Myanmar (Burma)|flag for
-🆕|NEW button|
-🆖|NG button|
-🇳🇦|Namibia|flag for
-🇳🇷|Nauru|flag for
-🇳🇵|Nepal|flag for
-🇳🇱|Netherlands|flag for
-🇳🇨|New Caledonia|flag for
-🇳🇿|New Zealand|flag for
-🇳🇮|Nicaragua|flag for
-🇳🇪|Niger|flag for
-🇳🇬|Nigeria|flag for
-🇳🇺|Niue|flag for
-🇳🇫|Norfolk Island|flag for
-🇰🇵|North Korea|flag for
-🇲🇰|North Macedonia|flag for
-🇲🇵|Northern Mariana Islands|flag for
-🇳🇴|Norway|flag for
-🆗|OK button|
-👌|OK hand|
-🔛|ON! arrow|on
-🅾️|O button (blood type)|blood o2 type
-🇴🇲|Oman|flag for
-⛎|Ophiuchus|
-🅿️|P button|parking
-🇵🇰|Pakistan|flag for
-🇵🇼|Palau|flag for
-🇵🇸|Palestinian Territories|flag for
-🇵🇦|Panama|flag for
-🇵🇬|Papua New Guinea|flag for
-🇵🇾|Paraguay|flag for
-🇵🇪|Peru|flag for
-🇵🇭|Philippines|flag for
-♓|Pisces|
-🇵🇳|Pitcairn Islands|flag for
-🇵🇱|Poland|flag for
-🇵🇹|Portugal|flag for
-🇵🇷|Puerto Rico|flag for
-🇶🇦|Qatar|flag for
-🇷🇴|Romania|flag for
-🇷🇺|Russia|flag for ru
-🇷🇼|Rwanda|flag for
-🇷🇪|Réunion|flag for reunion
-🔜|SOON arrow|
-🆘|SOS button|
-♐|Sagittarius|
-🇼🇸|Samoa|flag for
-🇸🇲|San Marino|flag for
-🎅|Santa Claus|
-🇨🇶|Sark|flag for
-🇸🇦|Saudi Arabia|flag for
-♏|Scorpio|scorpius
-🏴󠁧󠁢󠁳󠁣󠁴󠁿|Scotland|
-🇸🇳|Senegal|flag for
-🇷🇸|Serbia|flag for
-🇸🇨|Seychelles|flag for
-🇸🇱|Sierra Leone|flag for
-🇸🇬|Singapore|flag for
-🇸🇽|Sint Maarten|flag for
-🇸🇰|Slovakia|flag for
-🇸🇮|Slovenia|flag for
-🇸🇧|Solomon Islands|flag for
-🇸🇴|Somalia|flag for
-🇿🇦|South Africa|flag for
-🇬🇸|South Georgia & South Sandwich Islands|flag for
-🇰🇷|South Korea|flag for kr
-🇸🇸|South Sudan|flag for
-🇪🇸|Spain|es flag for
-🇱🇰|Sri Lanka|flag for
-🇧🇱|St. Barthélemy|barthelemy flag for st
-🇸🇭|St. Helena Ascension & Tristan da Cunha|flag for st
-🇰🇳|St. Kitts & Nevis|flag for st
-🇱🇨|St. Lucia|flag for st
-🇲🇫|St. Martin|flag for st
-🇵🇲|St. Pierre & Miquelon|flag for st
-🇻🇨|St. Vincent & Grenadines|flag for st
-🗽|Statue of Liberty|
-🇸🇩|Sudan|flag for
-🇸🇷|Suriname|flag for
-🇸🇯|Svalbard & Jan Mayen|flag for
-🇸🇪|Sweden|flag for
-🇨🇭|Switzerland|flag for
-🇸🇾|Syria|flag for
-🇸🇹|São Tomé & Príncipe|flag for principe sao tome
-🦖|T-Rex|rex t
-🔝|TOP arrow|
-🇹🇼|Taiwan|flag for
-🇹🇯|Tajikistan|flag for
-🇹🇿|Tanzania|flag for
-♉|Taurus|
-🇹🇭|Thailand|flag for
-🇹🇱|Timor-Leste|flag for leste timor
-🇹🇬|Togo|flag for
-🇹🇰|Tokelau|flag for
-🗼|Tokyo tower|
-🇹🇴|Tonga|flag for
-🇹🇹|Trinidad & Tobago|flag for
-🇹🇦|Tristan da Cunha|flag for
-🇹🇳|Tunisia|flag for
-🇹🇲|Turkmenistan|flag for
-🇹🇨|Turks & Caicos Islands|flag for
-🇹🇻|Tuvalu|flag for
-🇹🇷|Türkiye|flag for tr turkey
-🇺🇲|U.S. Outlying Islands|flag for us
-🇻🇮|U.S. Virgin Islands|flag for us
-🆙|UP! button|up
-🇺🇬|Uganda|flag for
-🇺🇦|Ukraine|flag for
-🇦🇪|United Arab Emirates|flag for
-🇬🇧|United Kingdom|flag for gb uk
-🇺🇳|United Nations|
-🇺🇸|United States|flag for us
-🇺🇾|Uruguay|flag for
-🇺🇿|Uzbekistan|flag for
-🆚|VS button|
-🇻🇺|Vanuatu|flag for
-🇻🇦|Vatican City|flag for
-🇻🇪|Venezuela|flag for
-🇻🇳|Vietnam|flag for
-♍|Virgo|
-🏴󠁧󠁢󠁷󠁬󠁳󠁿|Wales|
-🇼🇫|Wallis & Futuna|flag for
-🇪🇭|Western Sahara|flag for
-🇾🇪|Yemen|flag for
-💤|ZZZ|
-🇿🇲|Zambia|flag for
-🇿🇼|Zimbabwe|flag for
-🧮|abacus|
-🪗|accordion|
-🩹|adhesive bandage|
-🎟️|admission tickets|
-🚡|aerial tramway|
-✈️|airplane|
-🛬|airplane arrival|arriving flight
-🛫|airplane departure|flight
-⏰|alarm clock|
-⚗️|alembic|
+#Smileys
+😀|grinning face|
+😃|grinning face with big eyes|smiley
+😄|grinning face with smiling eyes|smile
+😁|beaming face with smiling eyes|grin
+😆|grinning squinting face|laughing satisfied
+😅|grinning face with sweat|smile
+🤣|rolling on the floor laughing|rofl
+😂|face with tears of joy|
+🙂|slightly smiling face|
+🙃|upside-down face|down upside
+🫠|melting face|
+😉|winking face|wink
+😊|smiling face with smiling eyes|blush
+😇|smiling face with halo|innocent
+🥰|smiling face with hearts|three
+😍|smiling face with heart-eyes|eyes heart
+🤩|star-struck|star struck
+😘|face blowing a kiss|heart kissing
+😗|kissing face|
+☺️|smiling face|relaxed
+😚|kissing face with closed eyes|
+😙|kissing face with smiling eyes|
+🥲|smiling face with tear|
+😋|face savoring food|yum
+😛|face with tongue|out stuck
+😜|winking face with tongue|eye out stuck
+🤪|zany face|
+😝|squinting face with tongue|closed eyes out stuck
+🤑|money-mouth face|money mouth
+🤗|smiling face with open hands|hugging hugs
+🤭|face with hand over mouth|
+🫢|face with open eyes and hand over mouth|
+🫣|face with peeking eye|
+🤫|shushing face|
+🤔|thinking face|
+🫡|saluting face|
+🤐|zipper-mouth face|mouth zipper
+🤨|face with raised eyebrow|
+😐|neutral face|
+😑|expressionless face|
+😶|face without mouth|no
+🫥|dotted line face|
+😶‍🌫️|face in clouds|
+😏|smirking face|smirk
+😒|unamused face|
+🙄|face with rolling eyes|roll
+😬|grimacing face|
+😮‍💨|face exhaling|
+🤥|lying face|
+🫨|shaking face|
+🙂‍↔️|head shaking horizontally|
+🙂‍↕️|head shaking vertically|
+😌|relieved face|
+😔|pensive face|
+😪|sleepy face|
+🤤|drooling face|
+😴|sleeping face|
+🫩|face with bags under eyes|
+😷|face with medical mask|
+🤒|face with thermometer|
+🤕|face with head-bandage|bandage head
+🤢|nauseated face|
+🤮|face vomiting|
+🤧|sneezing face|
+🥵|hot face|
+🥶|cold face|
+🥴|woozy face|
+😵|face with crossed-out eyes|crossed dizzy knocked out
+😵‍💫|face with spiral eyes|
+🤯|exploding head|
+🤠|cowboy hat face|
+🥳|partying face|
+🥸|disguised face|
+😎|smiling face with sunglasses|
+🤓|nerd face|
+🧐|face with monocle|
+😕|confused face|
+🫤|face with diagonal mouth|
+😟|worried face|
+🙁|slightly frowning face|
+☹️|frowning face|white
+😮|face with open mouth|
+😯|hushed face|
+😲|astonished face|
+😳|flushed face|
+🫪|distorted face|
+🥺|pleading face|
+🥹|face holding back tears|
+😦|frowning face with open mouth|
+😧|anguished face|
+😨|fearful face|
+😰|anxious face with sweat|cold
+😥|sad but relieved face|disappointed
+😢|crying face|cry
+😭|loudly crying face|sob
+😱|face screaming in fear|scream
+😖|confounded face|
+😣|persevering face|persevere
+😞|disappointed face|
+😓|downcast face with sweat|
+😩|weary face|
+😫|tired face|
+🥱|yawning face|
+😤|face with steam from nose|triumph
+😡|enraged face|pout rage
+😠|angry face|
+🤬|face with symbols on mouth|cursing
+😈|smiling face with horns|imp
+👿|angry face with horns|imp
+💀|skull|
+☠️|skull and crossbones|
+💩|pile of poo|hankey poop shit
+🤡|clown face|
+👹|ogre|japanese
+👺|goblin|japanese
+👻|ghost|
 👽|alien|
 👾|alien monster|invader space
-🚑|ambulance|
-🏈|american football|
-🏺|amphora|
-🫀|anatomical heart|
-⚓|anchor|
+🤖|robot|face
+😺|grinning cat|smiley
+😸|grinning cat with smiling eyes|smile
+😹|cat with tears of joy|
+😻|smiling cat with heart-eyes|eyes heart
+😼|cat with wry smile|smirk
+😽|kissing cat|
+🙀|weary cat|scream
+😿|crying cat|face
+😾|pouting cat|
+🙈|see-no-evil monkey|evil no see
+🙉|hear-no-evil monkey|evil hear no
+🙊|speak-no-evil monkey|evil no speak
+💌|love letter|
+💘|heart with arrow|cupid
+💝|heart with ribbon|gift
+💖|sparkling heart|
+💗|growing heart|heartpulse
+💓|beating heart|heartbeat
+💞|revolving hearts|
+💕|two hearts|
+💟|heart decoration|
+❣️|heart exclamation|heavy mark ornament
+💔|broken heart|
+❤️‍🔥|heart on fire|
+❤️‍🩹|mending heart|
+❤️|red heart|
+🩷|pink heart|
+🧡|orange heart|
+💛|yellow heart|
+💚|green heart|
+💙|blue heart|
+🩵|light blue heart|
+💜|purple heart|
+🤎|brown heart|
+🖤|black heart|
+🩶|grey heart|
+🤍|white heart|
+💋|kiss mark|
+💯|hundred points|100
 💢|anger symbol|
-😠|angry face|
-👿|angry face with horns|imp
-😧|anguished face|
-🐜|ant|
-📶|antenna bars|signal strength
-😰|anxious face with sweat|cold
-🚛|articulated lorry|
-🧑‍🎨|artist|
-🎨|artist palette|art
-😲|astonished face|
-🧑‍🚀|astronaut|
-⚛️|atom symbol|
-🛺|auto rickshaw|
-🚗|automobile|car red
-🥑|avocado|
-🪓|axe|
-👶|baby|
-👼|baby angel|
-🍼|baby bottle|
-🐤|baby chick|
-🚼|baby symbol|
-👇|backhand index pointing down|point
+🫯|fight cloud|
+💥|collision|boom
+💫|dizzy|
+💦|sweat droplets|drops
+💨|dashing away|dash
+🕳️|hole|
+💬|speech balloon|
+👁️‍🗨️|eye in speech bubble|
+🗨️|left speech bubble|
+🗯️|right anger bubble|
+💭|thought balloon|
+💤|ZZZ|
+🫫|cracking face|
+#People
+👋|waving hand|wave
+🤚|raised back of hand|
+🖐️|hand with fingers splayed|raised
+✋|raised hand|
+🖖|vulcan salute|and between fingers hand middle part raised ring with
+🫱|rightwards hand|
+🫲|leftwards hand|
+🫳|palm down hand|
+🫴|palm up hand|
+🫷|leftwards pushing hand|
+🫸|rightwards pushing hand|
+👌|OK hand|
+🤌|pinched fingers|
+🤏|pinching hand|
+✌️|victory hand|v
+🤞|crossed fingers|
+🫰|hand with index finger and thumb crossed|
+🤟|love-you gesture|love you
+🤘|sign of the horns|metal
+🤙|call me hand|
 👈|backhand index pointing left|point
 👉|backhand index pointing right|point
 👆|backhand index pointing up|2 point
-🎒|backpack|satchel school
-🥓|bacon|
-🦡|badger|
-🏸|badminton|and racquet shuttlecock
-🥯|bagel|
-🛄|baggage claim|
-🥖|baguette bread|
-⚖️|balance scale|scales
-🧑‍🩰|ballet dancer|
-🩰|ballet shoes|
-🎈|balloon|
-🗳️|ballot box with ballot|
-🍌|banana|
-🪕|banjo|
-🏦|bank|
-📊|bar chart|
-💈|barber pole|
-⚾|baseball|
-🧺|basket|
-🏀|basketball|
-🦇|bat|
-🛁|bathtub|
-🔋|battery|
-🏖️|beach with umbrella|
-😁|beaming face with smiling eyes|grin
-🫘|beans|
-🐻|bear|
-💓|beating heart|heartbeat
-🦫|beaver|
-🛏️|bed|
-🍺|beer mug|
-🪲|beetle|
-🔔|bell|
-🫑|bell pepper|
-🔕|bell with slash|no
-🛎️|bellhop bell|
-🍱|bento box|
-🧃|beverage box|
-🚲|bicycle|bike
-👙|bikini|
-🧢|billed cap|
-☣️|biohazard|sign
-🐦|bird|
-🎂|birthday cake|
-🦬|bison|
-🫦|biting lip|
-🐦‍⬛|black bird|crow raven rook
-🐈‍⬛|black cat|
-⚫|black circle|
-🏴|black flag|waving
-🖤|black heart|
-⬛|black large square|
-◾|black medium-small square|medium small
-◼️|black medium square|
-✒️|black nib|
-▪️|black small square|
-🔲|black square button|
-🌼|blossom|
-🐡|blowfish|
-📘|blue book|
-🔵|blue circle|large
-💙|blue heart|
-🟦|blue square|
-🫐|blueberries|
-🐗|boar|
-💣|bomb|
-🦴|bone|
-🔖|bookmark|
-📑|bookmark tabs|
-📚|books|
-🪃|boomerang|
-🍾|bottle with popping cork|champagne
-💐|bouquet|
-🏹|bow and arrow|
-🥣|bowl with spoon|
-🎳|bowling|
-🥊|boxing glove|
-👦|boy|
-🧠|brain|
-🍞|bread|
-🤱|breast-feeding|breast feeding
-🧱|brick|bricks
-🌉|bridge at night|
-💼|briefcase|
-🩲|briefs|brief swim
-🔆|bright button|brightness high
-🥦|broccoli|
-⛓️‍💥|broken chain|
-💔|broken heart|
-🧹|broom|
-🟤|brown circle|
-🤎|brown heart|
-🍄‍🟫|brown mushroom|
-🟫|brown square|
-🧋|bubble tea|
-🫧|bubbles|
-🪣|bucket|
-🐛|bug|
-🏗️|building construction|
-🚅|bullet train|bullettrain front
-🎯|bullseye|dart
-🌯|burrito|
-🚌|bus|
-🚏|bus stop|busstop
-👤|bust in silhouette|
-👥|busts in silhouette|
-🧈|butter|
-🦋|butterfly|
-🌵|cactus|
-📅|calendar|date
-🤙|call me hand|
-🐪|camel|dromedary
-📷|camera|
-📸|camera with flash|
-🏕️|camping|
-🕯️|candle|
-🍬|candy|
-🥫|canned food|
-🛶|canoe|
-🗃️|card file box|
-📇|card index|
-🗂️|card index dividers|
-🎠|carousel horse|
-🎏|carp streamer|flags
-🪚|carpentry saw|
-🥕|carrot|
-🏰|castle|european
-🐈|cat|cat2
-🐱|cat face|
-😹|cat with tears of joy|
-😼|cat with wry smile|smirk
-⛓️|chains|
-🪑|chair|
-📉|chart decreasing|downwards trend with
-📈|chart increasing|trend upwards with
-💹|chart increasing with yen|
-☑️|check box with check|ballot
-✔️|check mark|heavy
-✅|check mark button|white
-🧀|cheese wedge|
-🏁|chequered flag|checkered
-🍒|cherries|
-🌸|cherry blossom|
-♟️|chess pawn|
-🌰|chestnut|
-🐔|chicken|
-🧒|child|
-🚸|children crossing|
-🐿️|chipmunk|
-🍫|chocolate bar|
-🥢|chopsticks|
-⛪|church|
-🚬|cigarette|smoking
-🎦|cinema|
-Ⓜ️|circled M|
-🎪|circus tent|
-🏙️|cityscape|
-🌆|cityscape at dusk|city sunset
-🗜️|clamp|compression
-🎬|clapper board|
+🖕|middle finger|extended fu hand reversed with
+👇|backhand index pointing down|point
+☝️|index pointing up|point
+🫵|index pointing at the viewer|
+👍|thumbs up|+1 thumbsup
+👎|thumbs down|-1 1 thumbsdown
+✊|raised fist|
+👊|oncoming fist|facepunch punch
+🤛|left-facing fist|facing left
+🤜|right-facing fist|facing right
 👏|clapping hands|clap
-🏛️|classical building|
-🍻|clinking beer mugs|beers
-🥂|clinking glasses|
-📋|clipboard|
-🔃|clockwise vertical arrows|
-📕|closed book|
-📪|closed mailbox with lowered flag|
-📫|closed mailbox with raised flag|
-🌂|closed umbrella|
-☁️|cloud|
-🌩️|cloud with lightning|
-⛈️|cloud with lightning and rain|thunder
-🌧️|cloud with rain|
-🌨️|cloud with snow|
-🤡|clown face|
-♣️|club suit|clubs
-👝|clutch bag|pouch
-🧥|coat|
-🪳|cockroach|
-🍸|cocktail glass|
-🥥|coconut|
-⚰️|coffin|
-🪙|coin|
-🥶|cold face|
-💥|collision|boom
-☄️|comet|
-🧭|compass|
-💽|computer disk|minidisc
-🖱️|computer mouse|button three
-🎊|confetti ball|
-😖|confounded face|
-😕|confused face|
-🚧|construction|
-👷|construction worker|
-🎛️|control knobs|
-🏪|convenience store|
-🧑‍🍳|cook|
-🍚|cooked rice|
-🍪|cookie|
-🍳|cooking|egg fried
-©️|copyright|
-🪸|coral|
-🛋️|couch and lamp|
-🔄|counterclockwise arrows button|
-💑|couple with heart|
-👨‍❤️‍👨|couple with heart man man|
-👩‍❤️‍👨|couple with heart woman man|
-👩‍❤️‍👩|couple with heart woman woman|
-🐄|cow|cow2
-🐮|cow face|
-🤠|cowboy hat face|
-🦀|crab|
-🫫|cracking face|
-🖍️|crayon|left lower
-💳|credit card|
-🌙|crescent moon|
-🦗|cricket|
-🏏|cricket game|and ball bat
-🐊|crocodile|
-🥐|croissant|
-❌|cross mark|x
-❎|cross mark button|negative squared
-🤞|crossed fingers|
-🎌|crossed flags|
-⚔️|crossed swords|
-👑|crown|
-🩼|crutch|
-😿|crying cat|face
-😢|crying face|cry
-🔮|crystal ball|
-🥒|cucumber|
-🥤|cup with straw|
-🧁|cupcake|
-🥌|curling stone|
-➰|curly loop|
-💱|currency exchange|
-🍛|curry rice|
-🍮|custard|
-🛃|customs|
-🥩|cut of meat|
-🌀|cyclone|
-🗡️|dagger|knife
-🍡|dango|
-💨|dashing away|dash
-🧏‍♂️|deaf man|
-🧏|deaf person|
-🧏‍♀️|deaf woman|
-🌳|deciduous tree|
-🦌|deer|
-🚚|delivery truck|
-🏬|department store|
-🏚️|derelict house|building
-🏜️|desert|
-🏝️|desert island|
-🖥️|desktop computer|
-🕵️|detective|or sleuth spy
-♦️|diamond suit|diamonds
-💠|diamond with a dot|inside shape
-🔅|dim button|brightness low
-😞|disappointed face|
-🥸|disguised face|
-🫪|distorted face|
-➗|divide|division heavy sign
-🤿|diving mask|
-🪔|diya lamp|
-💫|dizzy|
-🧬|dna|
-🦤|dodo|
-🐕|dog|dog2
-🐶|dog face|
-💵|dollar banknote|
-🐬|dolphin|flipper
-🫏|donkey|
-🚪|door|
-🫥|dotted line face|
-🔯|dotted six-pointed star|pointed six
-➿|double curly loop|
-‼️|double exclamation mark|bangbang
-🍩|doughnut|
-🕊️|dove|of peace
-↙️|down-left arrow|down left lower
-↘️|down-right arrow|down lower right
-⬇️|down arrow|
-😓|downcast face with sweat|
-🔽|downwards button|arrow down small
-🐉|dragon|
-🐲|dragon face|
-👗|dress|
-🤤|drooling face|
-🩸|drop of blood|
-💧|droplet|
-🥁|drum|
-🦆|duck|
-🥟|dumpling|
-📀|dvd|
-📧|e-mail|e email mail
-🦅|eagle|
+🙌|raising hands|raised
+🫶|heart hands|
+👐|open hands|
+🤲|palms up together|
+🤝|handshake|
+🙏|folded hands|pray
+✍️|writing hand|
+💅|nail polish|care
+🤳|selfie|
+💪|flexed biceps|muscle
+🦾|mechanical arm|
+🦿|mechanical leg|
+🦵|leg|
+🦶|foot|
 👂|ear|
-🌽|ear of corn|
 🦻|ear with hearing aid|
-🥚|egg|egg2
-🍆|eggplant|
-✴️|eight-pointed star|black eight pointed
-✳️|eight-spoked asterisk|eight spoked
-🕣|eight-thirty|clock830 eight thirty
-🕗|eight o'clock|clock8 oclock
-⏏️|eject button|symbol
-🔌|electric plug|
-🐘|elephant|
-🛗|elevator|
-🕦|eleven-thirty|clock1130 eleven thirty
-🕚|eleven o'clock|clock11 oclock
-🧝|elf|
-🪹|empty nest|
-😡|enraged face|pout rage
-✉️|envelope|
-📩|envelope with arrow|
-🪌|eraser|
-💶|euro banknote|
-🌲|evergreen tree|
-🐑|ewe|sheep
-⁉️|exclamation question mark|interrobang
-🤯|exploding head|
-😑|expressionless face|
-👁️|eye|
-👁️‍🗨️|eye in speech bubble|
+👃|nose|
+🧠|brain|
+🫀|anatomical heart|
+🫁|lungs|
+🦷|tooth|
+🦴|bone|
 👀|eyes|
-😘|face blowing a kiss|heart kissing
-😮‍💨|face exhaling|
-🥹|face holding back tears|
-😶‍🌫️|face in clouds|
-😋|face savoring food|yum
-😱|face screaming in fear|scream
-🤮|face vomiting|
-🫩|face with bags under eyes|
-😵|face with crossed-out eyes|crossed dizzy knocked out
-🫤|face with diagonal mouth|
-🤭|face with hand over mouth|
-🤕|face with head-bandage|bandage head
-😷|face with medical mask|
-🧐|face with monocle|
-🫢|face with open eyes and hand over mouth|
-😮|face with open mouth|
-🫣|face with peeking eye|
-🤨|face with raised eyebrow|
-🙄|face with rolling eyes|roll
-😵‍💫|face with spiral eyes|
-😤|face with steam from nose|triumph
-🤬|face with symbols on mouth|cursing
-😂|face with tears of joy|
-🤒|face with thermometer|
-😛|face with tongue|out stuck
-😶|face without mouth|no
-🏭|factory|
+👁️|eye|
+👅|tongue|
+👄|mouth|lips
+🫦|biting lip|
+👶|baby|
+🧒|child|
+👦|boy|
+👧|girl|
+🧑|person|adult
+👱|person blond hair|haired with
+👨|man|
+🧔|person beard|bearded
+🧔‍♂️|man beard|
+🧔‍♀️|woman beard|
+👨‍🦰|man red hair|haired
+👨‍🦱|man curly hair|haired
+👨‍🦳|man white hair|haired
+👨‍🦲|man bald|
+👩|woman|
+👩‍🦰|woman red hair|haired
+🧑‍🦰|person red hair|
+👩‍🦱|woman curly hair|haired
+🧑‍🦱|person curly hair|
+👩‍🦳|woman white hair|haired
+🧑‍🦳|person white hair|
+👩‍🦲|woman bald|
+🧑‍🦲|person bald|
+👱‍♀️|woman blond hair|blonde haired
+👱‍♂️|man blond hair|haired
+🧓|older person|adult
+👴|old man|older
+👵|old woman|older
+🙍|person frowning|
+🙍‍♂️|man frowning|
+🙍‍♀️|woman frowning|
+🙎|person pouting|face with
+🙎‍♂️|man pouting|
+🙎‍♀️|woman pouting|
+🙅|person gesturing NO|good
+🙅‍♂️|man gesturing NO|good ng
+🙅‍♀️|woman gesturing NO|good ng
+🙆|person gesturing OK|
+🙆‍♂️|man gesturing OK|
+🙆‍♀️|woman gesturing OK|
+💁|person tipping hand|desk information
+💁‍♂️|man tipping hand|sassy
+💁‍♀️|woman tipping hand|sassy
+🙋|person raising hand|
+🙋‍♂️|man raising hand|
+🙋‍♀️|woman raising hand|
+🧏|deaf person|
+🧏‍♂️|deaf man|
+🧏‍♀️|deaf woman|
+🙇|person bowing|bow
+🙇‍♂️|man bowing|
+🙇‍♀️|woman bowing|
+🤦|person facepalming|facepalm
+🤦‍♂️|man facepalming|
+🤦‍♀️|woman facepalming|
+🤷|person shrugging|shrug
+🤷‍♂️|man shrugging|
+🤷‍♀️|woman shrugging|
+🧑‍⚕️|health worker|
+👨‍⚕️|man health worker|
+👩‍⚕️|woman health worker|
+🧑‍🎓|student|
+👨‍🎓|man student|
+👩‍🎓|woman student|
+🧑‍🏫|teacher|
+👨‍🏫|man teacher|
+👩‍🏫|woman teacher|
+🧑‍⚖️|judge|
+👨‍⚖️|man judge|
+👩‍⚖️|woman judge|
+🧑‍🌾|farmer|
+👨‍🌾|man farmer|
+👩‍🌾|woman farmer|
+🧑‍🍳|cook|
+👨‍🍳|man cook|
+👩‍🍳|woman cook|
+🧑‍🔧|mechanic|
+👨‍🔧|man mechanic|
+👩‍🔧|woman mechanic|
 🧑‍🏭|factory worker|
+👨‍🏭|man factory worker|
+👩‍🏭|woman factory worker|
+🧑‍💼|office worker|
+👨‍💼|man office worker|
+👩‍💼|woman office worker|
+🧑‍🔬|scientist|
+👨‍🔬|man scientist|
+👩‍🔬|woman scientist|
+🧑‍💻|technologist|
+👨‍💻|man technologist|
+👩‍💻|woman technologist|
+🧑‍🎤|singer|
+👨‍🎤|man singer|
+👩‍🎤|woman singer|
+🧑‍🎨|artist|
+👨‍🎨|man artist|
+👩‍🎨|woman artist|
+🧑‍✈️|pilot|
+👨‍✈️|man pilot|
+👩‍✈️|woman pilot|
+🧑‍🚀|astronaut|
+👨‍🚀|man astronaut|
+👩‍🚀|woman astronaut|
+🧑‍🚒|firefighter|
+👨‍🚒|man firefighter|
+👩‍🚒|woman firefighter|
+👮|police officer|cop
+👮‍♂️|man police officer|policeman
+👮‍♀️|woman police officer|policewoman
+🕵️|detective|or sleuth spy
+🕵️‍♂️|man detective|male
+🕵️‍♀️|woman detective|female
+💂|guard|
+💂‍♂️|man guard|guardsman
+💂‍♀️|woman guard|guardswoman
+🥷|ninja|
+👷|construction worker|
+👷‍♂️|man construction worker|
+👷‍♀️|woman construction worker|
+🫅|person with crown|
+🤴|prince|
+👸|princess|
+👳|person wearing turban|with
+👳‍♂️|man wearing turban|with
+👳‍♀️|woman wearing turban|with
+👲|person with skullcap|gua man mao pi
+🧕|woman with headscarf|
+🤵|person in tuxedo|
+🤵‍♂️|man in tuxedo|
+🤵‍♀️|woman in tuxedo|
+👰|person with veil|
+👰‍♂️|man with veil|
+👰‍♀️|woman with veil|bride
+🤰|pregnant woman|
+🫃|pregnant man|
+🫄|pregnant person|
+🤱|breast-feeding|breast feeding
+👩‍🍼|woman feeding baby|
+👨‍🍼|man feeding baby|
+🧑‍🍼|person feeding baby|
+👼|baby angel|
+🎅|Santa Claus|
+🤶|Mrs. Claus|mrs
+🧑‍🎄|Mx Claus|
+🦸|superhero|
+🦸‍♂️|man superhero|
+🦸‍♀️|woman superhero|
+🦹|supervillain|
+🦹‍♂️|man supervillain|
+🦹‍♀️|woman supervillain|
+🧙|mage|
+🧙‍♂️|man mage|
+🧙‍♀️|woman mage|
 🧚|fairy|
-🧆|falafel|
-🍂|fallen leaf|
-👪|family|
-🧑‍🧑‍🧒|family adult adult child|
-🧑‍🧑‍🧒‍🧒|family adult adult child child|
-🧑‍🧒|family adult child|
-🧑‍🧒‍🧒|family adult child child|
+🧚‍♂️|man fairy|
+🧚‍♀️|woman fairy|
+🧛|vampire|
+🧛‍♂️|man vampire|
+🧛‍♀️|woman vampire|
+🧜|merperson|
+🧜‍♂️|merman|
+🧜‍♀️|mermaid|
+🧝|elf|
+🧝‍♂️|man elf|
+🧝‍♀️|woman elf|
+🧞|genie|
+🧞‍♂️|man genie|
+🧞‍♀️|woman genie|
+🧟|zombie|
+🧟‍♂️|man zombie|
+🧟‍♀️|woman zombie|
+🧌|troll|
+🫈|hairy creature|
+💆|person getting massage|
+💆‍♂️|man getting massage|
+💆‍♀️|woman getting massage|
+💇|person getting haircut|
+💇‍♂️|man getting haircut|
+💇‍♀️|woman getting haircut|
+🚶|person walking|
+🚶‍♂️|man walking|
+🚶‍♀️|woman walking|
+🚶‍➡️|person walking facing right|
+🚶‍♀️‍➡️|woman walking facing right|
+🚶‍♂️‍➡️|man walking facing right|
+🧍|person standing|
+🧍‍♂️|man standing|
+🧍‍♀️|woman standing|
+🧎|person kneeling|
+🧎‍♂️|man kneeling|
+🧎‍♀️|woman kneeling|
+🧎‍➡️|person kneeling facing right|
+🧎‍♀️‍➡️|woman kneeling facing right|
+🧎‍♂️‍➡️|man kneeling facing right|
+🧑‍🦯|person with white cane|probing
+🧑‍🦯‍➡️|person with white cane facing right|
+👨‍🦯|man with white cane|probing
+👨‍🦯‍➡️|man with white cane facing right|
+👩‍🦯|woman with white cane|probing
+👩‍🦯‍➡️|woman with white cane facing right|
+🧑‍🦼|person in motorized wheelchair|
+🧑‍🦼‍➡️|person in motorized wheelchair facing right|
+👨‍🦼|man in motorized wheelchair|
+👨‍🦼‍➡️|man in motorized wheelchair facing right|
+👩‍🦼|woman in motorized wheelchair|
+👩‍🦼‍➡️|woman in motorized wheelchair facing right|
+🧑‍🦽|person in manual wheelchair|
+🧑‍🦽‍➡️|person in manual wheelchair facing right|
+👨‍🦽|man in manual wheelchair|
+👨‍🦽‍➡️|man in manual wheelchair facing right|
+👩‍🦽|woman in manual wheelchair|
+👩‍🦽‍➡️|woman in manual wheelchair facing right|
+🏃|person running|runner
+🏃‍♂️|man running|
+🏃‍♀️|woman running|
+🏃‍➡️|person running facing right|
+🏃‍♀️‍➡️|woman running facing right|
+🏃‍♂️‍➡️|man running facing right|
+🧑‍🩰|ballet dancer|
+💃|woman dancing|dancer
+🕺|man dancing|
+🕴️|person in suit levitating|business man
+👯|people with bunny ears|dancers
+👯‍♂️|men with bunny ears|dancing
+👯‍♀️|women with bunny ears|dancing
+🧖|person in steamy room|sauna
+🧖‍♂️|man in steamy room|sauna
+🧖‍♀️|woman in steamy room|sauna
+🧗|person climbing|
+🧗‍♂️|man climbing|
+🧗‍♀️|woman climbing|
+🤺|person fencing|
+🏇|horse racing|
+⛷️|skier|
+🏂|snowboarder|
+🏌️|person golfing|golfer
+🏌️‍♂️|man golfing|
+🏌️‍♀️|woman golfing|
+🏄|person surfing|surfer
+🏄‍♂️|man surfing|
+🏄‍♀️|woman surfing|
+🚣|person rowing boat|rowboat
+🚣‍♂️|man rowing boat|
+🚣‍♀️|woman rowing boat|
+🏊|person swimming|swimmer
+🏊‍♂️|man swimming|
+🏊‍♀️|woman swimming|
+⛹️|person bouncing ball|with
+⛹️‍♂️|man bouncing ball|basketball
+⛹️‍♀️|woman bouncing ball|basketball
+🏋️|person lifting weights|lifter weight
+🏋️‍♂️|man lifting weights|weight
+🏋️‍♀️|woman lifting weights|weight
+🚴|person biking|bicyclist
+🚴‍♂️|man biking|
+🚴‍♀️|woman biking|
+🚵|person mountain biking|bicyclist
+🚵‍♂️|man mountain biking|
+🚵‍♀️|woman mountain biking|
+🤸|person cartwheeling|
+🤸‍♂️|man cartwheeling|
+🤸‍♀️|woman cartwheeling|
+🤼|people wrestling|
+🤼‍♂️|men wrestling|
+🤼‍♀️|women wrestling|
+🤽|person playing water polo|
+🤽‍♂️|man playing water polo|
+🤽‍♀️|woman playing water polo|
+🤾|person playing handball|
+🤾‍♂️|man playing handball|
+🤾‍♀️|woman playing handball|
+🤹|person juggling|
+🤹‍♂️|man juggling|
+🤹‍♀️|woman juggling|
+🧘|person in lotus position|
+🧘‍♂️|man in lotus position|
+🧘‍♀️|woman in lotus position|
+🛀|person taking bath|
+🛌|person in bed|accommodation sleeping
+🧑‍🤝‍🧑|people holding hands|
+👭|women holding hands|two
+👫|woman and man holding hands|couple
+👬|men holding hands|two
+💏|kiss|couplekiss
+👩‍❤️‍💋‍👨|kiss woman man|couplekiss
+👨‍❤️‍💋‍👨|kiss man man|couplekiss
+👩‍❤️‍💋‍👩|kiss woman woman|couplekiss
+💑|couple with heart|
+👩‍❤️‍👨|couple with heart woman man|
+👨‍❤️‍👨|couple with heart man man|
+👩‍❤️‍👩|couple with heart woman woman|
+👨‍👩‍👦|family man woman boy|
+👨‍👩‍👧|family man woman girl|
+👨‍👩‍👧‍👦|family man woman girl boy|
+👨‍👩‍👦‍👦|family man woman boy boy|
+👨‍👩‍👧‍👧|family man woman girl girl|
+👨‍👨‍👦|family man man boy|
+👨‍👨‍👧|family man man girl|
+👨‍👨‍👧‍👦|family man man girl boy|
+👨‍👨‍👦‍👦|family man man boy boy|
+👨‍👨‍👧‍👧|family man man girl girl|
+👩‍👩‍👦|family woman woman boy|
+👩‍👩‍👧|family woman woman girl|
+👩‍👩‍👧‍👦|family woman woman girl boy|
+👩‍👩‍👦‍👦|family woman woman boy boy|
+👩‍👩‍👧‍👧|family woman woman girl girl|
 👨‍👦|family man boy|
 👨‍👦‍👦|family man boy boy|
 👨‍👧|family man girl|
 👨‍👧‍👦|family man girl boy|
 👨‍👧‍👧|family man girl girl|
-👨‍👨‍👦|family man man boy|
-👨‍👨‍👦‍👦|family man man boy boy|
-👨‍👨‍👧|family man man girl|
-👨‍👨‍👧‍👦|family man man girl boy|
-👨‍👨‍👧‍👧|family man man girl girl|
-👨‍👩‍👦|family man woman boy|
-👨‍👩‍👦‍👦|family man woman boy boy|
-👨‍👩‍👧|family man woman girl|
-👨‍👩‍👧‍👦|family man woman girl boy|
-👨‍👩‍👧‍👧|family man woman girl girl|
 👩‍👦|family woman boy|
 👩‍👦‍👦|family woman boy boy|
 👩‍👧|family woman girl|
 👩‍👧‍👦|family woman girl boy|
 👩‍👧‍👧|family woman girl girl|
-👩‍👩‍👦|family woman woman boy|
-👩‍👩‍👦‍👦|family woman woman boy boy|
-👩‍👩‍👧|family woman woman girl|
-👩‍👩‍👧‍👦|family woman woman girl boy|
-👩‍👩‍👧‍👧|family woman woman girl girl|
-🧑‍🌾|farmer|
-⏩|fast-forward button|fast forward
-⏬|fast down button|arrow double
-⏪|fast reverse button|rewind
-⏫|fast up button|arrow double
-📠|fax machine|
-😨|fearful face|
-🪶|feather|
-♀️|female sign|
-🎡|ferris wheel|
-⛴️|ferry|
-🏑|field hockey|and ball stick
-🫯|fight cloud|
-🗄️|file cabinet|
-📁|file folder|
-🎞️|film frames|strip
-📽️|film projector|
-🫆|fingerprint|
-🔥|fire|
-🚒|fire engine|
-🧯|fire extinguisher|
-🧨|firecracker|
-🧑‍🚒|firefighter|
-🎆|fireworks|
-🌓|first quarter moon|
-🌛|first quarter moon face|with
-🐟|fish|
-🍥|fish cake with swirl|
-🎣|fishing pole|and fish
-🕠|five-thirty|clock530 five thirty
-🕔|five o'clock|clock5 oclock
-⛳|flag in hole|golf
-🦩|flamingo|
-🔦|flashlight|
-🥿|flat shoe|
-🫓|flatbread|
-⚜️|fleur-de-lis|de fleur lis
-💪|flexed biceps|muscle
-💾|floppy disk|
-🎴|flower playing cards|
-😳|flushed face|
-🪈|flute|
-🪰|fly|
-🥏|flying disc|
-🛸|flying saucer|
-🌫️|fog|
-🌁|foggy|
-🙏|folded hands|pray
-🪭|folding hand fan|
-🫕|fondue|
-🦶|foot|
+🗣️|speaking head|in silhouette
+👤|bust in silhouette|
+👥|busts in silhouette|
+🫂|people hugging|
+👪|family|
+🧑‍🧑‍🧒|family adult adult child|
+🧑‍🧑‍🧒‍🧒|family adult adult child child|
+🧑‍🧒|family adult child|
+🧑‍🧒‍🧒|family adult child child|
 👣|footprints|
-🍴|fork and knife|
-🍽️|fork and knife with plate|cutlery
-🥠|fortune cookie|
-⛲|fountain|
-🖋️|fountain pen|left lower
-🕟|four-thirty|clock430 four thirty
-🍀|four leaf clover|
-🕓|four o'clock|clock4 oclock
+🫆|fingerprint|
+🫹|leftwards thumb sign|
+🫺|rightwards thumb sign|
+#Nature
+🐵|monkey face|
+🐒|monkey|
+🦍|gorilla|harambe
+🦧|orangutan|
+🐶|dog face|
+🐕|dog|dog2
+🦮|guide dog|
+🐕‍🦺|service dog|
+🐩|poodle|
+🐺|wolf|
 🦊|fox|face
-🖼️|framed picture|frame with
-🍟|french fries|
-🍤|fried shrimp|
-🐸|frog|
-🐥|front-facing baby chick|facing front hatched
-☹️|frowning face|white
-😦|frowning face with open mouth|
-⛽|fuel pump|fuelpump
-🌕|full moon|
-🌝|full moon face|with
-⚱️|funeral urn|
-🎲|game die|
-🧄|garlic|
-⚙️|gear|
-💎|gem stone|
-🧞|genie|
-👻|ghost|
-🫚|ginger root|
+🦝|raccoon|
+🐱|cat face|
+🐈|cat|cat2
+🐈‍⬛|black cat|
+🦁|lion|face
+🐯|tiger face|
+🐅|tiger|tiger2
+🐆|leopard|
+🐴|horse face|
+🫎|moose|
+🫏|donkey|
+🐎|horse|racehorse
+🦄|unicorn|face
+🦓|zebra|
+🦌|deer|
+🦬|bison|
+🐮|cow face|
+🐂|ox|
+🐃|water buffalo|
+🐄|cow|cow2
+🐷|pig face|
+🐖|pig|pig2
+🐗|boar|
+🐽|pig nose|
+🐏|ram|
+🐑|ewe|sheep
+🐐|goat|
+🐪|camel|dromedary
+🐫|two-hump camel|hump two
+🦙|llama|
 🦒|giraffe|
-👧|girl|
+🐘|elephant|
+🦣|mammoth|
+🦏|rhinoceros|
+🦛|hippopotamus|
+🐭|mouse face|
+🐁|mouse|mouse2
+🐀|rat|
+🐹|hamster|
+🐰|rabbit face|
+🐇|rabbit|rabbit2
+🐿️|chipmunk|
+🦫|beaver|
+🦔|hedgehog|
+🦇|bat|
+🐻|bear|
+🐻‍❄️|polar bear|
+🐨|koala|
+🐼|panda|face
+🦥|sloth|
+🦦|otter|
+🦨|skunk|
+🦘|kangaroo|
+🦡|badger|
+🐾|paw prints|feet
+🦃|turkey|
+🐔|chicken|
+🐓|rooster|
+🐣|hatching chick|
+🐤|baby chick|
+🐥|front-facing baby chick|facing front hatched
+🐦|bird|
+🐧|penguin|
+🕊️|dove|of peace
+🦅|eagle|
+🦆|duck|
+🦢|swan|
+🦉|owl|
+🦤|dodo|
+🪶|feather|
+🦩|flamingo|
+🦚|peacock|
+🦜|parrot|
+🪽|wing|
+🐦‍⬛|black bird|crow raven rook
+🪿|goose|
+🐦‍🔥|phoenix|
+🐸|frog|
+🐊|crocodile|
+🐢|turtle|
+🦎|lizard|
+🐍|snake|
+🐲|dragon face|
+🐉|dragon|
+🦕|sauropod|
+🦖|T-Rex|rex t
+🐳|spouting whale|
+🐋|whale|whale2
+🐬|dolphin|flipper
+🫍|orca|
+🦭|seal|
+🐟|fish|
+🐠|tropical fish|
+🐡|blowfish|
+🦈|shark|
+🐙|octopus|
+🐚|spiral shell|
+🪸|coral|
+🪼|jellyfish|
+🦀|crab|
+🦞|lobster|
+🦐|shrimp|
+🦑|squid|
+🦪|oyster|
+🐌|snail|
+🦋|butterfly|
+🐛|bug|
+🐜|ant|
+🐝|honeybee|bee
+🪲|beetle|
+🐞|lady beetle|
+🦗|cricket|
+🪳|cockroach|
+🕷️|spider|
+🕸️|spider web|
+🦂|scorpion|
+🦟|mosquito|
+🪰|fly|
+🪱|worm|
+🦠|microbe|
+💐|bouquet|
+🌸|cherry blossom|
+💮|white flower|
+🪷|lotus|
+🏵️|rosette|
+🌹|rose|
+🥀|wilted flower|
+🌺|hibiscus|
+🌻|sunflower|
+🌼|blossom|
+🌷|tulip|
+🪻|hyacinth|
+🌱|seedling|
+🪴|potted plant|
+🌲|evergreen tree|
+🌳|deciduous tree|
+🌴|palm tree|
+🌵|cactus|
+🌾|sheaf of rice|ear
+🌿|herb|
+☘️|shamrock|
+🍀|four leaf clover|
+🍁|maple leaf|
+🍂|fallen leaf|
+🍃|leaf fluttering in wind|leaves
+🪹|empty nest|
+🪺|nest with eggs|
+🍄|mushroom|
+🪾|leafless tree|
+🫌|monarch butterfly|
+#Food and Drink
+🍇|grapes|
+🍈|melon|
+🍉|watermelon|
+🍊|tangerine|mandarin orange
+🍋|lemon|
+🍋‍🟩|lime|
+🍌|banana|
+🍍|pineapple|
+🥭|mango|
+🍎|red apple|
+🍏|green apple|
+🍐|pear|
+🍑|peach|
+🍒|cherries|
+🍓|strawberry|
+🫐|blueberries|
+🥝|kiwi fruit|
+🍅|tomato|
+🫒|olive|
+🥥|coconut|
+🥑|avocado|
+🍆|eggplant|
+🥔|potato|
+🥕|carrot|
+🌽|ear of corn|
+🌶️|hot pepper|
+🫑|bell pepper|
+🥒|cucumber|
+🥬|leafy green|
+🥦|broccoli|
+🧄|garlic|
+🧅|onion|
+🥜|peanuts|
+🫘|beans|
+🌰|chestnut|
+🫚|ginger root|
+🫛|pea pod|
+🍄‍🟫|brown mushroom|
+🫜|root vegetable|
+🍞|bread|
+🥐|croissant|
+🥖|baguette bread|
+🫓|flatbread|
+🥨|pretzel|
+🥯|bagel|
+🥞|pancakes|
+🧇|waffle|
+🧀|cheese wedge|
+🍖|meat on bone|
+🍗|poultry leg|
+🥩|cut of meat|
+🥓|bacon|
+🍔|hamburger|
+🍟|french fries|
+🍕|pizza|
+🌭|hot dog|hotdog
+🥪|sandwich|
+🌮|taco|
+🌯|burrito|
+🫔|tamale|
+🥙|stuffed flatbread|
+🧆|falafel|
+🥚|egg|egg2
+🍳|cooking|egg fried
+🥘|shallow pan of food|
+🍲|pot of food|stew
+🫕|fondue|
+🥣|bowl with spoon|
+🥗|green salad|
+🍿|popcorn|
+🧈|butter|
+🧂|salt|
+🥫|canned food|
+🍱|bento box|
+🍘|rice cracker|
+🍙|rice ball|
+🍚|cooked rice|
+🍛|curry rice|
+🍜|steaming bowl|ramen
+🍝|spaghetti|
+🍠|roasted sweet potato|
+🍢|oden|
+🍣|sushi|
+🍤|fried shrimp|
+🍥|fish cake with swirl|
+🥮|moon cake|
+🍡|dango|
+🥟|dumpling|
+🥠|fortune cookie|
+🥡|takeout box|
+🍦|soft ice cream|icecream
+🍧|shaved ice|
+🍨|ice cream|
+🍩|doughnut|
+🍪|cookie|
+🎂|birthday cake|
+🍰|shortcake|cake
+🧁|cupcake|
+🥧|pie|
+🍫|chocolate bar|
+🍬|candy|
+🍭|lollipop|
+🍮|custard|
+🍯|honey pot|
+🍼|baby bottle|
 🥛|glass of milk|
-👓|glasses|eyeglasses
+☕|hot beverage|coffee
+🫖|teapot|
+🍵|teacup without handle|tea
+🍶|sake|
+🍾|bottle with popping cork|champagne
+🍷|wine glass|
+🍸|cocktail glass|
+🍹|tropical drink|
+🍺|beer mug|
+🍻|clinking beer mugs|beers
+🥂|clinking glasses|
+🥃|tumbler glass|
+🫗|pouring liquid|
+🥤|cup with straw|
+🧋|bubble tea|
+🧃|beverage box|
+🧉|mate|
+🧊|ice|cube
+🥢|chopsticks|
+🍽️|fork and knife with plate|cutlery
+🍴|fork and knife|
+🥄|spoon|
+🔪|kitchen knife|hocho
+🫙|jar|
+🏺|amphora|
+🫝|pickle|
+#Travel and Places
+🌍|globe showing Europe-Africa|africa earth europe
 🌎|globe showing Americas|earth
 🌏|globe showing Asia-Australia|asia australia earth
-🌍|globe showing Europe-Africa|africa earth europe
 🌐|globe with meridians|
-🧤|gloves|
-🌟|glowing star|star2
-🥅|goal net|
-🐐|goat|
-👺|goblin|japanese
-🥽|goggles|
-🪿|goose|
-🦍|gorilla|harambe
-🎓|graduation cap|board mortar
-🍇|grapes|
-🍏|green apple|
-📗|green book|
-🟢|green circle|
-💚|green heart|
-🥗|green salad|
-🟩|green square|
-🩶|grey heart|
-😬|grimacing face|
-😺|grinning cat|smiley
-😸|grinning cat with smiling eyes|smile
-😀|grinning face|
-😃|grinning face with big eyes|smiley
-😄|grinning face with smiling eyes|smile
-😅|grinning face with sweat|smile
-😆|grinning squinting face|laughing satisfied
-💗|growing heart|heartpulse
-💂|guard|
-🦮|guide dog|
-🎸|guitar|
-🪮|hair pick|
-🫈|hairy creature|
-🍔|hamburger|
-🔨|hammer|
-⚒️|hammer and pick|
-🛠️|hammer and wrench|
-🪬|hamsa|
-🐹|hamster|
-🖐️|hand with fingers splayed|raised
-🫰|hand with index finger and thumb crossed|
-👜|handbag|
-🤝|handshake|
-🪉|harp|
-🐣|hatching chick|
-🙂‍↔️|head shaking horizontally|
-🙂‍↕️|head shaking vertically|
-🎧|headphone|headphones
-🪦|headstone|
-🧑‍⚕️|health worker|
-🙉|hear-no-evil monkey|evil hear no
-💟|heart decoration|
-❣️|heart exclamation|heavy mark ornament
-🫶|heart hands|
-❤️‍🔥|heart on fire|
-♥️|heart suit|hearts
-💘|heart with arrow|cupid
-💝|heart with ribbon|gift
-💲|heavy dollar sign|
-🟰|heavy equals sign|
-🦔|hedgehog|
-🚁|helicopter|
-🌿|herb|
-🌺|hibiscus|
-👠|high-heeled shoe|heel heeled high
-🚄|high-speed train|bullettrain high side speed
-⚡|high voltage|zap
-🥾|hiking boot|
-🛕|hindu temple|
-🦛|hippopotamus|
-🕳️|hole|
-⭕|hollow red circle|o
-🍯|honey pot|
-🐝|honeybee|bee
-🪝|hook|
-🚥|horizontal traffic light|
-🐎|horse|racehorse
-🐴|horse face|
-🏇|horse racing|
-🏥|hospital|
-☕|hot beverage|coffee
-🌭|hot dog|hotdog
-🥵|hot face|
-🌶️|hot pepper|
-♨️|hot springs|hotsprings
-🏨|hotel|
-⌛|hourglass done|
-⏳|hourglass not done|flowing sand
+🗺️|world map|
+🗾|map of Japan|
+🧭|compass|
+🏔️|snow-capped mountain|capped snow
+⛰️|mountain|
+🛘|landslide|
+🌋|volcano|
+🗻|mount fuji|
+🏕️|camping|
+🏖️|beach with umbrella|
+🏜️|desert|
+🏝️|desert island|
+🏞️|national park|
+🏟️|stadium|
+🏛️|classical building|
+🏗️|building construction|
+🧱|brick|bricks
+🪨|rock|
+🪵|wood|
+🛖|hut|
+🏘️|houses|buildings house
+🏚️|derelict house|building
 🏠|house|
 🏡|house with garden|
-🏘️|houses|buildings house
-💯|hundred points|100
-😯|hushed face|
-🛖|hut|
-🪻|hyacinth|
-🧊|ice|cube
-🍨|ice cream|
-🏒|ice hockey|and puck stick
-⛸️|ice skate|
-🪪|identification card|
-📥|inbox tray|
-📨|incoming envelope|
-🫵|index pointing at the viewer|
-☝️|index pointing up|point
-♾️|infinity|
-ℹ️|information|source
-🔤|input latin letters|abc
-🔡|input latin lowercase|abcd
-🔠|input latin uppercase|abcd capital
-🔢|input numbers|1234
-🔣|input symbols|
-🎃|jack-o-lantern|jack lantern o
-🫙|jar|
-👖|jeans|
-🪼|jellyfish|
-🃏|joker|black
-🕹️|joystick|
-🧑‍⚖️|judge|
+🏢|office building|
+🏣|Japanese post office|
+🏤|post office|european
+🏥|hospital|
+🏦|bank|
+🏨|hotel|
+🏩|love hotel|
+🏪|convenience store|
+🏫|school|
+🏬|department store|
+🏭|factory|
+🏯|Japanese castle|
+🏰|castle|european
+💒|wedding|
+🗼|Tokyo tower|
+🗽|Statue of Liberty|
+⛪|church|
+🕌|mosque|
+🛕|hindu temple|
+🕍|synagogue|
+⛩️|shinto shrine|
 🕋|kaaba|
-🦘|kangaroo|
-🔑|key|
+⛲|fountain|
+⛺|tent|
+🌁|foggy|
+🌃|night with stars|
+🏙️|cityscape|
+🌄|sunrise over mountains|
+🌅|sunrise|
+🌆|cityscape at dusk|city sunset
+🌇|sunset|city sunrise
+🌉|bridge at night|
+♨️|hot springs|hotsprings
+🎠|carousel horse|
+🛝|playground slide|
+🎡|ferris wheel|
+🎢|roller coaster|
+💈|barber pole|
+🎪|circus tent|
+🚂|locomotive|steam
+🚃|railway car|
+🚄|high-speed train|bullettrain high side speed
+🚅|bullet train|bullettrain front
+🚆|train|train2
+🚇|metro|
+🚈|light rail|
+🚉|station|
+🚊|tram|
+🚝|monorail|
+🚞|mountain railway|
+🚋|tram car|train
+🚌|bus|
+🚍|oncoming bus|
+🚎|trolleybus|
+🚐|minibus|
+🚑|ambulance|
+🚒|fire engine|
+🚓|police car|
+🚔|oncoming police car|
+🚕|taxi|
+🚖|oncoming taxi|
+🚗|automobile|car red
+🚘|oncoming automobile|
+🚙|sport utility vehicle|blue car
+🛻|pickup truck|
+🚚|delivery truck|
+🚛|articulated lorry|
+🚜|tractor|
+🏎️|racing car|
+🏍️|motorcycle|racing
+🛵|motor scooter|
+🦽|manual wheelchair|
+🦼|motorized wheelchair|
+🛺|auto rickshaw|
+🚲|bicycle|bike
+🛴|kick scooter|
+🛹|skateboard|
+🛼|roller skate|
+🚏|bus stop|busstop
+🛣️|motorway|
+🛤️|railway track|
+🛢️|oil drum|
+⛽|fuel pump|fuelpump
+🛞|wheel|
+🚨|police car light|rotating
+🚥|horizontal traffic light|
+🚦|vertical traffic light|
+🛑|stop sign|
+🚧|construction|
+⚓|anchor|
+🛟|ring buoy|
+⛵|sailboat|boat
+🛶|canoe|
+🚤|speedboat|
+🛳️|passenger ship|
+⛴️|ferry|
+🛥️|motor boat|
+🚢|ship|
+✈️|airplane|
+🛩️|small airplane|
+🛫|airplane departure|flight
+🛬|airplane arrival|arriving flight
+🪂|parachute|
+💺|seat|
+🚁|helicopter|
+🚟|suspension railway|
+🚠|mountain cableway|
+🚡|aerial tramway|
+🛰️|satellite|artificial
+🚀|rocket|
+🛸|flying saucer|
+🛎️|bellhop bell|
+🧳|luggage|
+⌛|hourglass done|
+⏳|hourglass not done|flowing sand
+⌚|watch|
+⏰|alarm clock|
+⏱️|stopwatch|
+⏲️|timer clock|
+🕰️|mantelpiece clock|
+🕛|twelve o'clock|clock12 oclock
+🕧|twelve-thirty|clock1230 thirty twelve
+🕐|one o'clock|clock1 oclock
+🕜|one-thirty|clock130 one thirty
+🕑|two o'clock|clock2 oclock
+🕝|two-thirty|clock230 thirty two
+🕒|three o'clock|clock3 oclock
+🕞|three-thirty|clock330 thirty three
+🕓|four o'clock|clock4 oclock
+🕟|four-thirty|clock430 four thirty
+🕔|five o'clock|clock5 oclock
+🕠|five-thirty|clock530 five thirty
+🕕|six o'clock|clock6 oclock
+🕡|six-thirty|clock630 six thirty
+🕖|seven o'clock|clock7 oclock
+🕢|seven-thirty|clock730 seven thirty
+🕗|eight o'clock|clock8 oclock
+🕣|eight-thirty|clock830 eight thirty
+🕘|nine o'clock|clock9 oclock
+🕤|nine-thirty|clock930 nine thirty
+🕙|ten o'clock|clock10 oclock
+🕥|ten-thirty|clock1030 ten thirty
+🕚|eleven o'clock|clock11 oclock
+🕦|eleven-thirty|clock1130 eleven thirty
+🌑|new moon|
+🌒|waxing crescent moon|
+🌓|first quarter moon|
+🌔|waxing gibbous moon|
+🌕|full moon|
+🌖|waning gibbous moon|
+🌗|last quarter moon|
+🌘|waning crescent moon|
+🌙|crescent moon|
+🌚|new moon face|with
+🌛|first quarter moon face|with
+🌜|last quarter moon face|with
+🌡️|thermometer|
+☀️|sun|sunny
+🌝|full moon face|with
+🌞|sun with face|
+🪐|ringed planet|
+⭐|star|
+🌟|glowing star|star2
+🌠|shooting star|stars
+🌌|milky way|
+☁️|cloud|
+⛅|sun behind cloud|partly sunny
+⛈️|cloud with lightning and rain|thunder
+🌤️|sun behind small cloud|white with
+🌥️|sun behind large cloud|white
+🌦️|sun behind rain cloud|white with
+🌧️|cloud with rain|
+🌨️|cloud with snow|
+🌩️|cloud with lightning|
+🌪️|tornado|cloud with
+🌫️|fog|
+🌬️|wind face|blowing
+🌀|cyclone|
+🌈|rainbow|
+🌂|closed umbrella|
+☂️|umbrella|open
+☔|umbrella with rain drops|
+⛱️|umbrella on ground|parasol
+⚡|high voltage|zap
+❄️|snowflake|
+☃️|snowman|snow with
+⛄|snowman without snow|
+☄️|comet|
+🔥|fire|
+💧|droplet|
+🌊|water wave|ocean
+🛙|lighthouse|
+🪋|meteor|
+#Activities
+🎃|jack-o-lantern|jack lantern o
+🎄|Christmas tree|
+🎆|fireworks|
+🎇|sparkler|
+🧨|firecracker|
+✨|sparkles|
+🎈|balloon|
+🎉|party popper|tada
+🎊|confetti ball|
+🎋|tanabata tree|
+🎍|pine decoration|bamboo
+🎎|Japanese dolls|
+🎏|carp streamer|flags
+🎐|wind chime|
+🎑|moon viewing ceremony|rice scene
+🧧|red envelope|
+🎀|ribbon|
+🎁|wrapped gift|
+🎗️|reminder ribbon|
+🎟️|admission tickets|
+🎫|ticket|
+🎖️|military medal|
+🏆|trophy|
+🏅|sports medal|
+🥇|1st place medal|
+🥈|2nd place medal|
+🥉|3rd place medal|
+⚽|soccer ball|
+⚾|baseball|
+🥎|softball|
+🏀|basketball|
+🏐|volleyball|
+🏈|american football|
+🏉|rugby football|
+🎾|tennis|
+🥏|flying disc|
+🎳|bowling|
+🏏|cricket game|and ball bat
+🏑|field hockey|and ball stick
+🏒|ice hockey|and puck stick
+🥍|lacrosse|
+🏓|ping pong|and ball paddle table tennis
+🏸|badminton|and racquet shuttlecock
+🥊|boxing glove|
+🥋|martial arts uniform|
+🥅|goal net|
+⛳|flag in hole|golf
+⛸️|ice skate|
+🎣|fishing pole|and fish
+🤿|diving mask|
+🎽|running shirt|sash with
+🎿|skis|ski
+🛷|sled|
+🥌|curling stone|
+🎯|bullseye|dart
+🪀|yo-yo|yo
+🪁|kite|
+🔫|water pistol|gun
+🎱|pool 8 ball|8ball
+🔮|crystal ball|
+🪄|magic wand|
+🎮|video game|
+🕹️|joystick|
+🎰|slot machine|
+🎲|game die|
+🧩|puzzle piece|jigsaw
+🧸|teddy bear|
+🪅|piñata|pinata
+🪩|mirror ball|
+🪆|nesting dolls|
+♠️|spade suit|spades
+♥️|heart suit|hearts
+♦️|diamond suit|diamonds
+♣️|club suit|clubs
+♟️|chess pawn|
+🃏|joker|black
+🀄|mahjong red dragon|
+🎴|flower playing cards|
+🎭|performing arts|
+🖼️|framed picture|frame with
+🎨|artist palette|art
+🧵|thread|
+🪡|sewing needle|
+🧶|yarn|
+🪢|knot|
+#Objects
+👓|glasses|eyeglasses
+🕶️|sunglasses|dark
+🥽|goggles|
+🥼|lab coat|
+🦺|safety vest|
+👔|necktie|
+👕|t-shirt|shirt t tshirt
+👖|jeans|
+🧣|scarf|
+🧤|gloves|
+🧥|coat|
+🧦|socks|
+👗|dress|
+👘|kimono|
+🥻|sari|
+🩱|one-piece swimsuit|one piece
+🩲|briefs|brief swim
+🩳|shorts|
+👙|bikini|
+👚|woman's clothes|womans
+🪭|folding hand fan|
+👛|purse|
+👜|handbag|
+👝|clutch bag|pouch
+🛍️|shopping bags|
+🎒|backpack|satchel school
+🩴|thong sandal|
+👞|man's shoe|mans
+👟|running shoe|athletic
+🥾|hiking boot|
+🥿|flat shoe|
+👠|high-heeled shoe|heel heeled high
+👡|woman's sandal|womans
+🩰|ballet shoes|
+👢|woman's boot|womans
+🪮|hair pick|
+👑|crown|
+👒|woman's hat|womans
+🎩|top hat|tophat
+🎓|graduation cap|board mortar
+🧢|billed cap|
+🪖|military helmet|
+⛑️|rescue worker's helmet|cross white with worker workers
+📿|prayer beads|
+💄|lipstick|
+💍|ring|
+💎|gem stone|
+🔇|muted speaker|mute
+🔈|speaker low volume|
+🔉|speaker medium volume|sound
+🔊|speaker high volume|loud sound
+📢|loudspeaker|
+📣|megaphone|mega
+📯|postal horn|
+🔔|bell|
+🔕|bell with slash|no
+🎼|musical score|
+🎵|musical note|
+🎶|musical notes|
+🎙️|studio microphone|
+🎚️|level slider|
+🎛️|control knobs|
+🎤|microphone|
+🎧|headphone|headphones
+📻|radio|
+🎷|saxophone|
+🎺|trumpet|
+🪊|trombone|
+🪗|accordion|
+🎸|guitar|
+🎹|musical keyboard|
+🎻|violin|
+🪕|banjo|
+🥁|drum|
+🪘|long drum|
+🪇|maracas|
+🪈|flute|
+🪉|harp|
+📱|mobile phone|iphone
+📲|mobile phone with arrow|calling
+☎️|telephone|phone
+📞|telephone receiver|
+📟|pager|
+📠|fax machine|
+🔋|battery|
+🪫|low battery|
+🔌|electric plug|
+💻|laptop|computer
+🖥️|desktop computer|
+🖨️|printer|
 ⌨️|keyboard|
+🖱️|computer mouse|button three
+🖲️|trackball|
+💽|computer disk|minidisc
+💾|floppy disk|
+💿|optical disk|cd
+📀|dvd|
+🧮|abacus|
+🎥|movie camera|
+🎞️|film frames|strip
+📽️|film projector|
+🎬|clapper board|
+📺|television|tv
+📷|camera|
+📸|camera with flash|
+📹|video camera|
+📼|videocassette|vhs
+🔍|magnifying glass tilted left|mag
+🔎|magnifying glass tilted right|mag
+🕯️|candle|
+💡|light bulb|
+🔦|flashlight|
+🏮|red paper lantern|izakaya
+🪔|diya lamp|
+📔|notebook with decorative cover|
+📕|closed book|
+📖|open book|
+📗|green book|
+📘|blue book|
+📙|orange book|
+📚|books|
+📓|notebook|
+📒|ledger|
+📃|page with curl|
+📜|scroll|
+📄|page facing up|
+📰|newspaper|
+🗞️|rolled-up newspaper|roll rolled up
+📑|bookmark tabs|
+🔖|bookmark|
+🏷️|label|
+🪙|coin|
+💰|money bag|moneybag
+🪎|treasure chest|
+💴|yen banknote|
+💵|dollar banknote|
+💶|euro banknote|
+💷|pound banknote|
+💸|money with wings|
+💳|credit card|
+🧾|receipt|
+💹|chart increasing with yen|
+✉️|envelope|
+📧|e-mail|e email mail
+📨|incoming envelope|
+📩|envelope with arrow|
+📤|outbox tray|
+📥|inbox tray|
+📦|package|
+📫|closed mailbox with raised flag|
+📪|closed mailbox with lowered flag|
+📬|open mailbox with raised flag|mail
+📭|open mailbox with lowered flag|mail no
+📮|postbox|
+🗳️|ballot box with ballot|
+✏️|pencil|pencil2
+✒️|black nib|
+🖋️|fountain pen|left lower
+🖊️|pen|ballpoint left lower
+🖌️|paintbrush|left lower
+🖍️|crayon|left lower
+📝|memo|pencil
+💼|briefcase|
+📁|file folder|
+📂|open file folder|
+🗂️|card index dividers|
+📅|calendar|date
+📆|tear-off calendar|off tear
+🗒️|spiral notepad|note pad
+🗓️|spiral calendar|pad
+📇|card index|
+📈|chart increasing|trend upwards with
+📉|chart decreasing|downwards trend with
+📊|bar chart|
+📋|clipboard|
+📌|pushpin|
+📍|round pushpin|
+📎|paperclip|
+🖇️|linked paperclips|
+📏|straight ruler|
+📐|triangular ruler|
+✂️|scissors|
+🗃️|card file box|
+🗄️|file cabinet|
+🗑️|wastebasket|
+🔒|locked|lock
+🔓|unlocked|unlock
+🔏|locked with pen|ink lock
+🔐|locked with key|closed lock
+🔑|key|
+🗝️|old key|
+🔨|hammer|
+🪓|axe|
+⛏️|pick|
+⚒️|hammer and pick|
+🛠️|hammer and wrench|
+🗡️|dagger|knife
+⚔️|crossed swords|
+💣|bomb|
+🪃|boomerang|
+🏹|bow and arrow|
+🛡️|shield|
+🪚|carpentry saw|
+🔧|wrench|
+🪛|screwdriver|
+🔩|nut and bolt|
+⚙️|gear|
+🗜️|clamp|compression
+⚖️|balance scale|scales
+🦯|white cane|probing
+🔗|link|
+⛓️‍💥|broken chain|
+⛓️|chains|
+🪝|hook|
+🧰|toolbox|
+🧲|magnet|
+🪜|ladder|
+🪏|shovel|
+⚗️|alembic|
+🧪|test tube|
+🧫|petri dish|
+🧬|dna|
+🔬|microscope|
+🔭|telescope|
+📡|satellite antenna|
+💉|syringe|
+🩸|drop of blood|
+💊|pill|
+🩹|adhesive bandage|
+🩼|crutch|
+🩺|stethoscope|
+🩻|x-ray|ray x
+🚪|door|
+🛗|elevator|
+🪞|mirror|
+🪟|window|
+🛏️|bed|
+🛋️|couch and lamp|
+🪑|chair|
+🚽|toilet|
+🪠|plunger|
+🚿|shower|
+🛁|bathtub|
+🪤|mouse trap|
+🪒|razor|
+🧴|lotion bottle|
+🧷|safety pin|
+🧹|broom|
+🧺|basket|
+🧻|roll of paper|
+🪣|bucket|
+🧼|soap|
+🫧|bubbles|
+🪥|toothbrush|
+🧽|sponge|
+🧯|fire extinguisher|
+🛒|shopping cart|
+🚬|cigarette|smoking
+⚰️|coffin|
+🪦|headstone|
+⚱️|funeral urn|
+🧿|nazar amulet|
+🪬|hamsa|
+🗿|moai|moyai
+🪧|placard|
+🪪|identification card|
+🪌|eraser|
+🪍|net with handle|
+#Symbols
+🏧|ATM sign|
+🚮|litter in bin sign|its place put
+🚰|potable water|
+♿|wheelchair symbol|
+🚹|men's room|mens
+🚺|women's room|womens
+🚻|restroom|
+🚼|baby symbol|
+🚾|water closet|wc
+🛂|passport control|
+🛃|customs|
+🛄|baggage claim|
+🛅|left luggage|
+⚠️|warning|
+🚸|children crossing|
+⛔|no entry|
+🚫|prohibited|entry no sign
+🚳|no bicycles|
+🚭|no smoking|
+🚯|no littering|do litter not
+🚱|non-potable water|non potable
+🚷|no pedestrians|
+📵|no mobile phones|
+🔞|no one under eighteen|underage
+☢️|radioactive|sign
+☣️|biohazard|sign
+⬆️|up arrow|
+↗️|up-right arrow|right up upper
+➡️|right arrow|
+↘️|down-right arrow|down lower right
+⬇️|down arrow|
+↙️|down-left arrow|down left lower
+⬅️|left arrow|
+↖️|up-left arrow|left up upper
+↕️|up-down arrow|down up
+↔️|left-right arrow|left right
+↩️|right arrow curving left|hook leftwards with
+↪️|left arrow curving right|hook
+⤴️|right arrow curving up|heading
+⤵️|right arrow curving down|heading
+🔃|clockwise vertical arrows|
+🔄|counterclockwise arrows button|
+🔙|BACK arrow|
+🔚|END arrow|
+🔛|ON! arrow|on
+🔜|SOON arrow|
+🔝|TOP arrow|
+🛐|place of worship|
+⚛️|atom symbol|
+🕉️|om|symbol
+✡️|star of David|
+☸️|wheel of dharma|
+☯️|yin yang|
+✝️|latin cross|
+☦️|orthodox cross|
+☪️|star and crescent|
+☮️|peace symbol|
+🕎|menorah|branches nine with
+🔯|dotted six-pointed star|pointed six
+🪯|khanda|
+♈|Aries|
+♉|Taurus|
+♊|Gemini|
+♋|Cancer|
+♌|Leo|
+♍|Virgo|
+♎|Libra|
+♏|Scorpio|scorpius
+♐|Sagittarius|
+♑|Capricorn|
+♒|Aquarius|
+♓|Pisces|
+⛎|Ophiuchus|
+🔀|shuffle tracks button|arrows rightwards twisted
+🔁|repeat button|
+🔂|repeat single button|one
+▶️|play button|arrow forward
+⏩|fast-forward button|fast forward
+⏭️|next track button|bar black double pointing right triangle vertical with
+⏯️|play or pause button|bar black double pointing right triangle vertical with
+◀️|reverse button|arrow backward
+⏪|fast reverse button|rewind
+⏮️|last track button|bar black double left pointing previous triangle vertical with
+🔼|upwards button|arrow small up
+⏫|fast up button|arrow double
+🔽|downwards button|arrow down small
+⏬|fast down button|arrow double
+⏸️|pause button|bar double vertical
+⏹️|stop button|black for square
+⏺️|record button|black circle for
+⏏️|eject button|symbol
+🎦|cinema|
+🔅|dim button|brightness low
+🔆|bright button|brightness high
+📶|antenna bars|signal strength
+🛜|wireless|
+📳|vibration mode|
+📴|mobile phone off|
+♀️|female sign|
+♂️|male sign|
+⚧️|transgender symbol|
+✖️|multiply|heavy multiplication x
+➕|plus|heavy sign
+➖|minus|heavy sign
+➗|divide|division heavy sign
+🟰|heavy equals sign|
+♾️|infinity|
+‼️|double exclamation mark|bangbang
+⁉️|exclamation question mark|interrobang
+❓|red question mark|
+❔|white question mark|grey
+❕|white exclamation mark|grey
+❗|red exclamation mark|heavy
+〰️|wavy dash|
+💱|currency exchange|
+💲|heavy dollar sign|
+⚕️|medical symbol|
+♻️|recycling symbol|recycle
+⚜️|fleur-de-lis|de fleur lis
+🔱|trident emblem|
+📛|name badge|
+🔰|Japanese symbol for beginner|
+⭕|hollow red circle|o
+✅|check mark button|white
+☑️|check box with check|ballot
+✔️|check mark|heavy
+❌|cross mark|x
+❎|cross mark button|negative squared
+➰|curly loop|
+➿|double curly loop|
+〽️|part alternation mark|
+✳️|eight-spoked asterisk|eight spoked
+✴️|eight-pointed star|black eight pointed
+❇️|sparkle|
+©️|copyright|
+®️|registered|
+™️|trade mark|tm
+🫟|splatter|
 #️⃣|keycap #|hash
 *️⃣|keycap *|asterisk
 0️⃣|keycap 0|zero
 1️⃣|keycap 1|one
-🔟|keycap 10|ten
 2️⃣|keycap 2|two
 3️⃣|keycap 3|three
 4️⃣|keycap 4|four
@@ -983,947 +1591,349 @@ pub const EMOJI: str = """
 7️⃣|keycap 7|seven
 8️⃣|keycap 8|eight
 9️⃣|keycap 9|nine
-🪯|khanda|
-🛴|kick scooter|
-👘|kimono|
-💏|kiss|couplekiss
-👨‍❤️‍💋‍👨|kiss man man|couplekiss
-💋|kiss mark|
-👩‍❤️‍💋‍👨|kiss woman man|couplekiss
-👩‍❤️‍💋‍👩|kiss woman woman|couplekiss
-😽|kissing cat|
-😗|kissing face|
-😚|kissing face with closed eyes|
-😙|kissing face with smiling eyes|
-🔪|kitchen knife|hocho
-🪁|kite|
-🥝|kiwi fruit|
-🪢|knot|
-🐨|koala|
-🥼|lab coat|
-🏷️|label|
-🥍|lacrosse|
-🪜|ladder|
-🐞|lady beetle|
-🛘|landslide|
-💻|laptop|computer
-🔷|large blue diamond|
-🔶|large orange diamond|
-🌗|last quarter moon|
-🌜|last quarter moon face|with
-⏮️|last track button|bar black double left pointing previous triangle vertical with
-✝️|latin cross|
-🍃|leaf fluttering in wind|leaves
-🪾|leafless tree|
-🥬|leafy green|
-📒|ledger|
-🤛|left-facing fist|facing left
-↔️|left-right arrow|left right
-⬅️|left arrow|
-↪️|left arrow curving right|hook
-🛅|left luggage|
-🗨️|left speech bubble|
-🫲|leftwards hand|
-🫷|leftwards pushing hand|
-🫹|leftwards thumb sign|
-🦵|leg|
-🍋|lemon|
-🐆|leopard|
-🎚️|level slider|
-🩵|light blue heart|
-💡|light bulb|
-🚈|light rail|
-🛙|lighthouse|
-🍋‍🟩|lime|
-🔗|link|
-🖇️|linked paperclips|
-🦁|lion|face
-💄|lipstick|
-🚮|litter in bin sign|its place put
-🦎|lizard|
-🦙|llama|
-🦞|lobster|
-🔒|locked|lock
-🔐|locked with key|closed lock
-🔏|locked with pen|ink lock
-🚂|locomotive|steam
-🍭|lollipop|
-🪘|long drum|
-🧴|lotion bottle|
-🪷|lotus|
-😭|loudly crying face|sob
-📢|loudspeaker|
-🤟|love-you gesture|love you
-🏩|love hotel|
-💌|love letter|
-🪫|low battery|
-🧳|luggage|
-🫁|lungs|
-🤥|lying face|
-🧙|mage|
-🪄|magic wand|
-🧲|magnet|
-🔍|magnifying glass tilted left|mag
-🔎|magnifying glass tilted right|mag
-🀄|mahjong red dragon|
-♂️|male sign|
-🦣|mammoth|
-👨|man|
-👨‍🎨|man artist|
-👨‍🚀|man astronaut|
-👨‍🦲|man bald|
-🧔‍♂️|man beard|
-🚴‍♂️|man biking|
-👱‍♂️|man blond hair|haired
-⛹️‍♂️|man bouncing ball|basketball
-🙇‍♂️|man bowing|
-🤸‍♂️|man cartwheeling|
-🧗‍♂️|man climbing|
-👷‍♂️|man construction worker|
-👨‍🍳|man cook|
-👨‍🦱|man curly hair|haired
-🕺|man dancing|
-🕵️‍♂️|man detective|male
-🧝‍♂️|man elf|
-🤦‍♂️|man facepalming|
-👨‍🏭|man factory worker|
-🧚‍♂️|man fairy|
-👨‍🌾|man farmer|
-👨‍🍼|man feeding baby|
-👨‍🚒|man firefighter|
-🙍‍♂️|man frowning|
-🧞‍♂️|man genie|
-🙅‍♂️|man gesturing NO|good ng
-🙆‍♂️|man gesturing OK|
-💇‍♂️|man getting haircut|
-💆‍♂️|man getting massage|
-🏌️‍♂️|man golfing|
-💂‍♂️|man guard|guardsman
-👨‍⚕️|man health worker|
-🧘‍♂️|man in lotus position|
-👨‍🦽|man in manual wheelchair|
-👨‍🦽‍➡️|man in manual wheelchair facing right|
-👨‍🦼|man in motorized wheelchair|
-👨‍🦼‍➡️|man in motorized wheelchair facing right|
-🧖‍♂️|man in steamy room|sauna
-🤵‍♂️|man in tuxedo|
-👨‍⚖️|man judge|
-🤹‍♂️|man juggling|
-🧎‍♂️|man kneeling|
-🧎‍♂️‍➡️|man kneeling facing right|
-🏋️‍♂️|man lifting weights|weight
-🧙‍♂️|man mage|
-👨‍🔧|man mechanic|
-🚵‍♂️|man mountain biking|
-👨‍💼|man office worker|
-👨‍✈️|man pilot|
-🤾‍♂️|man playing handball|
-🤽‍♂️|man playing water polo|
-👮‍♂️|man police officer|policeman
-🙎‍♂️|man pouting|
-🙋‍♂️|man raising hand|
-👨‍🦰|man red hair|haired
-🚣‍♂️|man rowing boat|
-🏃‍♂️|man running|
-🏃‍♂️‍➡️|man running facing right|
-👨‍🔬|man scientist|
-🤷‍♂️|man shrugging|
-👨‍🎤|man singer|
-🧍‍♂️|man standing|
-👨‍🎓|man student|
-🦸‍♂️|man superhero|
-🦹‍♂️|man supervillain|
-🏄‍♂️|man surfing|
-🏊‍♂️|man swimming|
-👨‍🏫|man teacher|
-👨‍💻|man technologist|
-💁‍♂️|man tipping hand|sassy
-🧛‍♂️|man vampire|
-🚶‍♂️|man walking|
-🚶‍♂️‍➡️|man walking facing right|
-👳‍♂️|man wearing turban|with
-👨‍🦳|man white hair|haired
-👰‍♂️|man with veil|
-👨‍🦯|man with white cane|probing
-👨‍🦯‍➡️|man with white cane facing right|
-🧟‍♂️|man zombie|
-🥭|mango|
-🕰️|mantelpiece clock|
-🦽|manual wheelchair|
-👞|man's shoe|mans
-🗾|map of Japan|
-🍁|maple leaf|
-🪇|maracas|
-🥋|martial arts uniform|
-🧉|mate|
-🍖|meat on bone|
-🧑‍🔧|mechanic|
-🦾|mechanical arm|
-🦿|mechanical leg|
-⚕️|medical symbol|
-📣|megaphone|mega
-🍈|melon|
-🫠|melting face|
-📝|memo|pencil
-👬|men holding hands|two
-👯‍♂️|men with bunny ears|dancing
-🤼‍♂️|men wrestling|
-❤️‍🩹|mending heart|
-🕎|menorah|branches nine with
-🚹|men's room|mens
-🧜‍♀️|mermaid|
-🧜‍♂️|merman|
-🧜|merperson|
-🪋|meteor|
-🚇|metro|
-🦠|microbe|
-🎤|microphone|
-🔬|microscope|
-🖕|middle finger|extended fu hand reversed with
-🪖|military helmet|
-🎖️|military medal|
-🌌|milky way|
-🚐|minibus|
-➖|minus|heavy sign
-🪞|mirror|
-🪩|mirror ball|
-🗿|moai|moyai
-📱|mobile phone|iphone
-📴|mobile phone off|
-📲|mobile phone with arrow|calling
-🫌|monarch butterfly|
-🤑|money-mouth face|money mouth
-💰|money bag|moneybag
-💸|money with wings|
-🐒|monkey|
-🐵|monkey face|
-🚝|monorail|
-🥮|moon cake|
-🎑|moon viewing ceremony|rice scene
-🫎|moose|
-🕌|mosque|
-🦟|mosquito|
-🛥️|motor boat|
-🛵|motor scooter|
-🏍️|motorcycle|racing
-🦼|motorized wheelchair|
-🛣️|motorway|
-🗻|mount fuji|
-⛰️|mountain|
-🚠|mountain cableway|
-🚞|mountain railway|
-🐁|mouse|mouse2
-🐭|mouse face|
-🪤|mouse trap|
-👄|mouth|lips
-🎥|movie camera|
-✖️|multiply|heavy multiplication x
-🍄|mushroom|
-🎹|musical keyboard|
-🎵|musical note|
-🎶|musical notes|
-🎼|musical score|
-🔇|muted speaker|mute
-💅|nail polish|care
-📛|name badge|
-🏞️|national park|
-🤢|nauseated face|
-🧿|nazar amulet|
-👔|necktie|
-🤓|nerd face|
-🪺|nest with eggs|
-🪆|nesting dolls|
-🪍|net with handle|
-😐|neutral face|
-🌑|new moon|
-🌚|new moon face|with
-📰|newspaper|
-⏭️|next track button|bar black double pointing right triangle vertical with
-🌃|night with stars|
-🕤|nine-thirty|clock930 nine thirty
-🕘|nine o'clock|clock9 oclock
-🥷|ninja|
-🚳|no bicycles|
-⛔|no entry|
-🚯|no littering|do litter not
-📵|no mobile phones|
-🔞|no one under eighteen|underage
-🚷|no pedestrians|
-🚭|no smoking|
-🚱|non-potable water|non potable
-👃|nose|
-📓|notebook|
-📔|notebook with decorative cover|
-🔩|nut and bolt|
-🐙|octopus|
-🍢|oden|
-🏢|office building|
-🧑‍💼|office worker|
-👹|ogre|japanese
-🛢️|oil drum|
-🗝️|old key|
-👴|old man|older
-👵|old woman|older
-🧓|older person|adult
-🫒|olive|
-🕉️|om|symbol
-🚘|oncoming automobile|
-🚍|oncoming bus|
-👊|oncoming fist|facepunch punch
-🚔|oncoming police car|
-🚖|oncoming taxi|
-🩱|one-piece swimsuit|one piece
-🕜|one-thirty|clock130 one thirty
-🕐|one o'clock|clock1 oclock
-🧅|onion|
-📖|open book|
-📂|open file folder|
-👐|open hands|
-📭|open mailbox with lowered flag|mail no
-📬|open mailbox with raised flag|mail
-💿|optical disk|cd
-📙|orange book|
-🟠|orange circle|
-🧡|orange heart|
-🟧|orange square|
-🦧|orangutan|
-🫍|orca|
-☦️|orthodox cross|
-🦦|otter|
-📤|outbox tray|
-🦉|owl|
-🐂|ox|
-🦪|oyster|
-📦|package|
-📄|page facing up|
-📃|page with curl|
-📟|pager|
-🖌️|paintbrush|left lower
-🫳|palm down hand|
-🌴|palm tree|
-🫴|palm up hand|
-🤲|palms up together|
-🥞|pancakes|
-🐼|panda|face
-📎|paperclip|
-🪂|parachute|
-🦜|parrot|
-〽️|part alternation mark|
-🎉|party popper|tada
-🥳|partying face|
-🛳️|passenger ship|
-🛂|passport control|
-⏸️|pause button|bar double vertical
-🐾|paw prints|feet
-🫛|pea pod|
-☮️|peace symbol|
-🍑|peach|
-🦚|peacock|
-🥜|peanuts|
-🍐|pear|
-🖊️|pen|ballpoint left lower
-✏️|pencil|pencil2
-🐧|penguin|
-😔|pensive face|
-🧑‍🤝‍🧑|people holding hands|
-🫂|people hugging|
-👯|people with bunny ears|dancers
-🤼|people wrestling|
-🎭|performing arts|
-😣|persevering face|persevere
-🧑|person|adult
-🧑‍🦲|person bald|
-🧔|person beard|bearded
-🚴|person biking|bicyclist
-👱|person blond hair|haired with
-⛹️|person bouncing ball|with
-🙇|person bowing|bow
-🤸|person cartwheeling|
-🧗|person climbing|
-🧑‍🦱|person curly hair|
-🤦|person facepalming|facepalm
-🧑‍🍼|person feeding baby|
-🤺|person fencing|
-🙍|person frowning|
-🙅|person gesturing NO|good
-🙆|person gesturing OK|
-💇|person getting haircut|
-💆|person getting massage|
-🏌️|person golfing|golfer
-🛌|person in bed|accommodation sleeping
-🧘|person in lotus position|
-🧑‍🦽|person in manual wheelchair|
-🧑‍🦽‍➡️|person in manual wheelchair facing right|
-🧑‍🦼|person in motorized wheelchair|
-🧑‍🦼‍➡️|person in motorized wheelchair facing right|
-🧖|person in steamy room|sauna
-🕴️|person in suit levitating|business man
-🤵|person in tuxedo|
-🤹|person juggling|
-🧎|person kneeling|
-🧎‍➡️|person kneeling facing right|
-🏋️|person lifting weights|lifter weight
-🚵|person mountain biking|bicyclist
-🤾|person playing handball|
-🤽|person playing water polo|
-🙎|person pouting|face with
-🙋|person raising hand|
-🧑‍🦰|person red hair|
-🚣|person rowing boat|rowboat
-🏃|person running|runner
-🏃‍➡️|person running facing right|
-🤷|person shrugging|shrug
-🧍|person standing|
-🏄|person surfing|surfer
-🏊|person swimming|swimmer
-🛀|person taking bath|
-💁|person tipping hand|desk information
-🚶|person walking|
-🚶‍➡️|person walking facing right|
-👳|person wearing turban|with
-🧑‍🦳|person white hair|
-🫅|person with crown|
-👲|person with skullcap|gua man mao pi
-👰|person with veil|
-🧑‍🦯|person with white cane|probing
-🧑‍🦯‍➡️|person with white cane facing right|
-🧫|petri dish|
-🐦‍🔥|phoenix|
-⛏️|pick|
-🫝|pickle|
-🛻|pickup truck|
-🥧|pie|
-🐖|pig|pig2
-🐷|pig face|
-🐽|pig nose|
-💩|pile of poo|hankey poop shit
-💊|pill|
-🧑‍✈️|pilot|
-🤌|pinched fingers|
-🤏|pinching hand|
-🎍|pine decoration|bamboo
-🍍|pineapple|
-🏓|ping pong|and ball paddle table tennis
-🩷|pink heart|
-🏴‍☠️|pirate flag|
-🍕|pizza|
-🪅|piñata|pinata
-🪧|placard|
-🛐|place of worship|
-▶️|play button|arrow forward
-⏯️|play or pause button|bar black double pointing right triangle vertical with
-🛝|playground slide|
-🥺|pleading face|
-🪠|plunger|
-➕|plus|heavy sign
-🐻‍❄️|polar bear|
-🚓|police car|
-🚨|police car light|rotating
-👮|police officer|cop
-🐩|poodle|
-🎱|pool 8 ball|8ball
-🍿|popcorn|
-🏤|post office|european
-📯|postal horn|
-📮|postbox|
-🍲|pot of food|stew
-🚰|potable water|
-🥔|potato|
-🪴|potted plant|
-🍗|poultry leg|
-💷|pound banknote|
-🫗|pouring liquid|
-😾|pouting cat|
-📿|prayer beads|
-🫃|pregnant man|
-🫄|pregnant person|
-🤰|pregnant woman|
-🥨|pretzel|
-🤴|prince|
-👸|princess|
-🖨️|printer|
-🚫|prohibited|entry no sign
-🟣|purple circle|
-💜|purple heart|
-🟪|purple square|
-👛|purse|
-📌|pushpin|
-🧩|puzzle piece|jigsaw
-🐇|rabbit|rabbit2
-🐰|rabbit face|
-🦝|raccoon|
-🏎️|racing car|
-📻|radio|
-🔘|radio button|
-☢️|radioactive|sign
-🚃|railway car|
-🛤️|railway track|
-🌈|rainbow|
-🏳️‍🌈|rainbow flag|
-🤚|raised back of hand|
-✊|raised fist|
-✋|raised hand|
-🙌|raising hands|raised
-🐏|ram|
-🐀|rat|
-🪒|razor|
-🧾|receipt|
-⏺️|record button|black circle for
-♻️|recycling symbol|recycle
-🍎|red apple|
+🔟|keycap 10|ten
+🔠|input latin uppercase|abcd capital
+🔡|input latin lowercase|abcd
+🔢|input numbers|1234
+🔣|input symbols|
+🔤|input latin letters|abc
+🅰️|A button (blood type)|blood type
+🆎|AB button (blood type)|blood type
+🅱️|B button (blood type)|blood type
+🆑|CL button|
+🆒|COOL button|
+🆓|FREE button|
+ℹ️|information|source
+🆔|ID button|
+Ⓜ️|circled M|
+🆕|NEW button|
+🆖|NG button|
+🅾️|O button (blood type)|blood o2 type
+🆗|OK button|
+🅿️|P button|parking
+🆘|SOS button|
+🆙|UP! button|up
+🆚|VS button|
+🈁|Japanese here button|koko
+🈂️|Japanese service charge button|sa
+🈷️|Japanese monthly amount button|u6708
+🈶|Japanese not free of charge button|u6709
+🈯|Japanese reserved button|u6307
+🉐|Japanese bargain button|advantage ideograph
+🈹|Japanese discount button|u5272
+🈚|Japanese free of charge button|u7121
+🈲|Japanese prohibited button|u7981
+🉑|Japanese acceptable button|accept
+🈸|Japanese application button|u7533
+🈴|Japanese passing grade button|u5408
+🈳|Japanese vacancy button|u7a7a
+㊗️|Japanese congratulations button|
+㊙️|Japanese secret button|
+🈺|Japanese open for business button|u55b6
+🈵|Japanese no vacancy button|u6e80
 🔴|red circle|
-🧧|red envelope|
-❗|red exclamation mark|heavy
-❤️|red heart|
-🏮|red paper lantern|izakaya
-❓|red question mark|
-🟥|red square|
-🔻|red triangle pointed down|small
-🔺|red triangle pointed up|small
-®️|registered|
-😌|relieved face|
-🎗️|reminder ribbon|
-🔁|repeat button|
-🔂|repeat single button|one
-⛑️|rescue worker's helmet|cross white with worker workers
-🚻|restroom|
-◀️|reverse button|arrow backward
-💞|revolving hearts|
-🦏|rhinoceros|
-🎀|ribbon|
-🍙|rice ball|
-🍘|rice cracker|
-🤜|right-facing fist|facing right
-🗯️|right anger bubble|
-➡️|right arrow|
-⤵️|right arrow curving down|heading
-↩️|right arrow curving left|hook leftwards with
-⤴️|right arrow curving up|heading
-🫱|rightwards hand|
-🫸|rightwards pushing hand|
-🫺|rightwards thumb sign|
-💍|ring|
-🛟|ring buoy|
-🪐|ringed planet|
-🍠|roasted sweet potato|
-🤖|robot|face
-🪨|rock|
-🚀|rocket|
-🧻|roll of paper|
-🗞️|rolled-up newspaper|roll rolled up
-🎢|roller coaster|
-🛼|roller skate|
-🤣|rolling on the floor laughing|rofl
-🐓|rooster|
-🫜|root vegetable|
-🌹|rose|
-🏵️|rosette|
-📍|round pushpin|
-🏉|rugby football|
-🎽|running shirt|sash with
-👟|running shoe|athletic
-😥|sad but relieved face|disappointed
-🧷|safety pin|
-🦺|safety vest|
-⛵|sailboat|boat
-🍶|sake|
-🧂|salt|
-🫡|saluting face|
-🥪|sandwich|
-🥻|sari|
-🛰️|satellite|artificial
-📡|satellite antenna|
-🦕|sauropod|
-🎷|saxophone|
-🧣|scarf|
-🏫|school|
-🧑‍🔬|scientist|
-✂️|scissors|
-🦂|scorpion|
-🪛|screwdriver|
-📜|scroll|
-🦭|seal|
-💺|seat|
-🙈|see-no-evil monkey|evil no see
-🌱|seedling|
-🤳|selfie|
-🐕‍🦺|service dog|
-🕢|seven-thirty|clock730 seven thirty
-🕖|seven o'clock|clock7 oclock
-🪡|sewing needle|
-🫨|shaking face|
-🥘|shallow pan of food|
-☘️|shamrock|
-🦈|shark|
-🍧|shaved ice|
-🌾|sheaf of rice|ear
-🛡️|shield|
-⛩️|shinto shrine|
-🚢|ship|
-🌠|shooting star|stars
-🛍️|shopping bags|
-🛒|shopping cart|
-🍰|shortcake|cake
-🩳|shorts|
-🪏|shovel|
-🚿|shower|
-🦐|shrimp|
-🔀|shuffle tracks button|arrows rightwards twisted
-🤫|shushing face|
-🤘|sign of the horns|metal
-🧑‍🎤|singer|
-🕡|six-thirty|clock630 six thirty
-🕕|six o'clock|clock6 oclock
-🛹|skateboard|
-⛷️|skier|
-🎿|skis|ski
-💀|skull|
-☠️|skull and crossbones|
-🦨|skunk|
-🛷|sled|
-😴|sleeping face|
-😪|sleepy face|
-🙁|slightly frowning face|
-🙂|slightly smiling face|
-🎰|slot machine|
-🦥|sloth|
-🛩️|small airplane|
-🔹|small blue diamond|
-🔸|small orange diamond|
-😻|smiling cat with heart-eyes|eyes heart
-☺️|smiling face|relaxed
-😇|smiling face with halo|innocent
-😍|smiling face with heart-eyes|eyes heart
-🥰|smiling face with hearts|three
-😈|smiling face with horns|imp
-🤗|smiling face with open hands|hugging hugs
-😊|smiling face with smiling eyes|blush
-😎|smiling face with sunglasses|
-🥲|smiling face with tear|
-😏|smirking face|smirk
-🐌|snail|
-🐍|snake|
-🤧|sneezing face|
-🏔️|snow-capped mountain|capped snow
-🏂|snowboarder|
-❄️|snowflake|
-☃️|snowman|snow with
-⛄|snowman without snow|
-🧼|soap|
-⚽|soccer ball|
-🧦|socks|
-🍦|soft ice cream|icecream
-🥎|softball|
-♠️|spade suit|spades
-🍝|spaghetti|
-❇️|sparkle|
-🎇|sparkler|
-✨|sparkles|
-💖|sparkling heart|
-🙊|speak-no-evil monkey|evil no speak
-🔊|speaker high volume|loud sound
-🔈|speaker low volume|
-🔉|speaker medium volume|sound
-🗣️|speaking head|in silhouette
-💬|speech balloon|
-🚤|speedboat|
-🕷️|spider|
-🕸️|spider web|
-🗓️|spiral calendar|pad
-🗒️|spiral notepad|note pad
-🐚|spiral shell|
-🫟|splatter|
-🧽|sponge|
-🥄|spoon|
-🚙|sport utility vehicle|blue car
-🏅|sports medal|
-🐳|spouting whale|
-🦑|squid|
-😝|squinting face with tongue|closed eyes out stuck
-🏟️|stadium|
-⭐|star|
-🤩|star-struck|star struck
-☪️|star and crescent|
-✡️|star of David|
-🚉|station|
-🍜|steaming bowl|ramen
-🩺|stethoscope|
-⏹️|stop button|black for square
-🛑|stop sign|
-⏱️|stopwatch|
-📏|straight ruler|
-🍓|strawberry|
-🧑‍🎓|student|
-🎙️|studio microphone|
-🥙|stuffed flatbread|
-☀️|sun|sunny
-⛅|sun behind cloud|partly sunny
-🌥️|sun behind large cloud|white
-🌦️|sun behind rain cloud|white with
-🌤️|sun behind small cloud|white with
-🌞|sun with face|
-🌻|sunflower|
-🕶️|sunglasses|dark
-🌅|sunrise|
-🌄|sunrise over mountains|
-🌇|sunset|city sunrise
-🦸|superhero|
-🦹|supervillain|
-🍣|sushi|
-🚟|suspension railway|
-🦢|swan|
-💦|sweat droplets|drops
-🕍|synagogue|
-💉|syringe|
-👕|t-shirt|shirt t tshirt
-🌮|taco|
-🥡|takeout box|
-🫔|tamale|
-🎋|tanabata tree|
-🍊|tangerine|mandarin orange
-🚕|taxi|
-🧑‍🏫|teacher|
-🍵|teacup without handle|tea
-🫖|teapot|
-📆|tear-off calendar|off tear
-🧑‍💻|technologist|
-🧸|teddy bear|
-☎️|telephone|phone
-📞|telephone receiver|
-🔭|telescope|
-📺|television|tv
-🕥|ten-thirty|clock1030 ten thirty
-🕙|ten o'clock|clock10 oclock
-🎾|tennis|
-⛺|tent|
-🧪|test tube|
-🌡️|thermometer|
-🤔|thinking face|
-🩴|thong sandal|
-💭|thought balloon|
-🧵|thread|
-🕞|three-thirty|clock330 thirty three
-🕒|three o'clock|clock3 oclock
-👎|thumbs down|-1 1 thumbsdown
-👍|thumbs up|+1 thumbsup
-🎫|ticket|
-🐅|tiger|tiger2
-🐯|tiger face|
-⏲️|timer clock|
-😫|tired face|
-🚽|toilet|
-🍅|tomato|
-👅|tongue|
-🧰|toolbox|
-🦷|tooth|
-🪥|toothbrush|
-🎩|top hat|tophat
-🌪️|tornado|cloud with
-🖲️|trackball|
-🚜|tractor|
-™️|trade mark|tm
-🚆|train|train2
-🚊|tram|
-🚋|tram car|train
-🏳️‍⚧️|transgender flag|
-⚧️|transgender symbol|
-🪎|treasure chest|
-🚩|triangular flag|on post
-📐|triangular ruler|
-🔱|trident emblem|
-🧌|troll|
-🚎|trolleybus|
-🪊|trombone|
-🏆|trophy|
-🍹|tropical drink|
-🐠|tropical fish|
-🎺|trumpet|
-🌷|tulip|
-🥃|tumbler glass|
-🦃|turkey|
-🐢|turtle|
-🕧|twelve-thirty|clock1230 thirty twelve
-🕛|twelve o'clock|clock12 oclock
-🐫|two-hump camel|hump two
-🕝|two-thirty|clock230 thirty two
-💕|two hearts|
-🕑|two o'clock|clock2 oclock
-☂️|umbrella|open
-⛱️|umbrella on ground|parasol
-☔|umbrella with rain drops|
-😒|unamused face|
-🦄|unicorn|face
-🔓|unlocked|unlock
-↕️|up-down arrow|down up
-↖️|up-left arrow|left up upper
-↗️|up-right arrow|right up upper
-⬆️|up arrow|
-🙃|upside-down face|down upside
-🔼|upwards button|arrow small up
-🧛|vampire|
-🚦|vertical traffic light|
-📳|vibration mode|
-✌️|victory hand|v
-📹|video camera|
-🎮|video game|
-📼|videocassette|vhs
-🎻|violin|
-🌋|volcano|
-🏐|volleyball|
-🖖|vulcan salute|and between fingers hand middle part raised ring with
-🧇|waffle|
-🌘|waning crescent moon|
-🌖|waning gibbous moon|
-⚠️|warning|
-🗑️|wastebasket|
-⌚|watch|
-🐃|water buffalo|
-🚾|water closet|wc
-🔫|water pistol|gun
-🌊|water wave|ocean
-🍉|watermelon|
-👋|waving hand|wave
-〰️|wavy dash|
-🌒|waxing crescent moon|
-🌔|waxing gibbous moon|
-🙀|weary cat|scream
-😩|weary face|
-💒|wedding|
-🐋|whale|whale2
-🛞|wheel|
-☸️|wheel of dharma|
-♿|wheelchair symbol|
-🦯|white cane|probing
-⚪|white circle|
-❕|white exclamation mark|grey
-🏳️|white flag|waving
-💮|white flower|
-🤍|white heart|
-⬜|white large square|
-◽|white medium-small square|medium small
-◻️|white medium square|
-❔|white question mark|grey
-▫️|white small square|
-🔳|white square button|
-🥀|wilted flower|
-🎐|wind chime|
-🌬️|wind face|blowing
-🪟|window|
-🍷|wine glass|
-🪽|wing|
-😉|winking face|wink
-😜|winking face with tongue|eye out stuck
-🛜|wireless|
-🐺|wolf|
-👩|woman|
-👫|woman and man holding hands|couple
-👩‍🎨|woman artist|
-👩‍🚀|woman astronaut|
-👩‍🦲|woman bald|
-🧔‍♀️|woman beard|
-🚴‍♀️|woman biking|
-👱‍♀️|woman blond hair|blonde haired
-⛹️‍♀️|woman bouncing ball|basketball
-🙇‍♀️|woman bowing|
-🤸‍♀️|woman cartwheeling|
-🧗‍♀️|woman climbing|
-👷‍♀️|woman construction worker|
-👩‍🍳|woman cook|
-👩‍🦱|woman curly hair|haired
-💃|woman dancing|dancer
-🕵️‍♀️|woman detective|female
-🧝‍♀️|woman elf|
-🤦‍♀️|woman facepalming|
-👩‍🏭|woman factory worker|
-🧚‍♀️|woman fairy|
-👩‍🌾|woman farmer|
-👩‍🍼|woman feeding baby|
-👩‍🚒|woman firefighter|
-🙍‍♀️|woman frowning|
-🧞‍♀️|woman genie|
-🙅‍♀️|woman gesturing NO|good ng
-🙆‍♀️|woman gesturing OK|
-💇‍♀️|woman getting haircut|
-💆‍♀️|woman getting massage|
-🏌️‍♀️|woman golfing|
-💂‍♀️|woman guard|guardswoman
-👩‍⚕️|woman health worker|
-🧘‍♀️|woman in lotus position|
-👩‍🦽|woman in manual wheelchair|
-👩‍🦽‍➡️|woman in manual wheelchair facing right|
-👩‍🦼|woman in motorized wheelchair|
-👩‍🦼‍➡️|woman in motorized wheelchair facing right|
-🧖‍♀️|woman in steamy room|sauna
-🤵‍♀️|woman in tuxedo|
-👩‍⚖️|woman judge|
-🤹‍♀️|woman juggling|
-🧎‍♀️|woman kneeling|
-🧎‍♀️‍➡️|woman kneeling facing right|
-🏋️‍♀️|woman lifting weights|weight
-🧙‍♀️|woman mage|
-👩‍🔧|woman mechanic|
-🚵‍♀️|woman mountain biking|
-👩‍💼|woman office worker|
-👩‍✈️|woman pilot|
-🤾‍♀️|woman playing handball|
-🤽‍♀️|woman playing water polo|
-👮‍♀️|woman police officer|policewoman
-🙎‍♀️|woman pouting|
-🙋‍♀️|woman raising hand|
-👩‍🦰|woman red hair|haired
-🚣‍♀️|woman rowing boat|
-🏃‍♀️|woman running|
-🏃‍♀️‍➡️|woman running facing right|
-👩‍🔬|woman scientist|
-🤷‍♀️|woman shrugging|
-👩‍🎤|woman singer|
-🧍‍♀️|woman standing|
-👩‍🎓|woman student|
-🦸‍♀️|woman superhero|
-🦹‍♀️|woman supervillain|
-🏄‍♀️|woman surfing|
-🏊‍♀️|woman swimming|
-👩‍🏫|woman teacher|
-👩‍💻|woman technologist|
-💁‍♀️|woman tipping hand|sassy
-🧛‍♀️|woman vampire|
-🚶‍♀️|woman walking|
-🚶‍♀️‍➡️|woman walking facing right|
-👳‍♀️|woman wearing turban|with
-👩‍🦳|woman white hair|haired
-🧕|woman with headscarf|
-👰‍♀️|woman with veil|bride
-👩‍🦯|woman with white cane|probing
-👩‍🦯‍➡️|woman with white cane facing right|
-🧟‍♀️|woman zombie|
-👢|woman's boot|womans
-👚|woman's clothes|womans
-👒|woman's hat|womans
-👡|woman's sandal|womans
-👭|women holding hands|two
-👯‍♀️|women with bunny ears|dancing
-🤼‍♀️|women wrestling|
-🚺|women's room|womens
-🪵|wood|
-🥴|woozy face|
-🗺️|world map|
-🪱|worm|
-😟|worried face|
-🎁|wrapped gift|
-🔧|wrench|
-✍️|writing hand|
-🩻|x-ray|ray x
-🧶|yarn|
-🥱|yawning face|
+🟠|orange circle|
 🟡|yellow circle|
-💛|yellow heart|
+🟢|green circle|
+🔵|blue circle|large
+🟣|purple circle|
+🟤|brown circle|
+⚫|black circle|
+⚪|white circle|
+🟥|red square|
+🟧|orange square|
 🟨|yellow square|
-💴|yen banknote|
-☯️|yin yang|
-🪀|yo-yo|yo
-🤪|zany face|
-🦓|zebra|
-🤐|zipper-mouth face|mouth zipper
-🧟|zombie|
+🟩|green square|
+🟦|blue square|
+🟪|purple square|
+🟫|brown square|
+⬛|black large square|
+⬜|white large square|
+◼️|black medium square|
+◻️|white medium square|
+◾|black medium-small square|medium small
+◽|white medium-small square|medium small
+▪️|black small square|
+▫️|white small square|
+🔶|large orange diamond|
+🔷|large blue diamond|
+🔸|small orange diamond|
+🔹|small blue diamond|
+🔺|red triangle pointed up|small
+🔻|red triangle pointed down|small
+💠|diamond with a dot|inside shape
+🔘|radio button|
+🔳|white square button|
+🔲|black square button|
+#Flags
+🏁|chequered flag|checkered
+🚩|triangular flag|on post
+🎌|crossed flags|
+🏴|black flag|waving
+🏳️|white flag|waving
+🏳️‍🌈|rainbow flag|
+🏳️‍⚧️|transgender flag|
+🏴‍☠️|pirate flag|
+🇦🇨|Ascension Island|flag for
+🇦🇩|Andorra|flag for
+🇦🇪|United Arab Emirates|flag for
+🇦🇫|Afghanistan|flag for
+🇦🇬|Antigua & Barbuda|flag for
+🇦🇮|Anguilla|flag for
+🇦🇱|Albania|flag for
+🇦🇲|Armenia|flag for
+🇦🇴|Angola|flag for
+🇦🇶|Antarctica|flag for
+🇦🇷|Argentina|flag for
+🇦🇸|American Samoa|flag for
+🇦🇹|Austria|flag for
+🇦🇺|Australia|flag for
+🇦🇼|Aruba|flag for
 🇦🇽|Åland Islands|aland flag for
+🇦🇿|Azerbaijan|flag for
+🇧🇦|Bosnia & Herzegovina|flag for
+🇧🇧|Barbados|flag for
+🇧🇩|Bangladesh|flag for
+🇧🇪|Belgium|flag for
+🇧🇫|Burkina Faso|flag for
+🇧🇬|Bulgaria|flag for
+🇧🇭|Bahrain|flag for
+🇧🇮|Burundi|flag for
+🇧🇯|Benin|flag for
+🇧🇱|St. Barthélemy|barthelemy flag for st
+🇧🇲|Bermuda|flag for
+🇧🇳|Brunei|flag for
+🇧🇴|Bolivia|flag for
+🇧🇶|Caribbean Netherlands|flag for
+🇧🇷|Brazil|flag for
+🇧🇸|Bahamas|flag for
+🇧🇹|Bhutan|flag for
+🇧🇻|Bouvet Island|flag for
+🇧🇼|Botswana|flag for
+🇧🇾|Belarus|flag for
+🇧🇿|Belize|flag for
+🇨🇦|Canada|flag for
+🇨🇨|Cocos (Keeling) Islands|flag for
+🇨🇩|Congo-Kinshasa|congo flag for kinshasa
+🇨🇫|Central African Republic|flag for
+🇨🇬|Congo-Brazzaville|brazzaville congo flag for
+🇨🇭|Switzerland|flag for
+🇨🇮|Côte d'Ivoire|cote divoire d’ivoire flag for
+🇨🇰|Cook Islands|flag for
+🇨🇱|Chile|flag for
+🇨🇲|Cameroon|flag for
+🇨🇳|China|cn flag for
+🇨🇴|Colombia|flag for
+🇨🇵|Clipperton Island|flag for
+🇨🇶|Sark|flag for
+🇨🇷|Costa Rica|flag for
+🇨🇺|Cuba|flag for
+🇨🇻|Cape Verde|flag for
+🇨🇼|Curaçao|curacao flag for
+🇨🇽|Christmas Island|flag for
+🇨🇾|Cyprus|flag for
+🇨🇿|Czechia|czech flag for republic
+🇩🇪|Germany|de flag for
+🇩🇬|Diego Garcia|flag for
+🇩🇯|Djibouti|flag for
+🇩🇰|Denmark|flag for
+🇩🇲|Dominica|flag for
+🇩🇴|Dominican Republic|flag for
+🇩🇿|Algeria|flag for
+🇪🇦|Ceuta & Melilla|flag for
+🇪🇨|Ecuador|flag for
+🇪🇪|Estonia|flag for
+🇪🇬|Egypt|flag for
+🇪🇭|Western Sahara|flag for
+🇪🇷|Eritrea|flag for
+🇪🇸|Spain|es flag for
+🇪🇹|Ethiopia|flag for
+🇪🇺|European Union|eu flag for
+🇫🇮|Finland|flag for
+🇫🇯|Fiji|flag for
+🇫🇰|Falkland Islands|flag for
+🇫🇲|Micronesia|flag for
+🇫🇴|Faroe Islands|flag for
+🇫🇷|France|flag for fr
+🇬🇦|Gabon|flag for
+🇬🇧|United Kingdom|flag for gb uk
+🇬🇩|Grenada|flag for
+🇬🇪|Georgia|flag for
+🇬🇫|French Guiana|flag for
+🇬🇬|Guernsey|flag for
+🇬🇭|Ghana|flag for
+🇬🇮|Gibraltar|flag for
+🇬🇱|Greenland|flag for
+🇬🇲|Gambia|flag for
+🇬🇳|Guinea|flag for
+🇬🇵|Guadeloupe|flag for
+🇬🇶|Equatorial Guinea|flag for
+🇬🇷|Greece|flag for
+🇬🇸|South Georgia & South Sandwich Islands|flag for
+🇬🇹|Guatemala|flag for
+🇬🇺|Guam|flag for
+🇬🇼|Guinea-Bissau|bissau flag for guinea
+🇬🇾|Guyana|flag for
+🇭🇰|Hong Kong SAR China|flag for
+🇭🇲|Heard Island & McDonald Islands|flag for
+🇭🇳|Honduras|flag for
+🇭🇷|Croatia|flag for
+🇭🇹|Haiti|flag for
+🇭🇺|Hungary|flag for
+🇮🇨|Canary Islands|flag for
+🇮🇩|Indonesia|flag for
+🇮🇪|Ireland|flag for
+🇮🇱|Israel|flag for
+🇮🇲|Isle of Man|flag for
+🇮🇳|India|flag for
+🇮🇴|British Indian Ocean Territory|flag for
+🇮🇶|Iraq|flag for
+🇮🇷|Iran|flag for
+🇮🇸|Iceland|flag for
+🇮🇹|Italy|flag for it
+🇯🇪|Jersey|flag for
+🇯🇲|Jamaica|flag for
+🇯🇴|Jordan|flag for
+🇯🇵|Japan|flag for jp
+🇰🇪|Kenya|flag for
+🇰🇬|Kyrgyzstan|flag for
+🇰🇭|Cambodia|flag for
+🇰🇮|Kiribati|flag for
+🇰🇲|Comoros|flag for
+🇰🇳|St. Kitts & Nevis|flag for st
+🇰🇵|North Korea|flag for
+🇰🇷|South Korea|flag for kr
+🇰🇼|Kuwait|flag for
+🇰🇾|Cayman Islands|flag for
+🇰🇿|Kazakhstan|flag for
+🇱🇦|Laos|flag for
+🇱🇧|Lebanon|flag for
+🇱🇨|St. Lucia|flag for st
+🇱🇮|Liechtenstein|flag for
+🇱🇰|Sri Lanka|flag for
+🇱🇷|Liberia|flag for
+🇱🇸|Lesotho|flag for
+🇱🇹|Lithuania|flag for
+🇱🇺|Luxembourg|flag for
+🇱🇻|Latvia|flag for
+🇱🇾|Libya|flag for
+🇲🇦|Morocco|flag for
+🇲🇨|Monaco|flag for
+🇲🇩|Moldova|flag for
+🇲🇪|Montenegro|flag for
+🇲🇫|St. Martin|flag for st
+🇲🇬|Madagascar|flag for
+🇲🇭|Marshall Islands|flag for
+🇲🇰|North Macedonia|flag for
+🇲🇱|Mali|flag for
+🇲🇲|Myanmar (Burma)|flag for
+🇲🇳|Mongolia|flag for
+🇲🇴|Macao SAR China|flag for macau
+🇲🇵|Northern Mariana Islands|flag for
+🇲🇶|Martinique|flag for
+🇲🇷|Mauritania|flag for
+🇲🇸|Montserrat|flag for
+🇲🇹|Malta|flag for
+🇲🇺|Mauritius|flag for
+🇲🇻|Maldives|flag for
+🇲🇼|Malawi|flag for
+🇲🇽|Mexico|flag for
+🇲🇾|Malaysia|flag for
+🇲🇿|Mozambique|flag for
+🇳🇦|Namibia|flag for
+🇳🇨|New Caledonia|flag for
+🇳🇪|Niger|flag for
+🇳🇫|Norfolk Island|flag for
+🇳🇬|Nigeria|flag for
+🇳🇮|Nicaragua|flag for
+🇳🇱|Netherlands|flag for
+🇳🇴|Norway|flag for
+🇳🇵|Nepal|flag for
+🇳🇷|Nauru|flag for
+🇳🇺|Niue|flag for
+🇳🇿|New Zealand|flag for
+🇴🇲|Oman|flag for
+🇵🇦|Panama|flag for
+🇵🇪|Peru|flag for
+🇵🇫|French Polynesia|flag for
+🇵🇬|Papua New Guinea|flag for
+🇵🇭|Philippines|flag for
+🇵🇰|Pakistan|flag for
+🇵🇱|Poland|flag for
+🇵🇲|St. Pierre & Miquelon|flag for st
+🇵🇳|Pitcairn Islands|flag for
+🇵🇷|Puerto Rico|flag for
+🇵🇸|Palestinian Territories|flag for
+🇵🇹|Portugal|flag for
+🇵🇼|Palau|flag for
+🇵🇾|Paraguay|flag for
+🇶🇦|Qatar|flag for
+🇷🇪|Réunion|flag for reunion
+🇷🇴|Romania|flag for
+🇷🇸|Serbia|flag for
+🇷🇺|Russia|flag for ru
+🇷🇼|Rwanda|flag for
+🇸🇦|Saudi Arabia|flag for
+🇸🇧|Solomon Islands|flag for
+🇸🇨|Seychelles|flag for
+🇸🇩|Sudan|flag for
+🇸🇪|Sweden|flag for
+🇸🇬|Singapore|flag for
+🇸🇭|St. Helena Ascension & Tristan da Cunha|flag for st
+🇸🇮|Slovenia|flag for
+🇸🇯|Svalbard & Jan Mayen|flag for
+🇸🇰|Slovakia|flag for
+🇸🇱|Sierra Leone|flag for
+🇸🇲|San Marino|flag for
+🇸🇳|Senegal|flag for
+🇸🇴|Somalia|flag for
+🇸🇷|Suriname|flag for
+🇸🇸|South Sudan|flag for
+🇸🇹|São Tomé & Príncipe|flag for principe sao tome
+🇸🇻|El Salvador|flag for
+🇸🇽|Sint Maarten|flag for
+🇸🇾|Syria|flag for
+🇸🇿|Eswatini|flag for swaziland
+🇹🇦|Tristan da Cunha|flag for
+🇹🇨|Turks & Caicos Islands|flag for
+🇹🇩|Chad|flag for
+🇹🇫|French Southern and Antarctic Lands|flag for territories
+🇹🇬|Togo|flag for
+🇹🇭|Thailand|flag for
+🇹🇯|Tajikistan|flag for
+🇹🇰|Tokelau|flag for
+🇹🇱|Timor-Leste|flag for leste timor
+🇹🇲|Turkmenistan|flag for
+🇹🇳|Tunisia|flag for
+🇹🇴|Tonga|flag for
+🇹🇷|Türkiye|flag for tr turkey
+🇹🇹|Trinidad & Tobago|flag for
+🇹🇻|Tuvalu|flag for
+🇹🇼|Taiwan|flag for
+🇹🇿|Tanzania|flag for
+🇺🇦|Ukraine|flag for
+🇺🇬|Uganda|flag for
+🇺🇲|U.S. Outlying Islands|flag for us
+🇺🇳|United Nations|
+🇺🇸|United States|flag for us
+🇺🇾|Uruguay|flag for
+🇺🇿|Uzbekistan|flag for
+🇻🇦|Vatican City|flag for
+🇻🇨|St. Vincent & Grenadines|flag for st
+🇻🇪|Venezuela|flag for
+🇻🇬|British Virgin Islands|flag for
+🇻🇮|U.S. Virgin Islands|flag for us
+🇻🇳|Vietnam|flag for
+🇻🇺|Vanuatu|flag for
+🇼🇫|Wallis & Futuna|flag for
+🇼🇸|Samoa|flag for
+🇽🇰|Kosovo|flag for
+🇾🇪|Yemen|flag for
+🇾🇹|Mayotte|flag for
+🇿🇦|South Africa|flag for
+🇿🇲|Zambia|flag for
+🇿🇼|Zimbabwe|flag for
+🏴󠁧󠁢󠁥󠁮󠁧󠁿|England|
+🏴󠁧󠁢󠁳󠁣󠁴󠁿|Scotland|
+🏴󠁧󠁢󠁷󠁬󠁳󠁿|Wales|
 """

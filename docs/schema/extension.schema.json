@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/one-aalam/sanguine/main/docs/schema/extension.schema.json",
+  "title": "A Sanguine extension",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "run",
+    "commands"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "protocol": {
+      "const": 1,
+      "description": "The version of the request and reply."
+    },
+    "name": {
+      "type": "string",
+      "description": "Shown beside its commands.",
+      "minLength": 1
+    },
+    "description": {
+      "type": "string",
+      "description": "What it does, in one line. Say here if it sends anything."
+    },
+    "author": {
+      "type": "string",
+      "description": "Shown before someone allows it to run."
+    },
+    "version": {
+      "type": "string",
+      "description": "Three numbers, such as 0.1.0.",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "icon": {
+      "type": "string",
+      "description": "An SF Symbol name, such as network, or one emoji."
+    },
+    "run": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "The program and its first arguments. A part starting with ./ is in this folder."
+    },
+    "commands": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "description": "Never change it once people use it: pins and aliases remember it."
+          },
+          "title": {
+            "type": "string",
+            "description": "What people type to find it.",
+            "minLength": 1
+          },
+          "subtitle": {
+            "type": "string",
+            "description": "A few quiet words after the title."
+          },
+          "icon": {
+            "type": "string",
+            "description": "An SF Symbol name, such as network, or one emoji."
+          },
+          "keywords": {
+            "type": "string",
+            "description": "More words it can be found by."
+          },
+          "view": {
+            "enum": [
+              "list",
+              "search",
+              "action"
+            ],
+            "default": "list",
+            "description": "list runs once and is filtered for you, search runs as someone types, action shows no list."
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 200,
+            "maximum": 60000,
+            "default": 5000
+          }
+        }
+      }
+    },
+    "needs": {
+      "type": "array",
+      "description": "Programs it can't work without that don't come with macOS.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "program"
+        ],
+        "properties": {
+          "program": {
+            "type": "string",
+            "description": "Its name, or its full path.",
+            "minLength": 1
+          },
+          "get": {
+            "type": "string",
+            "description": "How to get it, such as brew install jq."
+          }
+        }
+      }
+    },
+    "online": {
+      "type": "array",
+      "description": "Hosts it talks to, such as api.example.com.",
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*\\.)?[a-z0-9.-]+$"
+      }
+    }
+  }
+}

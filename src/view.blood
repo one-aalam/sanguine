@@ -103,10 +103,14 @@ priv fn field_keys(s: State, mut v: ui.View<Msg>) {
     v.on_key(.Char { ch: 'p' }, ctrl, .Move(-1))
     v.on_key(.Char { ch: 'j' }, ctrl, .Move(1))
     v.on_key(.Char { ch: 'k' }, ctrl, .Move(-1))
+    if s.is_grid() {
+        v.on_key(.Left, plain, .Across(-1))
+        v.on_key(.Right, plain, .Across(1))
+    }
     v.on_key(.PageDown, plain, .Page(1))
     v.on_key(.PageUp, plain, .Page(-1))
-    v.on_key(.Tab, plain, .Move(1))
-    v.on_key(.Tab, ui.Mods { shift: true }, .Move(-1))
+    v.on_key(.Tab, plain, .Across(1))
+    v.on_key(.Tab, ui.Mods { shift: true }, .Across(-1))
     v.on_key(.Enter, plain, .Choose { other: false })
     v.on_key(.Enter, cmd, .Choose { other: true })
     v.on_key(.Escape, plain, .Escape)
@@ -133,8 +137,12 @@ priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill, w: .Fill }) { mut v =>
         let reading = s.reading()
         v.col("list", ui.Box { w: if reading.is_empty() { .Fill } else { .Fixed { pt: 350.0 } }, h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 8.0 } }) { mut v =>
-            let end = std.num.min(s.top + VISIBLE, s.rows.len())
-            for i in s.top..end { draw_row(s, i, !reading.is_empty(), p, mut v) }
+            if s.is_grid() {
+                draw_grid(s, p, mut v)
+            } else {
+                let end = std.num.min(s.top + VISIBLE, s.rows.len())
+                for i in s.top..end { draw_row(s, i, !reading.is_empty(), p, mut v) }
+            }
         }
         v.on_input() { move ev =>
             if ev.kind is .Wheel { dy, precise, .. } {
@@ -153,6 +161,43 @@ priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
                 v.text_box("text", reading, .Fill, .Hug, v.style(ui.Style { font: ui.Font { line_height: 19.0, ..ui.Font.sized(13.0, if s.mode is .Clips { ui.FACE_MONO } else { ui.FACE_REGULAR }) }, color: .Some(p.ink) }))
             }
         }
+    }
+}
+
+/// The lines of a grid that fit. The foot names the chosen one, so the cells need no words.
+priv fn draw_grid(s: State, p: Paint, mut v: ui.View<Msg>) {
+    for n in s.top..lines_end(s.lines, s.top) {
+        match s.lines[n] {
+            .Heading(title) => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: HEADING_H }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+                v.text("group", title, v.style(words(12.0, ui.FACE_MEDIUM, p.quiet)))
+                v.describe_heading()
+            }
+            .Cells { from, to } => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: CELL_H } }) { mut v =>
+                for i in from..to { draw_cell(s, i, p, mut v) }
+            }
+        }
+    }
+}
+
+priv const CELL_W: f32 = (PANEL_W - 20.0) / 10.0
+
+priv fn draw_cell(s: State, i: u64, p: Paint, mut v: ui.View<Msg>) {
+    let item: view Item = s.rows[i]
+    let chosen = i == s.at
+    let look = v.style(ui.Style {
+        radius: 10.0
+        // The ring marks the chosen one by shape, not by color alone.
+        border_w: 2.0
+        border: .Some(if chosen { p.accent } else { ui.Color.clear() })
+        bg: .Some(if chosen { p.selected } else { ui.Color.clear() })
+        hover_bg: .Some(if chosen { p.selected } else { p.hover })
+        pressed_bg: .Some(p.selected)
+    })
+    v.row_ix(i, ui.Box { w: .Fixed { pt: CELL_W }, h: .Fill, align: .Center, justify: .Center, style: look }) { mut v =>
+        v.on_click(.ChooseRow(i))
+        v.describe_click_label(item.title)
+        if item.icon is .Emoji(face) { v.icon("face", face, ui.Size { w: 32.0, h: 32.0 }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }) }
+        v.decorative()
     }
 }
 
@@ -282,8 +327,10 @@ priv fn State.count(s: State) -> str {
     let n = s.rows.len()
     match s.mode {
         .Clips => if n == 1 { "1 thing copied" } else { "$n things copied" }
+        .Extensions => ""
         .Themes => "Move to try one. Esc keeps what you have."
         .Files => if n == 1 { "1 file" } else { "$n files" }
+        .Emoji => if s.rows.get_view(s.at) is .Some(row) { row.title.clone() } else { "" }
         .Snippets => if n == 1 { "1 snippet" } else { "$n snippets" }
         _ => ""
     }

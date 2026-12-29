@@ -3,6 +3,11 @@
 ## Unreleased
 
 - **A new icon:** a slice of blood orange, in the Dock and in the menu bar.
+- **Emoji in a grid**, by group, with the ones you used last on top. Arrows go every way, and the foot names the one you're on.
+- **Extensions**, a new screen: what is installed, what needs fixing, and a way to stop allowing one.
+- **A standard for extensions**, and `sanguine check` to hold one to it. A folder that can't work is refused with what to fix, and an extension can say which programs it needs, where it goes online, and what should ask first.
+- *Create Extension* starts from a safer example, with a README and a guide for coding agents.
+- `timeout_ms` outside 200 to 60000, and a `run` that names a missing file, are now mistakes. Before, the first was quietly changed and the second failed later.
 
 ## 0.2.0
 

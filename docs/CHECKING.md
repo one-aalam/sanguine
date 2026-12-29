@@ -17,6 +17,16 @@ Copy the list into the release pull request, tick what works, and write what you
 - [ ] A password copied from a password manager isn't in it
 - [ ] With Expand Snippets Anywhere on, a shortcut turns into its snippet in Notes and in a browser. `::` opens emoji
 
+**Emoji**
+- [ ] The grid shows color emoji, evenly spaced. Arrows go every way, and Return pastes into the app behind
+- [ ] VoiceOver names the emoji under its cursor
+- [ ] The one you used is first the next time
+
+**Extensions**
+- [ ] *Create Extension*, then Return: it works. In its folder, `sanguine check . --run` asks only for a description and an author
+- [ ] Take a comma out of its extension.json and reload: *Extensions* says which line
+- [ ] `sanguine check --run` on *Ports* has nothing to fix, and stopping a program asks twice
+
 **Reaching other things**
 - [ ] `tabs`, `windows` and `menu items` list real ones, and choosing one goes there
 - [ ] `bookmarks` and `history`, with and without Full Disk Access

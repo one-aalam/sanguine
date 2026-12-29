@@ -1,0 +1,155 @@
+/// Lays things out in a grid with headings, and moves through it with the arrow keys.
+///
+/// A list scrolls by rows; a grid scrolls by lines, where a line is a heading or some cells. All of
+/// it is worked out here from numbers, so the drawing and the keys can't disagree.
+namespace sanguine
+
+/// Cells side by side.
+pub const COLUMNS: u64 = 10
+pub const CELL_H: f32 = 56.0
+pub const HEADING_H: f32 = 26.0
+pub const LINE_GAP: f32 = 2.0
+/// The room for lines in the panel, inside its padding.
+pub const GRID_H: f32 = 370.0
+
+/// Where a group of rows starts. An empty title draws no heading.
+@derive(Eq, Show)
+pub struct Section { pub title: str, pub from: u64 }
+
+@derive(Eq, Show)
+pub enum Line { Heading(str), Cells { from: u64, to: u64 } }
+
+priv fn Line.height(l: Line) -> f32 { if l is .Heading(_) { HEADING_H } else { CELL_H } }
+
+/// Every line of a grid of `count` things. Each section starts a line of its own.
+pub fn grid_lines(count: u64, sections: Vec<Section>) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for i in 0..sections.len() {
+        let end = if i + 1 < sections.len() { std.num.min(sections[i + 1].from, count) } else { count }
+        let from = sections[i].from
+        if from >= end { continue }
+        if !sections[i].title.is_empty() { out.push(.Heading(sections[i].title.clone())) }
+        while from < end {
+            let to = std.num.min(from + COLUMNS, end)
+            out.push(.Cells { from, to })
+            from = to
+        }
+    }
+    out
+}
+
+/// The line that holds thing number `at`.
+pub fn line_of(lines: Vec<Line>, at: u64) -> u64 {
+    for i in 0..lines.len() { if lines[i] is .Cells { from, to } && at >= from && at < to { return i } }
+    0
+}
+
+/// One past the last line that fits when `top` is the first.
+pub fn lines_end(lines: Vec<Line>, top: u64) -> u64 {
+    let used: f32 = 0.0
+    for i in top..lines.len() {
+        used += lines[i].height()
+        if used > GRID_H { return i }
+        used += LINE_GAP
+    }
+    lines.len()
+}
+
+/// The furthest a grid scrolls: its last line is then at the foot.
+pub fn last_top(lines: Vec<Line>) -> u64 {
+    let top = lines.len()
+    while top > 0 && lines_end(lines, top - 1) == lines.len() { top -= 1 }
+    top
+}
+
+/// The first line to show so that thing number `at` can be seen, moving as little as possible.
+pub fn top_for(lines: Vec<Line>, at: u64, top: u64) -> u64 {
+    let line = line_of(lines, at)
+    let out = std.num.min(top, last_top(lines))
+    // A group's heading comes along with its first line.
+    let first = if line > 0 && lines[line - 1] is .Heading(_) { line - 1 } else { line }
+    if first < out { return first }
+    while out < line && lines_end(lines, out) <= line { out += 1 }
+    out
+}
+
+/// The thing `by` lines below or above, in the same column or the nearest there is. A single step
+/// past either end comes round; a longer one stops there.
+pub fn step_lines(lines: Vec<Line>, at: u64, by: i64) -> u64 {
+    let rows: Vec<(u64, u64)> = []
+    let here: i64 = 0
+    let column: u64 = 0
+    for l in lines {
+        if l is .Cells { from, to } {
+            if at >= from && at < to { here = rows.len().to_i64(); column = at - from }
+            rows.push((from, to))
+        }
+    }
+    if rows.is_empty() { return 0 }
+    let last = rows.len().to_i64() - 1
+    let next = if by == 1 && here == last { 0 } else if by == -1 && here == 0 { last } else { std.num.clamp(here + by, 0, last) }
+    let (from, to) = rows[next.to_u64()]
+    std.num.min(from + column, to - 1)
+}
+
+// ---- emoji ----
+
+priv fn emoji_item(face: str, name: str, other: str) -> Item {
+    Item.simple("emoji:$face", name, other, .Emoji, .Emoji(face.clone()), "Paste", .Paste(face.clone())).also("Copy", "doc.on.doc", .Copy(face.clone()))
+}
+
+/// Emoji whose name or nicknames have a word starting with each word typed. Names that start with
+/// what was typed come first. Empty when there is none.
+pub fn emoji_rows(query: str) -> Vec<Item> {
+    let typed = query.trim().lower()
+    let terms = typed.split(" ")
+    let out: Vec<Item> = []
+    let later: Vec<Item> = []
+    for l in EMOJI.lines() {
+        let a = (try l.find("|")).ok() ?? continue
+        let b = (try l.find_from("|", a + 1)).ok() ?? continue
+        let name = l[a + 1..b].clone()
+        let other = l[b + 1..l.len()].clone()
+        let fits = true
+        for t in terms { if !t.is_empty() && !starts_word(name, t) && !starts_word(other, t) { fits = false; break } }
+        if !fits { continue }
+        let item = emoji_item(l[0..a].clone(), name, other)
+        if typed.is_empty() || name.lower().starts_with(typed) { out.push(move item) } else { later.push(move item) }
+    }
+    out.append_move(move later)
+    out
+}
+
+/// The emoji screen: everything by group with the ones used last on top, or what fits the words
+/// typed. Never empty, because a note says when nothing fits.
+pub fn emoji_grid(query: str, recent: Vec<str>) -> (Vec<Item>, Vec<Section>) {
+    let typed = query.trim()
+    if !typed.is_empty() {
+        let found = emoji_rows(typed)
+        // One that fits and was used before is the likeliest, so it comes first.
+        for i in 0..recent.len() {
+            let face = recent[recent.len() - 1 - i].clone()
+            if found.find_index({ e => e.icon == (Icon.Emoji(face.clone())) }) is .Some(at) { let e = found[at].clone(); let _ = try found.remove(at); let _ = try found.insert(0, move e) }
+        }
+        if found.is_empty() { found.push(Item.note("note:none", "No emoji like “$typed”", "Try a feeling or a thing", "face.smiling")) }
+        return (move found, [Section { title: "", from: 0 }])
+    }
+    let all: Vec<Item> = []
+    let first: Vec<Item> = []
+    let sections: Vec<Section> = []
+    for l in EMOJI.lines() {
+        let a = (try l.find("|")).ok() ?? {
+            if l.starts_with("#") { sections.push(Section { title: l[1..l.len()].clone(), from: all.len() }) }
+            continue
+        }
+        let b = (try l.find_from("|", a + 1)).ok() ?? continue
+        all.push(emoji_item(l[0..a].clone(), l[a + 1..b].clone(), l[b + 1..l.len()].clone()))
+    }
+    // In the order they were used, and only those that are still emoji.
+    for face in recent { for i in all { if i.icon == (Icon.Emoji(face.clone())) { first.push(i.clone()); break } } }
+    if first.is_empty() { return (move all, move sections) }
+    for i in 0..sections.len() { sections[i].from += first.len() }
+    let _ = try sections.insert(0, Section { title: "Used Last", from: 0 })
+    first.append_move(move all)
+    (move first, move sections)
+}

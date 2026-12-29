@@ -47,6 +47,8 @@ pub enum Mode {
     Themes,
     Settings,
     Welcome,
+    /// What is installed, and what is wrong with it.
+    Extensions,
     /// Inside one command of one extension.
     Ext { ext: str, command: str },
     /// A built in list made by a program; see `tool.blood`.
@@ -83,6 +85,8 @@ pub enum Do {
     RunExt { ext: str, command: str, value: str },
     /// Lets an extension run from now on, then opens the command that was chosen.
     Trust { ext: str, command: str },
+    /// Stops an extension from running until it is allowed again.
+    Untrust(str),
     UseTheme(str),
     TogglePin(str),
     /// Puts files, or a picture from history, on the clipboard, and pastes when `paste` is true.

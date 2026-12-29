@@ -15,8 +15,9 @@ priv fn sample() -> sanguine.State {
     s.memory.keep_clips = true
     for t in ["https://blood-lang.org", "Meet at the ghat at six. Bring the blue umbrella, the forecast has changed its mind twice today.", "fn greet() -> str {\n    \"hello\"\n}", "+44 20 7946 0958", "Dil-e-nadan tujhe hua kya hai"] { let _ = s.clips.add(t, s.now - 300 * (6 - s.clips.items.len().to_i64()), 50) }
     s.snippets.items = [sanguine.Snippet { name: "Sign-off", text: "Warmly,\nAda\n{date}", keyword: "bye" }, sanguine.Snippet { name: "Address", text: "221B Baker Street\nLondon NW1", keyword: "addr" }]
-    s.extensions = [sanguine.Extension { id: "ports", folder: "/x", manifest: sanguine.Manifest { name: "Ports", author: "the Sanguine contributors", run: ["./p"], commands: [sanguine.ExtCommand { id: "list", title: "What's Listening", icon: "network" }] } }]
+    s.extensions = [sanguine.Extension { id: "ports", folder: "/x", manifest: sanguine.Manifest { name: "Ports", author: "the Sanguine contributors", run: ["./p"], online: ["api.example.com"], commands: [sanguine.ExtCommand { id: "list", title: "What's Listening", icon: "network" }] } }]
     s.memory.welcomed = true
+    s.memory.emoji = ["🍊", "🚀", "🙏", "😂", "❤️", "👀"]
     s.rates.at = s.now
     let rates: Vec<(str, f64)> = [("usd", 1.0), ("eur", 0.92), ("inr", 85.0), ("btc", 0.000011)]
     for (code, n) in rates { s.rates.per_dollar.insert(code.clone(), n) }
@@ -75,7 +76,23 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
         for (name, msgs) in scenes() {
             let s = sample()
             if name == "welcome" { s.memory.welcomed = false; let c = ui.Cmds.new<sanguine.Msg>(); s.shown = false; sanguine.on(mut s, .Toggle, mut c); s.shown = true } else { tell(mut s, msgs) }
-            if name.starts_with("ext") {
+            if name == "needs" {
+                s.memory.trusted.push("ports")
+                s.extensions[0].missing = [sanguine.Need { program: "ffmpeg", get: "brew install ffmpeg" }]
+                s.reset()
+                tell(mut s, msgs)
+            }
+            if name.starts_with("extensions") {
+                s.broken = [sanguine.Broken { id: "weather", folder: "/x/weather", why: "extension.json can't be used: line 4: expected a comma" }]
+                s.extensions[0].manifest.description = "See which programs are listening on this Mac"
+                s.extensions[0].manifest.version = "0.2.0"
+                s.memory.trusted.push("ports")
+                s.faults.insert("ports", sanguine.lint_reply("{\"items\":[{\"id\":\"1\",\"title\":\"A\",\"actions\":[{\"title\":\"Stop It\",\"type\":\"cpoy\",\"value\":\"x\"}]}]}"))
+                s.query = ""
+                s.refresh()
+                if name == "extensions-advice" { tell(mut s, [.Move(1)]) }
+            }
+            if name == "ext" {
                 s.memory.trusted.push("ports")
                 tell(mut s, msgs)
                 s.jobs = []
@@ -124,10 +141,16 @@ priv fn scenes() -> Vec<(str, Vec<sanguine.Msg>)> {
         ("menu", [.Typed("saf"), .Actions, .Move(1)])
         ("confirm", [.Typed("empty trash"), .Choose { other: false }])
         ("clips", [.Typed("clipboard hist"), .Choose { other: false }, .Move(1)])
-        ("emoji", [.Typed("emoji"), .Choose { other: false }, .Typed("heart")])
+        ("emoji", [.Typed("emoji"), .Choose { other: false }, .Move(1), .Across(1)])
+        ("emoji-far", [.Typed("emoji"), .Choose { other: false }, .Page(4), .Move(1), .Across(4)])
+        ("emoji-found", [.Typed("emoji"), .Choose { other: false }, .Typed("heart")])
+        ("emoji-none", [.Typed("emoji"), .Choose { other: false }, .Typed("qqqq")])
         ("themes", [.Typed("change theme"), .Choose { other: false }])
         ("allow", [.Typed("listening"), .Choose { other: false }])
         ("ext", [.Typed("listening"), .Choose { other: false }])
+        ("extensions", [.Typed("extensions"), .Choose { other: false }])
+        ("extensions-advice", [.Typed("extensions"), .Choose { other: false }, .Move(1)])
+        ("needs", [.Typed("listening"), .Choose { other: false }])
         ("busy", [.Typed("find files"), .Choose { other: false }, .Typed("invoice")])
         ("nothing", [.Typed("snippets"), .Choose { other: false }, .Typed("zzz")])
     ]

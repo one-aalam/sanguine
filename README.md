@@ -18,7 +18,7 @@ A calm, quick launcher for the Mac. Press Option-Space, type a few letters, pres
 - **Translates.** `hello in italian`, in about 185 languages.
 - **Looks after space.** The biggest folders, what is safe to clear, and what starts at login. You choose each thing, and it goes to the Trash.
 - **Searches the web your way.** `gh blood` searches GitHub, `w kolkata` searches Wikipedia. Add your own quicklinks.
-- **Grows.** Extensions in any language, and themes in a small JSON file.
+- **Grows.** Extensions in any language, with [a standard](docs/EXTENSIONS.md) and a checker that says what to fix, and themes in a small JSON file.
 
 ## Try it
 

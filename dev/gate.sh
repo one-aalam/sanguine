@@ -1,7 +1,7 @@
 #!/bin/sh
 # The one check to run before calling anything finished. People, agents and CI all run this.
 #
-#   sh dev/gate.sh               version, docs, check, test, lint, build
+#   sh dev/gate.sh               version, docs, check, test, lint, build, extensions
 #   sh dev/gate.sh --pictures    the same, then draw every screen into .dev/shots
 set -eu
 cd "$(dirname "$0")/.."
@@ -29,12 +29,27 @@ lint() {
   else cat .dev/lint.txt; return 1; fi
 }
 
+# The examples are what people copy, so they hold to the whole standard. The guide has to name every
+# rule, and the schemas editors fetch have to be the ones the checker uses.
+extensions() {
+  bad=0
+  for folder in examples/extensions/*/; do .dev/sanguine check "$folder" --strict || bad=1; done
+  for rule in $(.dev/sanguine check --rules | sed 's/^[a-z]* *\([a-z-]*\):.*/\1/'); do
+    grep -q "^| \`$rule\` |" docs/EXTENSIONS.md || { echo "docs/EXTENSIONS.md doesn't explain the rule $rule." >&2; bad=1; }
+  done
+  for part in extension reply; do
+    .dev/sanguine check --schema $part | cmp -s - "docs/schema/$part.schema.json" || { echo "docs/schema/$part.schema.json is out of date: .dev/sanguine check --schema $part > docs/schema/$part.schema.json" >&2; bad=1; }
+  done
+  return $bad
+}
+
 step version sh dev/version.sh
 step docs docs
 step check "$blood" check
 step test "$blood" test
 step lint lint
 step build "$blood" build sanguine.main -o .dev/sanguine
+step extensions extensions
 if [ "${1:-}" = "--pictures" ]; then
   mkdir -p .dev/shots
   step pictures "$blood" run sanguine.gallery.main -- "$PWD/.dev/shots"
