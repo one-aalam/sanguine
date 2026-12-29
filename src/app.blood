@@ -171,6 +171,9 @@ pub struct State {
     /// What was wrong with the person's files, in words.
     pub problems: Vec<str> = [],
 
+    /// What VoiceOver was told last; see `voice.blood`.
+    pub voice: Voice = Voice {},
+
     pub errands: Vec<Errand> = [],
     pub jobs: Vec<Job> = [],
     matcher: fuzzy.Matcher = new_matcher(),

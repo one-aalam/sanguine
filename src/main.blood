@@ -155,6 +155,8 @@ priv fn windows(s: State, mut shell: ui.app.Shell<Win, Msg>) {
     if s.shown && s.source is .Some(x) && x.again_ms > 0 { shell.every("again", std.time.millis(x.again_ms.to_i64()), .Again) }
     if s.memory.keep_clips { shell.every("clipboard", std.time.millis(900), .PollClipboard) }
     if s.busy > 0 { shell.every("jobs", std.time.millis(24), .PollJobs) }
+    // Only wakes the loop, so the first result can be said once typing pauses.
+    if s.voice.due > 0 { shell.every("voice", std.time.millis(100), .PollJobs) }
     // Good news passes. A problem stays until something else happens.
     if s.shown && !s.notice.is_empty() && !(s.tone is .Bad) { shell.every("notice-${s.notices}", std.time.millis(3200), .ClearNotice(s.notices)) }
 }
@@ -427,6 +429,7 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
             changed = true
             let _ = if is_slow(j.tag) { slow.try_send(j.clone()) } else { quick.try_send(j.clone()) }
         }
+        if !s.picture && s.speak(std.sys.Clock.now()) is .Some(words) { let _ = app.with_window(Win.Panel) { mut sh => let _ = sh.a11y_announce(words.text, !words.now) } }
         if changed { app.invalidate(Win.Panel); app.wake_now() }
     }
     0

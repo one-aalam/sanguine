@@ -22,6 +22,7 @@ Blood is younger than your training data. Read the skill that came with the pinn
 | What can be done with a selection | `src/selection.blood` |
 | What each key and each finished job does | `src/app.blood` |
 | How it looks | `src/view.blood`, `src/theme.blood` |
+| What VoiceOver says | `src/voice.blood` |
 | The settings screen and the welcome | `src/settings.blood` |
 | The emoji grid: its lines, its arrows, its search | `src/grid.blood`, `src/emoji.blood` |
 | Extensions: their files and replies, the standard, the checker | `src/ext.blood`, `src/lint.blood`, `src/check.blood` |

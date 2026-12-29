@@ -1,0 +1,165 @@
+namespace sanguine
+
+/// Everything a screen reader finds on screen, one line for each thing, in order.
+priv fn heard(s: State) -> Vec<str> {
+    let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_outline_with(s, mut sh, ui.OutlineText {}, draw)
+    let out: Vec<str> = []
+    let nodes: Vec<ui.engine.A11yNode> = []
+    let gone: Vec<u64> = []
+    let bytes: Vec<u8> = []
+    let _ = w.a11y.pack_full(mut nodes, mut gone, mut bytes)
+    for n in nodes { out.push(w.a11y.speak(ui.Id { bits: n.id })) }
+    w.close()
+    out
+}
+
+/// What VoiceOver says after each message, with time enough for typing to pause.
+priv fn told(mut s: State, m: Msg, at: u64) -> str {
+    send_all(mut s, [m.clone()])
+    if s.speak(at) is .Some(x) { return x.text }
+    if s.voice.due == 0 { return "" }
+    if s.speak(at + VOICE_PAUSE_NS) is .Some(x) { x.text } else { "" }
+}
+
+test "opening the panel says the first thing Return would open" {
+    let s = voiced()
+    let first = s.speak(1) ?? Speech { text: "", now: true }
+    assert first.text == "Clipboard History, What you copied, Command, 1 of 8"
+    // macOS is still naming the search field.
+    assert !first.now
+    assert s.speak(2) is .None
+}
+
+test "each arrow says the row it reaches, at once" {
+    let s = voiced()
+    let _ = s.speak(1)
+    send_all(mut s, [.Move(1)])
+    assert s.speak(2) == .Some(Speech { text: "Find Files, Search your home folder by name, Command, 2 of 8", now: true })
+}
+
+test "results wait for a pause in typing, then the first one is said" {
+    let s = voiced()
+    let _ = s.speak(1)
+    send_all(mut s, [.Typed("s")])
+    assert s.speak(10) is .None
+    send_all(mut s, [.Typed("saf")])
+    assert s.speak(20) is .None
+    assert s.speak(19 + VOICE_PAUSE_NS) is .None
+    let x = s.speak(20 + VOICE_PAUSE_NS) ?? Speech { text: "", now: true }
+    assert x.text.starts_with("Safari, App, 1 of ")
+    assert !x.now
+    assert s.voice.due == 0
+}
+
+test "an arrow pressed right after typing doesn't wait" {
+    let s = voiced()
+    let _ = s.speak(1)
+    send_all(mut s, [.Typed("saf")])
+    let _ = s.speak(10)
+    send_all(mut s, [.Move(1)])
+    assert s.speak(11) is .Some(x) && x.now && x.text.starts_with("Search Inside Files")
+}
+
+test "the action menu, and a question before something is lost, are said" {
+    let s = voiced()
+    let _ = s.speak(1)
+    let _ = told(mut s, .Typed("saf"), 10)
+    assert told(mut s, .Actions, 1_000_000_000).starts_with("Open, 1 of ")
+    assert told(mut s, .Move(1), 1_100_000_000).starts_with("Show in Finder, 2 of ")
+    assert told(mut s, .Escape, 1_200_000_000).starts_with("Safari")
+    let _ = told(mut s, .Typed("empty trash"), 2_000_000_000)
+    let ask = told(mut s, .Choose { other: false }, 3_000_000_000)
+    assert ask == "Empty Trash? Press Return again, or Esc to leave it."
+}
+
+test "messages are said, good and bad" {
+    let s = voiced()
+    let _ = s.speak(1)
+    s.say("Couldn't save config.json.", .Bad)
+    assert s.speak(2) is .Some(x) && x.text == "Couldn't save config.json."
+    assert s.speak(3) is .None
+}
+
+test "arriving somewhere says where, then what is chosen" {
+    let s = voiced()
+    let _ = s.speak(1)
+    let _ = told(mut s, .Typed("emoji"), 10)
+    let x = told(mut s, .Choose { other: false }, 1_000_000_000)
+    assert x.starts_with("Emoji. grinning face") && !x.contains("Emoji,")
+    assert told(mut s, .Escape, 2_000_000_000).ends_with(", 1 of 8")
+}
+
+test "turning a setting on says that it is on" {
+    let s = voiced()
+    let _ = s.speak(1)
+    let _ = told(mut s, .Settings, 10)
+    let _ = told(mut s, .Typed("menu bar icon"), 1_000_000_000)
+    assert told(mut s, .Choose { other: false }, 2_000_000_000).contains("Off")
+}
+
+test "a countdown isn't read out every second" {
+    let s = voiced()
+    s.memory.timers = [Running { id: 1, label: "Tea", ends: s.now + 90 }]
+    s.refresh()
+    assert s.speak(1) is .Some(x) && x.text.starts_with("Tea, ")
+    s.now += 1
+    s.refresh()
+    assert s.speak(2) is .None
+}
+
+test "nothing is said while the panel is hidden, and it starts afresh when it opens" {
+    let s = voiced()
+    let _ = s.speak(1)
+    s.shown = false
+    assert s.speak(2) is .None
+    s.shown = true
+    assert s.speak(3) is .Some(_)
+}
+
+test "a screen reader finds the chosen row, and only one" {
+    let s = voiced()
+    send_all(mut s, [.Move(1)])
+    let all = heard(s)
+    let chosen = all.filter { l => l.ends_with(", selected") }
+    assert chosen == ["Find Files Search your home folder by name Command, button, selected"]
+    assert all.contains("What do you need?, text field")
+    assert all.contains("group, Results")
+}
+
+test "every button on every screen has a name" {
+    for typed in ["", "emoji", "settings", "change theme", "clipboard hist", "extensions", "empty trash", "snippets"] {
+        let s = voiced()
+        send_all(mut s, [.Typed(typed.clone())])
+        if !typed.is_empty() { send_all(mut s, [.Choose { other: false }]) }
+        for menu in [false, true] {
+            if menu { send_all(mut s, [.Actions]) }
+            for l in heard(s) { assert !l.starts_with("button") && !l.starts_with("text field") && !l.starts_with("text,") && l != "text" }
+        }
+    }
+}
+
+test "the way back and the action menu say what they are" {
+    let s = voiced()
+    send_all(mut s, [.Typed("emoji"), .Choose { other: false }])
+    assert heard(s).contains("Emoji Go Back, button")
+    send_all(mut s, [.Actions])
+    let all = heard(s)
+    assert all.contains("dialog, Actions")
+    assert all.any({ l => l.contains("Paste") && l.ends_with("selected") })
+}
+
+priv fn voiced() -> State {
+    let s = State { paths: Paths.under("/home/ada"), now: 1_798_459_200 }
+    for name in ["Safari", "Notes", "Photoshop"] { s.apps.push(app_item("/Applications/$name.app", name)) }
+    s.memory.welcomed = true
+    s.rebuild()
+    s.reset()
+    s.shown = true
+    s
+}
+
+priv fn send_all(mut s: State, msgs: Vec<Msg>) {
+    for m in msgs { let cmds = ui.Cmds.new<Msg>(); on(mut s, m.clone(), mut cmds) }
+}

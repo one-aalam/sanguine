@@ -17,6 +17,8 @@
 | Clipboard history is off until turned on | It keeps private things, so it should be someone's choice |
 | Selection jumps, it doesn't glide | Animation here would make every key press feel late |
 | The moving line means something is being looked up | It is the one flourish, so it should carry news |
+| Sanguine says the chosen row itself | The keyboard stays in the search field, so VoiceOver sees no change to speak of. The interface library's live regions do nothing on macOS in Blood 0.0.25, and its announcements do |
+| VoiceOver hears results after a pause in typing, and rows at once when moving | Speaking on each letter would talk over the letters |
 | Themes are repaired, not refused | A theme's author learns more from seeing it work |
 | The icon is a slice of blood orange | *Sanguine* is French for the fruit, so it is blood-red and cheerful at once. A drop looked like blood donation |
 | A small native half in Objective-C | Blood can't make a menu bar icon, count clipboard changes, paste for someone or watch for snippets yet |

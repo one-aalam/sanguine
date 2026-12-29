@@ -45,8 +45,15 @@ Copy the list into the release pull request, tick what works, and write what you
 
 **Emoji**
 - [ ] The grid shows color emoji, evenly spaced. Arrows go every way, and Return pastes into the app behind
-- [ ] VoiceOver names the emoji under its cursor
 - [ ] The one you used is first the next time
+
+**VoiceOver** (⌘F5 turns it on and off)
+- [ ] Opening the panel names the search field, then the first row. Each arrow says the row it reaches and cuts off the last one
+- [ ] While typing, letters are said as usual. After a short pause the first result is said, once
+- [ ] ⌘K says the first action, arrows say the others, and *Empty Trash* says its question before anything happens
+- [ ] A message at the foot is said, good or bad. A running timer isn't read out every second
+- [ ] With VoiceOver's own cursor, the rows are inside *Results*, the chosen one is said to be selected, each emoji has its name, and VO-Space chooses a row
+- [ ] All of this also works when the panel is opened over another app, not only over Finder
 
 **Extensions**
 - [ ] *Create Extension*, then Return: it works. In its folder, `sanguine check . --run` asks only for a description and an author

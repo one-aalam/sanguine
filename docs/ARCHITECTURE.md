@@ -15,6 +15,7 @@ lang       turns the English words into another language, on the way out   pure
 features   joins the features together
 app        the state, and `on`, which applies one message
 view       draws the state
+voice      what VoiceOver is told, and when                   pure
 disk       reads and writes ~/.config/sanguine        needs Fs
 jobs       runs another program to its end            needs Process
 native     what macOS keeps for native code, in native/        needs Mac

@@ -49,6 +49,9 @@ priv fn Paint.from(p: Palette) -> Paint {
 
 priv fn words(size: f32, face: u8, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) } }
 
+/// Words only a screen reader finds, for a control whose drawing doesn't say what it is.
+priv fn unseen(text: str, mut v: ui.View<Msg>) { v.text_box("unseen", text, .Fixed { pt: 0.1 }, .Fixed { pt: 0.1 }, v.style(words(1.0, ui.FACE_REGULAR, ui.Color.clear()))) }
+
 /// The whole panel.
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let palette = s.palette()
@@ -80,10 +83,11 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
         } else {
             // Where you are, and the way back.
             let chip = v.style(ui.Style { bg: .Some(p.tile), hover_bg: .Some(p.selected), radius: 7.0 })
-            v.row("place", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, gap: 6.0, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style: chip }) { mut v =>
+            v.row("place", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, gap: 6.0, align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 2.9, bottom: 0.0 }, style: chip }) { mut v =>
                 v.on_click(.Erase)
                 v.icon("back", "chevron.left", ui.Size { w: 10.0, h: 12.0 }, ui.IconSpec { weight: 2, pt_size: 10.0, tint: .Color { color: p.quiet } })
                 v.text("name", place, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)))
+                unseen("Go Back", mut v)
             }
         }
         if s.recording() {
@@ -148,12 +152,14 @@ priv fn draw_pulse(s: State, p: Paint, mut v: ui.View<Msg>) {
             c.line(ui.canvas.Pt.new(0.0, 1.5), ui.canvas.Pt.new(PANEL_W, 1.5), ui.canvas.StrokeStyle { width: 2.0, ink: p.accent, s1: 0.22, tail_feather_px: 150.0, caps: ui.CAP_ROUND, drift: .Slide { period_ns: 1_100_000_000 } })
         }
     }
+    v.decorative()
 }
 
 priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.row("body", ui.Box { h: .Fill, w: .Fill }) { mut v =>
         let reading = s.reading()
         v.col("list", ui.Box { w: if reading.is_empty() { .Fill } else { .Fixed { pt: 350.0 } }, h: .Fill, gap: 2.0, pad: ui.Insets { left: 10.0, top: 8.0, right: 10.0, bottom: 8.0 } }) { mut v =>
+            v.describe(0, "Results")
             if s.is_grid() {
                 draw_grid(s, p, mut v)
             } else {
@@ -169,6 +175,7 @@ priv fn draw_body(s: State, p: Paint, mut v: ui.View<Msg>) {
         }
         if !reading.is_empty() {
             v.rect("rule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(p.line) }) })
+            v.decorative()
             v.scroll("reading", ui.Box { w: .Fill, h: .Fill, gap: 12.0, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
                 if !s.preview.is_none() && s.previewed == s.wants_preview() {
                     let (w, h) = fit(s.preview_w, s.preview_h, PANEL_W - 350.0 - 40.0, 280.0)
@@ -212,9 +219,10 @@ priv fn draw_cell(s: State, i: u64, p: Paint, mut v: ui.View<Msg>) {
     })
     v.row_ix(i, ui.Box { w: .Fixed { pt: CELL_W }, h: .Fill, align: .Center, justify: .Center, style: look }) { mut v =>
         v.on_click(.ChooseRow(i))
-        v.describe_click_label(item.title)
+        if chosen { v.describe(ui.SELECTED, "") }
         if item.icon is .Emoji(face) { v.icon("face", face, ui.Size { w: 32.0, h: 32.0 }, ui.IconSpec { kind: .Emoji, tint: .Native { alpha: 1.0 } }) }
         v.decorative()
+        unseen(item.title, mut v)
     }
 }
 
@@ -246,8 +254,10 @@ priv fn draw_row(s: State, i: u64, narrow: bool, p: Paint, mut v: ui.View<Msg>) 
     })
     v.row_ix(i, ui.Box { h: .Fixed { pt: if explains { 58.0 } else { 44.0 } }, gap: 12.0, align: .Center, pad: ui.Insets { left: 6.0, top: 0.0, right: 12.0, bottom: 0.0 }, style: look }) { mut v =>
         v.on_click(.ChooseRow(i))
+        if chosen { v.describe(ui.SELECTED, "") }
         // The vein: marks the chosen row by shape, not by color alone.
         v.rect("vein", ui.Box { w: .Fixed { pt: 3.0 }, h: .Fixed { pt: 18.0 }, style: v.style(ui.Style { bg: .Some(if chosen { p.accent } else { ui.Color.clear() }), radius: 1.5 }) })
+        v.decorative()
         draw_icon(item.icon, chosen, p, mut v)
         let title = v.style(words(14.0, ui.FACE_MEDIUM, p.ink))
         let note = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
@@ -286,6 +296,7 @@ priv fn draw_icon(icon: Icon, chosen: bool, p: Paint, mut v: ui.View<Msg>) {
 
 priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.rect("foot-line", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
+    v.decorative()
     v.row("foot", ui.Box { h: .Fixed { pt: 40.0 }, gap: 10.0, align: .Center, pad: ui.Insets { left: 22.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
         let quiet = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
         if s.confirming is .Some(a) {
@@ -298,6 +309,7 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
             v.describe_live_polite()
         } else {
             v.text_box("said", s.words.t(s.count()), .Fill, .Fixed { pt: 17.0 }, quiet)
+            if s.count().is_empty() { v.decorative() }
         }
         let all = s.actions()
         if all.is_empty() { return }
@@ -305,6 +317,7 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
         cap("return", "↵", p, mut v)
         if all.len() > 1 {
             v.rect("gap", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
+            v.decorative()
             v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }) }) { mut v =>
                 v.on_click(.Actions)
                 v.text("name", s.words.t("Actions"), quiet)
@@ -378,11 +391,14 @@ priv fn draw_menu(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.col("menu", ui.Box { w: .Fill, h: .Fill, align: .End, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 48.0 }, style: v.style(float) }) { mut v =>
         let card = v.style(ui.Style { bg: .Some(p.lifted), radius: 12.0, border_w: 1.0, border: .Some(p.line), shadow_blur: 28.0, shadow_dy: 10.0, shadow_alpha: if p.dark { 0.45 } else { 0.18 }, fade_enter: true, overlay: true, blocks_input: false })
         v.col("card", ui.Box { w: .Fixed { pt: 300.0 }, h: .Hug, gap: 1.0, pad: ui.Insets.all(6.0), style: card }) { mut v =>
+            v.describe_dialog()
+            v.describe(0, "Actions")
             for i in 0..all.len() {
                 let chosen = i == s.menu_at
                 let look = v.style(ui.Style { radius: 8.0, bg: .Some(if chosen { p.selected } else { ui.Color.clear() }), hover_bg: .Some(if chosen { p.selected } else { p.hover }), overlay: true, blocks_input: false })
                 v.row_ix(i, ui.Box { h: .Fixed { pt: 34.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(10.0, 0.0), style: look }) { mut v =>
                     v.on_click(.ChooseAction(i))
+                    if chosen { v.describe(ui.SELECTED, "") }
                     v.icon("mark", if i == 0 && all[i].icon == "arrow.right" { "return" } else { all[i].icon }, ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec { weight: 1, pt_size: 12.5, overlay: true, tint: .Color { color: if chosen { p.accent_ink } else { p.quiet } } })
                     v.text_box("name", all[i].title, .Fill, .Fixed { pt: 18.0 }, v.style(ui.Style { overlay: true, blocks_input: false, ..words(13.0, ui.FACE_REGULAR, p.ink) }))
                     if i == 0 { v.text("key", "↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) } else if i == 1 { v.text("key", "⌘↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) }
