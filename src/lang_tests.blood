@@ -107,7 +107,7 @@ test "everything on the main screens has words in every language" {
             let x = all[i].clone()
             let shown: Vec<str> = [x.title.clone(), x.subtitle.clone(), x.actions[0].title.clone()]
             for said in shown {
-                if !said.is_empty() && !w.knows(said) && !same_everywhere(said) && !missing.contains(said) { missing.push(said.clone()) }
+                if !said.is_empty() && w.t(said) == said && !l.words.contains(said) && !same_everywhere(said) && !missing.contains(said) { missing.push(said.clone()) }
             }
         }
         let told = ""

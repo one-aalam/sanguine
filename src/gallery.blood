@@ -227,6 +227,7 @@ priv fn scenes() -> Vec<(str, Vec<sanguine.Msg>)> {
     for code in ["de", "es", "fr", "pt-BR", "hi", "ja"] {
         out.push(("in-$code", []))
         out.push(("in-${code}_settings", [.Settings]))
+        if code == "hi" { out.push(("in-${code}_actions", [.Actions])) }
     }
     out
 }

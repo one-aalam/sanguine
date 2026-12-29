@@ -71,13 +71,6 @@ pub fn Words.of(w: Words, at: u64, all: u64) -> str {
     if out == said { "$at of $all" } else { out }
 }
 
-/// Whether there are words for `text`.
-pub fn Words.knows(w: Words, text: str) -> bool {
-    if w.exact.contains(text) { return true }
-    for s in w.shapes { if w.fill(s, text) is .Some(_) { return true } }
-    false
-}
-
 priv fn Words.fill(w: Words, s: Shape, text: str) -> Option<str> {
     let last: view str = s.parts[s.parts.len() - 1]
     if text.len() < s.solid || !text.starts_with(s.parts[0]) || !text.ends_with(last) { return .None }
@@ -171,7 +164,7 @@ pub fn read_language(code: str, offered: Vec<Offered>) -> Option<Language> {
     let whole: Option<Language> = .None
     for o in offered {
         if o.code != code { continue }
-        let next = std.json.decode<Language>(o.text) catch { _ => continue }
+        let next = std.json.decode<Language>(o.text) catch { std.json.Bad { .. } => continue }
         if whole is .Some(had) {
             let both = had.clone()
             next.words.for_each { key, said => both.words.insert(key.clone(), said.clone()) }

@@ -49,6 +49,10 @@ priv fn Paint.from(p: Palette) -> Paint {
 
 priv fn words(size: f32, face: u8, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(ink) } }
 
+/// One line of words as wide as they are. The box is taller than Latin letters need, because the
+/// marks under Hindi ones hang lower and would be cut off. The words stay in the middle of it.
+priv fn line(key: str, text: str, high: f32, look: ui.StyleId, mut v: ui.View<Msg>) { v.text_box(key, text, .Hug, .Fixed { pt: high }, look) }
+
 /// Words only a screen reader finds, for a control whose drawing doesn't say what it is.
 priv fn unseen(text: str, mut v: ui.View<Msg>) { v.text_box("unseen", text, .Fixed { pt: 0.1 }, .Fixed { pt: 0.1 }, v.style(words(1.0, ui.FACE_REGULAR, ui.Color.clear()))) }
 
@@ -86,7 +90,7 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
             v.row("place", ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, gap: 6.0, align: .Center, pad: ui.Insets { left: 9.0, top: 0.0, right: 2.9, bottom: 0.0 }, style: chip }) { mut v =>
                 v.on_click(.Erase)
                 v.icon("back", "chevron.left", ui.Size { w: 10.0, h: 12.0 }, ui.IconSpec { weight: 2, pt_size: 10.0, tint: .Color { color: p.quiet } })
-                v.text("name", place, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)))
+                line("name", place, 24.0, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)), mut v)
                 unseen(s.words.t("Go Back"), mut v)
             }
         }
@@ -108,7 +112,7 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
         }
         // The field shows its own hint while empty, in the quiet color.
         let ink = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), caret_ink: .Some(p.accent), pad: ui.Insets.zero(), ..words(19.0, ui.FACE_REGULAR, if s.query.is_empty() { p.quiet } else { p.ink }) })
-        v.field("field", s.hint(), s.query, ui.FieldSpec { style: ink, h: .Fixed { pt: 26.0 } }, { move text => Msg.Typed(move text) })
+        v.field("field", s.hint(), s.query, ui.FieldSpec { style: ink, h: .Fixed { pt: 34.0 } }, { move text => Msg.Typed(move text) })
         field_keys(s, mut v)
     }
 }
@@ -193,7 +197,7 @@ priv fn draw_grid(s: State, p: Paint, mut v: ui.View<Msg>) {
     for n in s.top..lines_end(s.lines, s.top) {
         match s.lines[n] {
             .Heading(title) => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: HEADING_H }, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
-                v.text("group", s.words.t(title), v.style(words(12.0, ui.FACE_MEDIUM, p.quiet)))
+                line("group", s.words.t(title), 22.0, v.style(words(12.0, ui.FACE_MEDIUM, p.quiet)), mut v)
                 v.describe_heading()
             }
             .Cells { from, to } => v.row_ix(100_000 + n, ui.Box { w: .Fill, h: .Fixed { pt: CELL_H } }) { mut v =>
@@ -262,22 +266,22 @@ priv fn draw_row(s: State, i: u64, narrow: bool, p: Paint, mut v: ui.View<Msg>) 
         let title = v.style(words(14.0, ui.FACE_MEDIUM, p.ink))
         let note = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
         if explains {
-            v.col("said", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
-                v.text_box("title", item.title, .Fill, .Fixed { pt: 19.0 }, title)
-                if !item.subtitle.is_empty() { v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 17.0 }, note) }
+            v.col("said", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                v.text_box("title", item.title, .Fill, .Fixed { pt: 22.0 }, title)
+                if !item.subtitle.is_empty() { v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 20.0 }, note) }
             }
             return
         }
         if narrow || item.subtitle.is_empty() {
-            v.text_box("title", item.title, .Fill, .Fixed { pt: 19.0 }, title)
+            v.text_box("title", item.title, .Fill, .Fixed { pt: 25.0 }, title)
         } else {
             v.row("said", ui.Box { w: .Fill, h: .Hug, gap: 9.0, align: .Center }) { mut v =>
-                v.text_box("title", item.title, .Hug, .Fixed { pt: 19.0 }, title)
-                v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 17.0 }, note)
+                line("title", item.title, 25.0, title, mut v)
+                v.text_box("note", item.subtitle, .Fill, .Fixed { pt: 23.0 }, note)
             }
         }
         let side = if item.accessory.is_empty() { if narrow { "" } else { s.words.t(item.kind.label()) } } else { item.accessory }
-        if !side.is_empty() { v.text("side", side, v.style(words(12.0, ui.FACE_REGULAR, p.quiet))) }
+        if !side.is_empty() { line("side", side, 22.0, v.style(words(12.0, ui.FACE_REGULAR, p.quiet)), mut v) }
     }
 }
 
@@ -300,27 +304,27 @@ priv fn draw_foot(s: State, p: Paint, mut v: ui.View<Msg>) {
     v.row("foot", ui.Box { h: .Fixed { pt: 40.0 }, gap: 10.0, align: .Center, pad: ui.Insets { left: 22.0, top: 0.0, right: 14.0, bottom: 0.0 } }) { mut v =>
         let quiet = v.style(words(12.5, ui.FACE_REGULAR, p.quiet))
         if s.confirming is .Some(a) {
-            v.text_box("said", s.warning(a), .Fill, .Fixed { pt: 17.0 }, v.style(words(12.5, ui.FACE_MEDIUM, p.accent_ink)))
+            v.text_box("said", s.warning(a), .Fill, .Fixed { pt: 23.0 }, v.style(words(12.5, ui.FACE_MEDIUM, p.accent_ink)))
             v.describe_live_polite()
         } else if !s.notice.is_empty() {
             let mark = match s.tone { .Good => "checkmark.circle.fill", .Bad => "exclamationmark.triangle.fill", .Plain => "circle.fill" }
             v.icon("mark", mark, ui.Size { w: 14.0, h: 14.0 }, ui.IconSpec { pt_size: if s.tone is .Plain { 6.0 } else { 12.0 }, tint: .Color { color: p.accent_ink } })
-            v.text_box("said", s.notice, .Fill, .Fixed { pt: 17.0 }, v.style(words(12.5, ui.FACE_REGULAR, p.ink)))
+            v.text_box("said", s.notice, .Fill, .Fixed { pt: 23.0 }, v.style(words(12.5, ui.FACE_REGULAR, p.ink)))
             v.describe_live_polite()
         } else {
-            v.text_box("said", s.words.t(s.count()), .Fill, .Fixed { pt: 17.0 }, quiet)
+            v.text_box("said", s.words.t(s.count()), .Fill, .Fixed { pt: 23.0 }, quiet)
             if s.count().is_empty() { v.decorative() }
         }
         let all = s.actions()
         if all.is_empty() { return }
-        v.text("does", all[0].title, v.style(words(12.5, ui.FACE_MEDIUM, p.ink)))
+        line("does", all[0].title, 23.0, v.style(words(12.5, ui.FACE_MEDIUM, p.ink)), mut v)
         cap("return", "↵", p, mut v)
         if all.len() > 1 {
             v.rect("gap", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 14.0 }, style: v.style(ui.Style { bg: .Some(p.line) }) })
             v.decorative()
             v.row("more", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(p.hover), radius: 6.0 }) }) { mut v =>
                 v.on_click(.Actions)
-                v.text("name", s.words.t("Actions"), quiet)
+                line("name", s.words.t("Actions"), 23.0, quiet, mut v)
                 cap("keys", "⌘K", p, mut v)
             }
         }
@@ -400,7 +404,7 @@ priv fn draw_menu(s: State, p: Paint, mut v: ui.View<Msg>) {
                     v.on_click(.ChooseAction(i))
                     if chosen { v.describe(ui.SELECTED, "") }
                     v.icon("mark", if i == 0 && all[i].icon == "arrow.right" { "return" } else { all[i].icon }, ui.Size { w: 16.0, h: 16.0 }, ui.IconSpec { weight: 1, pt_size: 12.5, overlay: true, tint: .Color { color: if chosen { p.accent_ink } else { p.quiet } } })
-                    v.text_box("name", all[i].title, .Fill, .Fixed { pt: 18.0 }, v.style(ui.Style { overlay: true, blocks_input: false, ..words(13.0, ui.FACE_REGULAR, p.ink) }))
+                    v.text_box("name", all[i].title, .Fill, .Fixed { pt: 24.0 }, v.style(ui.Style { overlay: true, blocks_input: false, ..words(13.0, ui.FACE_REGULAR, p.ink) }))
                     if i == 0 { v.text("key", "↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) } else if i == 1 { v.text("key", "⌘↵", v.style(ui.Style { overlay: true, blocks_input: false, ..words(11.5, ui.FACE_MEDIUM, p.quiet) })) }
                 }
             }

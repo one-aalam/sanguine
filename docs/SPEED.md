@@ -28,13 +28,13 @@ It types `s`, `st`, `stu`, `stud`, `studio`, `vis stu`, `note`, `12*3`, `xyzzy` 
 
 ## What we found
 
-Sanguine 0.4.0 with the work for 0.5, on an Apple M2 Pro with 16 GB and macOS 26.7, on battery, 29 December 2026. These are the highest numbers of three runs.
+Sanguine 0.5.0, on an Apple M2 Pro with 16 GB and macOS 26.7, on battery, 29 December 2026. These are the highest numbers of three runs.
 
 | | Half within | 99 in 100 within | Slowest |
 |---|---|---|---|
-| 300 apps, no extensions | 0.04 ms | 0.06 ms | 0.08 ms |
-| 300 apps, 200 extensions | 0.10 ms | 0.13 ms | 0.15 ms |
-| The emoji grid | 0.26 ms | 0.34 ms | 0.99 ms |
+| 300 apps, no extensions | 0.04 ms | 0.07 ms | 0.17 ms |
+| 300 apps, 200 extensions | 0.11 ms | 0.14 ms | 0.25 ms |
+| The emoji grid | 0.27 ms | 0.47 ms | 0.59 ms |
 
 ## What it doesn't tell you
 
