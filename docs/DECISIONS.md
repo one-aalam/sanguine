@@ -21,6 +21,12 @@
 | When there are too many picks, one is forgotten, by how much and how lately its thing is used | It needs nothing new in the memory file, so older files are read as they are |
 | Only Latin letters are compared without their accents | People leave those out when typing. In Hindi, Greek, Cyrillic and Japanese a mark can make another letter or word |
 | *Find Files* leaves out other disks | Each disk has to be asked in turn, and one that is asleep or holds backups could hold up or crowd out the files on this Mac. It is worth doing once it can be timed on a real one |
+| The app in front is asked for its selection, and made to copy only when it can't say | Reading it touches nothing. Copying borrows the clipboard for a moment, but it is the only way with browsers |
+| *Use What's Selected* has no shortcut until someone gives it one | Any we chose would take keys from an app somebody uses |
+| Case changes are pasted over the selection | It works in every app that can paste, and that app's own Undo takes it back |
+| Shortcuts are saved with Return, not at once | A slip would otherwise take keys from every app |
+| An app left out of clipboard history also counts if it was in front a moment ago | The clipboard is looked at about once a second. Losing one copy is better than keeping a private one |
+| Clearing the clipboard history keeps what is pinned, turning it off doesn't | Pins are there to outlive clearing. Off has to mean that nothing is left |
 | Timers sit below pinned things, and stopping one asks | What Return does on opening should never change under someone's hand |
 | Stopping programs and clearing files always asks | They can lose work. Files go to the Trash |
 | Only things always in the list are remembered, with the short text that found them | Those letters are how it learns what someone means. They stay in `state/` on this Mac. Reminders, translations and made-up passwords are never kept |

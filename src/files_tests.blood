@@ -1,0 +1,50 @@
+namespace sanguine
+
+test "searching inside files asks for every word, and typed marks can't change the question" {
+    let argv = inside_argv("site \"plan\" * || kind")
+    assert argv[0] == "/bin/sh"
+    assert !argv[2].contains("plan")
+    assert argv[4] == "kMDItemTextContent == \"site*\"cdw && kMDItemTextContent == \"plan*\"cdw && kMDItemTextContent == \"||*\"cdw && kMDItemTextContent == \"kind*\"cdw"
+    assert inside_argv("").is_empty()
+    assert inside_argv("\"\\").is_empty()
+}
+
+test "files kept with other storage services are shown under that service's name" {
+    let out = "/Users/you/Library/CloudStorage/Dropbox/Work/plan.pdf\n/Users/you/Library/CloudStorage/GoogleDrive-ada@example.com/My Drive/a.txt\n/Users/you/Library/CloudStorage/OneDrive-Personal/b.txt\n"
+    let rows = file_items(out, "/Users/you")
+    assert rows[0].subtitle == "Dropbox/Work"
+    assert rows[1].subtitle == "Google Drive/My Drive"
+    assert rows[2].subtitle == "OneDrive"
+}
+
+test "a name that would move a file or hide it is refused" {
+    for bad in ["", "  ", ".", "..", "a/b", "a:b"] { assert !name_problem(bad).is_empty() }
+    assert name_problem("Plan v2.pdf").is_empty()
+    assert beside("/Users/you/a.txt", "b.txt") == "/Users/you/b.txt"
+}
+
+test "the search keeps cloud folders and leaves out the rest of the Library" {
+    let home = "/Users/you"
+    let given = "$home/a.txt\n$home/Library/Caches/plan\n$home/Library/CloudStorage/Dropbox\n$home/Library/CloudStorage/Dropbox/plan.txt\n$home/Library/Mobile Documents/com~apple~CloudDocs/plan.md"
+    // The real script, with a list standing in for Spotlight, which only a Mac has.
+    let script = inside_argv("plan")[2].replace("/usr/bin/mdfind -onlyin \"$$HOME\" \"$$1\" 2>/dev/null", "printf '%s\\n' \"$$1\"")
+    let done = provide { std.sys.SystemProcess } { carry_out(Job { tag: .Picked, argv: ["/usr/bin/env", "HOME=$home", "/bin/sh", "-c", script, "find", given] }) }
+    assert done.out == "$home/a.txt\n$home/Library/CloudStorage/Dropbox/plan.txt\n$home/Library/Mobile Documents/com~apple~CloudDocs/plan.md\n"
+}
+
+/// Makes two files in a new temporary folder, then tries one name that is taken and one that isn't.
+priv const RENAMING: str = """
+cd "$$(mktemp -d)" || exit 1
+echo a > "-a x.txt"
+echo b > b.txt
+/bin/sh -c "$$1" rename "$$PWD/-a x.txt" "$$PWD/b.txt" 2>&1
+cat b.txt
+/bin/sh -c "$$1" rename "$$PWD/-a x.txt" "$$PWD/c.txt"
+cat c.txt
+ls
+"""
+
+test "renaming never writes over another file" {
+    let done = provide { std.sys.SystemProcess } { carry_out(Job { tag: .Picked, argv: ["/bin/sh", "-c", RENAMING, "x", rename_argv("", "")[2].clone()] }) }
+    assert done.out == "There is already something with that name.\nb\na\nb.txt\nc.txt\n"
+}

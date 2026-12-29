@@ -183,11 +183,13 @@ priv fn dress(mut sh: ui.Window, p: Palette, font: str) needs { ui.WindowHost } 
     }
 }
 
-/// Takes the system-wide keys, and says which of them something else already has.
-priv fn take_keys(mut sh: ui.Window, c: Config, had: u64) -> str needs { ui.WindowHost } {
+/// Takes the system-wide keys, or lets go of them all while someone is choosing new ones, and says which of them something else already has.
+priv fn take_keys(mut sh: ui.Window, c: Config, had: u64, recording: bool) -> str needs { ui.WindowHost } {
     if !sh.has_cap(ui.CAP_HOTKEYS) { return "" }
     let trouble: str = ""
+    if recording { let _ = sh.unregister_hotkey(KEY_TOGGLE) }
     for i in 0..had { let _ = sh.unregister_hotkey(KEY_SHORTCUTS + i.to_u32()) }
+    if recording { return "" }
     if !take_key(mut sh, KEY_TOGGLE, c.hotkey) { trouble = "${hotkey_label(c.hotkey)} is taken by another app or isn't a key. Change it in Settings, with ⌘," }
     let more = c.hotkeys.entries()
     for i in 0..more.len() {
@@ -202,7 +204,7 @@ priv fn take_key(mut sh: ui.Window, id: u32, text: str) -> bool needs { ui.Windo
 }
 
 /// A quick job never waits behind a slow extension.
-priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Install { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
+priv fn is_slow(t: Tag) -> bool { t is .Ext { .. } | .ExtAction { .. } | .Moved { .. } | .Install { .. } | .Files { .. } | .Tool { .. } | .Rates | .Preview { .. } }
 
 pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.sys.Process } {
     let args = std.os.args()
@@ -289,12 +291,13 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
             let font = s.font()
             let _ = app.with_window(Win.Panel) { mut sh => dress(mut sh, now, font) }
         }
-        let wanted = "${s.config.hotkey}|${s.config.hotkeys}"
+        let recording = s.recording()
+        let wanted = if recording { "recording" } else { "${s.config.hotkey}|${s.config.hotkeys}" }
         if wanted != keys {
             keys = move wanted
             let trouble: str = ""
-            let _ = app.with_window(Win.Panel) { mut sh => trouble = take_keys(mut sh, s.config, more_keys) }
-            more_keys = s.config.hotkeys.len()
+            let _ = app.with_window(Win.Panel) { mut sh => trouble = take_keys(mut sh, s.config, more_keys, recording) }
+            more_keys = if recording { 0 } else { s.config.hotkeys.len() }
             if !trouble.is_empty() { s.say(trouble, .Bad); changed = true }
         }
         let host = app.window_handle(Win.Panel)
@@ -372,6 +375,19 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
                     for t in s.ring() { s.jobs.push(Job { tag: .Quiet { what: "The notification" }, argv: notify_argv(if t.label.is_empty() { "Timer" } else { t.label }, "Time is up.") }) }
                     if file_errand(mut s, .SaveMemory) {}
                 }
+                .Grab => match Mac.grab(app.window_handle(Win.Panel)) {
+                    0 => { s.errands.push(.Show); s.say("To read what is selected, Sanguine needs Accessibility. Allow it in Privacy & Security.", .Bad) }
+                    2 => s.jobs.push(Job { tag: .Picked, argv: picked_argv(), timeout_ms: 60_000 })
+                    _ => {}
+                }
+                .TakeGrab => {
+                    let room = std.bytes.Bytes.zeroed(PICKED_MOST)
+                    let to: [u8] = room.slice_mut(0, PICKED_MOST)
+                    let n = Mac.grabbed(mut to)
+                    // Reading it may have borrowed the clipboard, which isn't something copied.
+                    copies = Mac.clip_count()
+                    if n < 0 { s.errands.push(.Show); s.say("That is too much text to work with. Select less of it.", .Bad) } else { s.pick_up(Picked { text: text_from(room, n.to_u64()) }) }
+                }
                 .ReadClipboard => { let _ = app.with_window(Win.Panel) { mut sh => s.clipboard = sh.clipboard_read() ?? "" }; s.refresh() }
                 .CheckClipboard => {
                     // Asking for the count is free; the clipboard is only read once it has moved.
@@ -379,10 +395,12 @@ priv fn turn_loop(mut s: State, show: bool, quick: std.sync.Channel<Job>, slow: 
                     if count == copies { continue }
                     copies = count
                     if Mac.clip_private() == 1 { continue }
+                    let apps = front_apps()
+                    if apps.any({ a => s.config.clip_skip.contains(a.0) }) { continue }
                     read_clock(mut s)
                     let text: str = ""
                     let _ = app.with_window(Win.Panel) { mut sh => text = sh.clipboard_read() ?? "" }
-                    if keep_copy(mut s, text) { let _ = file_errand(mut s, .SaveClips); if s.mode is .Clips { s.refresh() } }
+                    if keep_copy(mut s, text, apps) { let _ = file_errand(mut s, .SaveClips); if s.mode is .Clips { s.refresh() } }
                 }
                 .Quit => app.request_quit()
                 _ => {}
@@ -415,7 +433,30 @@ priv fn no_typing(mut s: State) {
 }
 
 /// Adds what was just copied to the history: files first, then a picture, then text.
-priv fn keep_copy(mut s: State, text: str) -> bool needs { ui.desktop.Host, std.sys.Fs } {
+priv fn keep_copy(mut s: State, text: str, apps: Vec<(str, str)>) -> bool needs { ui.desktop.Host, std.sys.Fs } {
+    if !keep_what(mut s, text) { return false }
+    if apps.get_view(0) is .Some(a) && !s.clips.items.is_empty() { s.clips.items[0].app = a.0.clone(); s.clips.items[0].from = a.1.clone() }
+    true
+}
+
+priv fn text_from(room: std.bytes.Bytes, n: u64) -> str {
+    (try room.to_str_range(0, std.num.min(n, room.len()))).ok() ?? ""
+}
+
+/// The app in front, and the one just before it: someone may have copied and moved on.
+priv fn front_apps() -> Vec<(str, str)> needs { Mac } {
+    let room = std.bytes.Bytes.zeroed(1024)
+    let to: [u8] = room.slice_mut(0, 1024)
+    let n = Mac.front_apps(mut to)
+    let out: Vec<(str, str)> = []
+    for l in text_from(room, n).lines() {
+        let cut = (try l.find("\t")).ok() ?? continue
+        out.push((l[0..cut].clone(), l[cut + 1..l.len()].clone()))
+    }
+    out
+}
+
+priv fn keep_what(mut s: State, text: str) -> bool needs { ui.desktop.Host, std.sys.Fs } {
     let files = (try ui.desktop.clipboard_read_files()).ok() ?? []
     if !files.is_empty() {
         let names: Vec<str> = []

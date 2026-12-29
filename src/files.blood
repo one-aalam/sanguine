@@ -1,0 +1,121 @@
+/// Finding files by name or by the words inside them, and what can be done with one.
+namespace sanguine
+
+/// Leaves out the home folder's Library, except what Finder shows as iCloud Drive: its own files,
+/// and the `Documents` folder of each app that keeps one there, and the folders of other storage
+/// services such as Dropbox. Stops at 60, for `awk`.
+priv const FILES_SIFT: str = """
+BEGIN { library = ENVIRON["HOME"] "/Library/"; cloud = library "Mobile Documents/"; others = library "CloudStorage/" }
+index($$0, library) == 1 && index($$0, others) != 1 {
+  if (index($$0, cloud) != 1) next
+  if (substr($$0, length(cloud) + 1) !~ "^(com~apple~CloudDocs|[^/]+/Documents)/.") next
+}
+index($$0, others) == 1 && substr($$0, length(others) + 1) !~ "^[^/]+/." { next }
+{ print; if (++shown == 60) exit }
+"""
+
+/// Asks Spotlight for files by name. The words arrive as an argument and are never read as a script.
+pub fn files_argv(query: str) -> Vec<str> {
+    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null | /usr/bin/awk '$FILES_SIFT'", "find", query.clone()]
+}
+
+/// The list of files that have certain words inside.
+pub const INSIDE: str = "inside"
+
+/// Asks Spotlight for files that have every typed word inside. Marks that mean something to
+/// Spotlight are taken out, so words can't become part of the question.
+pub fn inside_argv(typed: str) -> Vec<str> {
+    let plain: str = ""
+    for c in typed.chars() { if c == '"' || c == '\\' || c == '*' || c == '\'' { plain.push(" ") } else { plain.push_char(c) } }
+    let asks: Vec<str> = []
+    for w in plain.split(" ") { if !w.trim().is_empty() { asks.push("kMDItemTextContent == \"${w.trim()}*\"cdw") } }
+    if asks.is_empty() || plain.trim().len() < 2 { return [] }
+    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" \"$$1\" 2>/dev/null | /usr/bin/awk '$FILES_SIFT'", "find", std.text.join(asks, " && ")]
+}
+
+pub fn files_source(id: str, query: str, facts: Facts) -> Option<Source> {
+    let _ = facts
+    if id != INSIDE { return .None }
+    .Some(Source { title: "Inside Files", hint: "Words from inside a file", argv: inside_argv(query), live: true, timeout_ms: 8000 })
+}
+
+pub fn files_read(id: str, out: str, facts: Facts) -> Vec<Item> {
+    let _ = id
+    file_items(out, facts.home)
+}
+
+/// Turns the paths Spotlight lists into rows.
+pub fn file_items(out: str, home: str) -> Vec<Item> {
+    let rows: Vec<Item> = []
+    for l in out.lines() {
+        if !l.starts_with("/") { continue }
+        let path = l.clone()
+        let slash: u64 = 0
+        for i in 0..path.len() { if path.byte(i) == '/' { slash = i } }
+        let folder = folder_shown(path[0..slash].clone(), home)
+        let item = Item.simple("file:$path", path[slash + 1..path.len()].clone(), folder, .File, .File(path.clone()), "Open", .Open(path.clone()))
+            .also("Show in Finder", "folder", .Reveal(path.clone()))
+            .also("Copy Path", "text.alignleft", .Copy(path.clone()))
+            .also("Copy File", "doc.on.doc", .PutFiles { paths: [path.clone()], paste: false })
+            .also("Rename", "pencil", .Enter(.Prompt { ask: .Rename, about: path.clone() }))
+            .also("Move to Trash", "trash", .Trash([path.clone()]))
+        item.actions[5].confirm = true
+        rows.push(move item)
+    }
+    rows
+}
+
+/// A folder the way Finder names it. In iCloud Drive each app's own folder goes by the app's name:
+/// `iCloud~com~apple~Pages/Documents` is Pages.
+priv fn folder_shown(folder: str, home: str) -> str {
+    let cloud = "$home/Library/Mobile Documents/"
+    if folder.starts_with(cloud) {
+        let inside = folder[cloud.len()..folder.len()].clone()
+        let cut = (try inside.find("/")).ok() ?? inside.len()
+        let owner = inside[0..cut].clone()
+        let rest = inside[cut..inside.len()].clone()
+        if owner == "com~apple~CloudDocs" { return "iCloud Drive$rest" }
+        if rest == "/Documents" || rest.starts_with("/Documents/") {
+            let parts = owner.split("~")
+            let app = parts[parts.len() - 1].clone()
+            if !app.is_empty() && app.byte(0) < 128 { app = "${app[0..1].upper()}${app[1..app.len()]}" }
+            return "iCloud Drive/$app${rest[10..rest.len()]}"
+        }
+    }
+    let others = "$home/Library/CloudStorage/"
+    if folder.starts_with(others) {
+        // `GoogleDrive-ada@example.com` is one account's folder. Finder shows only the service.
+        let inside = folder[others.len()..folder.len()].clone()
+        let cut = (try inside.find("/")).ok() ?? inside.len()
+        let whole = inside[0..cut].clone()
+        let service = whole[0..(try whole.find("-")).ok() ?? whole.len()].clone()
+        return "${if service == "GoogleDrive" { "Google Drive" } else { service }}${inside[cut..inside.len()]}"
+    }
+    if folder == home || folder.starts_with("$home/") { "~${folder[home.len()..folder.len()]}" } else { folder.clone() }
+}
+
+/// Moves files to the Trash through Finder, which can put them back. The paths arrive as arguments.
+priv const FILES_TRASH: str = "on run argv\nset picked to {}\nrepeat with p in argv\nset end of picked to (POSIX file p) as alias\nend repeat\ntell application \"Finder\" to delete picked\nend run"
+
+pub fn trash_argv(paths: Vec<str>) -> Vec<str> {
+    let argv: Vec<str> = ["/usr/bin/osascript", "-e", FILES_TRASH]
+    for p in paths { argv.push(p.clone()) }
+    argv
+}
+
+/// Never writes over another file. Changing only capitals is allowed, though most Mac disks then
+/// say the new name is taken: it is the same file.
+priv const FILES_RENAME: str = "if [ -e \"$$2\" ] && ! [ \"$$1\" -ef \"$$2\" ]; then echo 'There is already something with that name.' >&2; exit 1; fi; exec /bin/mv -n -- \"$$1\" \"$$2\""
+
+pub fn rename_argv(from: str, to: str) -> Vec<str> { ["/bin/sh", "-c", FILES_RENAME, "rename", from.clone(), to.clone()] }
+
+/// Why a name can't be given to a file, or nothing when it can.
+pub fn name_problem(name: str) -> str {
+    if name.trim().is_empty() || name == "." || name == ".." { return "Type a name first." }
+    if name.contains("/") || name.contains(":") { return "A name can't have / or : in it." }
+    if name.len() > 255 { return "That name is too long." }
+    ""
+}
+
+/// The same folder, with another name at the end.
+pub fn beside(path: str, name: str) -> str { std.path.join(std.path.parent(path) ?? "/", name) }

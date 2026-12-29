@@ -7,6 +7,8 @@ item, calc, config, keys, theme, search, ext, builtin   rules and data, pure
 settings   the settings screen and the welcome                pure
 tool       the shape every feature has                         pure
 reach, control, procs, care, money, dates, dev, translate      the features, pure
+files      finding files, and what can be done with one        pure
+selection  what can be done with words or files selected elsewhere   pure
 features   joins the features together
 app        the state, and `on`, which applies one message
 view       draws the state

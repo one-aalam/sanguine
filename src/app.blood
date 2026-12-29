@@ -38,6 +38,10 @@ pub enum Msg {
     Quit,
     /// A snippet's shortcut was typed in some app. `letters` is how many to take back.
     Expand { at: u64 },
+    /// Keys pressed while choosing a shortcut, such as `cmd+shift+k`.
+    Pressed(str),
+    /// What was selected in the app behind is ready to be read.
+    Grabbed,
 }
 
 /// Something only the main loop can do.
@@ -58,6 +62,9 @@ pub enum Errand {
     Ring,
     /// Fills in the date, time and clipboard first.
     WriteSnippet(str),
+    /// Asks the app behind what is selected, then reads the answer.
+    Grab,
+    TakeGrab,
     /// Looks at the clipboard once, because someone is about to use it.
     ReadClipboard,
     SaveMemory,
@@ -142,6 +149,8 @@ pub struct State {
     pub remembered: Map<str, Vec<Item>> = Map.new<str, Vec<Item>>(),
     /// The address given to the first of two questions.
     pub half_link: str = "",
+    /// What was selected in the app behind. Dropped when the panel closes.
+    pub picked: Picked = Picked {},
 
     pub dark: bool = true,
     pub trying: str = "",
@@ -201,6 +210,7 @@ pub fn State.hint(s: State) -> str {
         .Settings => "Find a setting"
         .Extensions => "Find an extension"
         .Welcome => "What do you need?"
+        .Selection => "What should happen to it?"
         .Tool { .. } => if s.source is .Some(x) { x.hint.clone() } else { "Search" }
         .Ext { ext, command } => s.command_title(ext, command)
         .Prompt { ask, .. } => match ask {
@@ -210,7 +220,8 @@ pub fn State.hint(s: State) -> str {
             .LinkName => "Name it, or “name keyword” to start it by typing"
             .InstallExtension => "https://github.com/someone/their-extension"
             .NewExtension => "Name it with letters, digits and dashes"
-            .Hotkey => "opt+space, cmd+shift+k, f5 …"
+            .Hotkey | .ItemKey => "Press the keys"
+            .Rename => "A new name, then Return"
             .SnippetKey => "A shortcut such as :sig, then Return"
         }
     }
@@ -228,6 +239,7 @@ pub fn State.place(s: State) -> str {
         .Settings => "Settings"
         .Extensions => "Extensions"
         .Welcome => ""
+        .Selection => "Selected"
         .Tool { .. } => if s.source is .Some(x) { x.title.clone() } else { "" }
         .Ext { ext, .. } => {
             for e in s.extensions { if e.id == ext { return e.manifest.name.clone() } }
@@ -239,7 +251,8 @@ pub fn State.place(s: State) -> str {
             .LinkUrl | .LinkName => "New Quicklink"
             .InstallExtension => "Install"
             .NewExtension => "New Extension"
-            .Hotkey => "Shortcut"
+            .Hotkey | .ItemKey => "Shortcut"
+            .Rename => "Rename"
             .SnippetKey => "Snippet Shortcut"
         }
     }
@@ -270,8 +283,26 @@ pub fn State.actions(s: State) -> Vec<Action> {
     } else {
         out.push(Action { title: "Give It an Alias", icon: "character.cursor.ibeam", does: .Enter(.Prompt { ask: .Alias, about: item.id.clone() }) })
     }
+    if s.catalog.any({ c => c.id == item.id }) {
+        let keys = s.keys_of(item.id)
+        out.push(Action { title: if keys.is_empty() { "Give It a Shortcut" } else { "Change Its Shortcut" }, icon: "command", does: .Enter(.Prompt { ask: .ItemKey, about: item.id.clone() }) })
+        if !keys.is_empty() { out.push(Action { title: "Forget ${hotkey_label(keys)}", icon: "command", does: .RemoveKey(item.id.clone()) }) }
+    }
     out
 }
+
+/// The system-wide keys that open an item, or nothing.
+pub fn State.keys_of(s: State, id: str) -> str {
+    let found: str = ""
+    s.config.hotkeys.for_each { keys, target => if target == id && found.is_empty() { found = keys.clone() } }
+    found
+}
+
+/// Whether keys are being chosen, so that pressing some must not set anything off.
+pub fn State.recording(s: State) -> bool { s.shown && s.mode is .Prompt { ask, .. } && ask is .Hotkey | .ItemKey }
+
+/// Whether the rows on screen are files.
+pub fn State.lists_files(s: State) -> bool { s.mode is .Files || s.mode == (Mode.Tool { id: INSIDE }) }
 
 priv fn State.alias_of(s: State, id: str) -> Option<str> {
     let found: Option<str> = .None
@@ -350,13 +381,14 @@ pub fn State.refresh(mut s: State) {
     s.lines = []
     match s.mode.clone() {
         .Root => rows = s.root_rows()
-        .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder and iCloud Drive", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.found.clone() }
+        .Files => rows = if s.query.trim().is_empty() { [Item.note("note:files", "Type part of a file's name", "Looks through your home folder and iCloud Drive", "doc.text.magnifyingglass")] } else if s.found.is_empty() { [Item.note("note:wait", "Looking for “${s.query.trim()}”", "", "hourglass")] } else { s.file_rows() }
         .Clips => rows = s.clip_rows()
         .Emoji => { let (found, sections) = emoji_grid(s.query, s.memory.emoji); if found[0].kind is .Emoji { s.lines = grid_lines(found.len(), sections) }; rows = move found }
         .Snippets => rows = s.snippet_rows()
         .Themes => rows = s.theme_rows()
         .Settings => { let all = s.setting_rows(); rows = s.filter(all); if rows.is_empty() { rows.push(s.nothing_like("setting")) } }
         .Welcome => { rows = s.welcome_rows() }
+        .Selection => { let all = selection_rows(s.picked, s.config); rows = s.filter(all); if rows.is_empty() { rows.push(s.nothing_like("action")) } }
         .Extensions => rows = s.extension_rows()
         .Tool { .. } => rows = s.tool_rows()
         .Ext { ext, command } => rows = s.ext_rows(ext, command)
@@ -366,6 +398,13 @@ pub fn State.refresh(mut s: State) {
     if s.at >= s.rows.len() { s.at = if s.rows.is_empty() { 0 } else { s.rows.len() - 1 } }
     s.keep_in_view()
     s.try_theme()
+}
+
+/// The files found by name, then a way to look for the same words inside files.
+priv fn State.file_rows(s: State) -> Vec<Item> {
+    let out = s.found.clone()
+    if s.query.trim().len() >= 2 { out.push(Item.simple("ask:inside", "Search inside files for “${s.query.trim()}”", "", .File, .Symbol("text.magnifyingglass"), "Search", .Enter(.Tool { id: INSIDE }))) }
+    out
 }
 
 priv fn State.keep_in_view(mut s: State) {
@@ -398,6 +437,7 @@ priv fn State.root_rows(mut s: State) -> Vec<Item> {
         for h in at_rest(s.catalog, s.memory, s.now, VISIBLE) {
             let item = s.catalog[h.at].clone()
             if s.memory.is_pinned(item.id) { item.accessory = "Pinned"; pins += 1 }
+            s.show_keys(mut item)
             out.push(move item)
         }
         // Below the pins, so what Return does on opening never changes under someone's hand.
@@ -439,12 +479,20 @@ priv fn State.root_rows(mut s: State) -> Vec<Item> {
     }
     for h in rank(mut s.matcher, s.catalog, Asked { query: typed.clone(), now: s.now }, s.memory, s.config.aliases, MOST_ROWS) {
         let next = s.catalog[h.at].clone()
+        s.show_keys(mut next)
         // An answer above may already offer the same thing.
         if !out.any({ x => x.id == next.id || (x.title == next.title && x.actions == next.actions) }) { out.push(move next) }
     }
     out.push(Item.simple("ask:files", "Find files named “$typed”", "", .File, .Symbol("doc.text.magnifyingglass"), "Search", .Enter(.Files)))
     out.push(Item.simple("ask:web", "Search the web for “$typed”", "", .Link, .Symbol("globe"), "Search", .Url(fill_address(s.config.web_search, typed))))
     out
+}
+
+/// Puts an item's shortcut at the right of its row, which is how people learn it.
+priv fn State.show_keys(s: State, mut item: Item) {
+    if s.config.hotkeys.is_empty() { return }
+    let keys = s.keys_of(item.id)
+    if !keys.is_empty() { item.accessory = hotkey_label(keys) }
 }
 
 /// `7:05 PM` on this Mac's clock.
@@ -484,8 +532,13 @@ priv fn State.clip_rows(mut s: State) -> Vec<Item> {
     }
     let typed = plain_letters(s.query.trim().lower())
     let out: Vec<Item> = []
-    for c in s.clips.items {
-        if !typed.is_empty() && !has_words(c.text, typed) { continue }
+    let any_pinned = s.clips.items.any({ c => c.pinned })
+    let order: Vec<u64> = []
+    for i in 0..s.clips.items.len() { if s.clips.items[i].pinned { order.push(i) } }
+    for i in 0..s.clips.items.len() { if !s.clips.items[i].pinned { order.push(i) } }
+    for i in order {
+        let c: view Clip = s.clips.items[i]
+        if !typed.is_empty() && !has_words(c.text, typed) && !has_words(c.from, typed) { continue }
         let link = c.picture.is_empty() && c.files.is_empty() && is_web_or_app_link(c.text) && !c.text.contains(" ") && !c.text.contains("\n")
         let item = if !c.picture.is_empty() {
             Item.simple("clip:${out.len()}", c.text, "", .Clip, .Symbol("photo"), "Paste", .PutPicture { path: c.picture.clone(), paste: true })
@@ -504,11 +557,13 @@ priv fn State.clip_rows(mut s: State) -> Vec<Item> {
             if rgb_from(c.text) is .Some(_) { plain.icon = .Swatch(c.text.trim()) }
             (move plain).also("Save as Snippet", "text.quote", .Enter(.Prompt { ask: .SnippetName, about: c.text.clone() }))
         }
-        item = (move item).also("Forget This", "trash", .ForgetClip(c.key()))
-            .also("Clear All History", "trash.slash", .ClearClips)
+        item = (move item).also(if c.pinned { "Unpin" } else { "Pin to the Top" }, if c.pinned { "pin.slash" } else { "pin" }, .PinClip(c.key()))
+            .also("Forget This", "trash", .ForgetClip(c.key()))
+        if !c.app.is_empty() { item = (move item).also("Never Keep Copies from ${c.from}", "hand.raised", .SkipApp { app: c.app.clone(), name: c.from.clone() }) }
+        item = (move item).also(if any_pinned { "Clear All but Pinned" } else { "Clear All History" }, "trash.slash", .ClearClips)
             .also("Turn Off History", "pause.circle", .KeepClips(false))
         for i in 0..item.actions.len() { if item.actions[i].does is .ClearClips { item.actions[i].confirm = true } }
-        item.accessory = ago(c.at, s.now)
+        item.accessory = if c.pinned { "Pinned" } else { ago(c.at, s.now) }
         item.detail = if !c.picture.is_empty() { "" } else if !c.files.is_empty() { std.text.join(c.files, "\n") } else if c.text.len() > 3000 { "${c.text[0..c.text.floor_char_boundary(3000)]}…" } else { c.text.clone() }
         out.push(move item)
         if out.len() >= 100 { break }
@@ -647,7 +702,9 @@ priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
         .LinkUrl => ("Where should it go?", "Put {query} where the words you type belong", "Next", "link")
         .LinkName => ("What is it called?", s.half_link.clone(), "Save Quicklink", "link")
         .InstallExtension => ("Install an extension", "It is copied to your extensions folder. Nothing runs until you allow it.", "Install", "square.and.arrow.down")
-        .Hotkey => ("Which keys?", "Hold at least one of cmd, opt or ctrl. Now: ${hotkey_label(s.config.hotkey)}", "Use These", "command")
+        .Hotkey => s.keys_wanted("Press the keys that should open Sanguine", hotkey_label(s.config.hotkey))
+        .ItemKey => s.keys_wanted("Press the keys for “${s.title_of(about)}”", if s.keys_of(about).is_empty() { "none" } else { hotkey_label(s.keys_of(about)) })
+        .Rename => ("Rename “${last_part(about)}”", "Its ending, such as .pdf, is part of the name", "Rename", "pencil")
         .SnippetKey => ("What should you type for “$about”?", "Start it with a colon so it never appears by accident", "Save Shortcut", "character.cursor.ibeam")
         .NewExtension => ("Create an extension", "Makes a folder with a small working example and opens it", "Create", "hammer")
     }
@@ -657,6 +714,17 @@ priv fn State.prompt_rows(s: State, ask: Ask, about: str) -> Vec<Item> {
         if item.detail.is_empty() { return [Item.note("prompt", "Copy some text first", "Then come back here to name it", "doc.on.clipboard")] }
     }
     [item]
+}
+
+/// What the shortcut screen says, before and after keys have been pressed.
+priv fn State.keys_wanted(s: State, ask: str, now: str) -> (str, str, str, str) {
+    if hotkey_from(s.query) is .Some(_) { return ("Use ${hotkey_label(s.query)}", "Return saves it. Press others to change your mind.", "Save", "command") }
+    (ask.clone(), "Hold ⌘, ⌥ or ⌃ with another key, or press F1 to F12. Now: $now", "Save", "command")
+}
+
+priv fn State.title_of(s: State, id: str) -> str {
+    for c in s.catalog { if c.id == id { return c.title.clone() } }
+    id.clone()
 }
 
 // ---- changes ----
@@ -689,11 +757,19 @@ pub fn State.reset(mut s: State) {
 priv fn State.hide(mut s: State) {
     s.shown = false
     s.had_focus = false
+    s.picked = Picked {}
     s.reset()
 }
 
 /// Applies one message.
 pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
+    let was = s.recording()
+    s.heed(move msg, mut cmds)
+    // The field gives way to one that hears bare keys and back, and the keyboard has to follow.
+    if s.recording() != was { cmds.focus(FIELD) }
+}
+
+priv fn State.heed(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     match move msg {
         .Typed(text) => {
             if s.mode is .Welcome && !text.is_empty() { s.memory.welcomed = true; s.errands.push(.SaveMemory); s.mode = .Root }
@@ -775,6 +851,8 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
             for c in s.catalog {
                 if c.id != id || c.actions.is_empty() { continue }
                 let first = c.actions[0].clone()
+                // The panel would only be in the way of the app whose selection is wanted.
+                if first.does is .GrabSelection { cmds.focus(FIELD); s.hide(); s.errands.push(.Grab); return }
                 if first.does is .Enter(_) | .RunExt { .. } | .Fill(_) || first.confirm { s.show(mut cmds) }
                 s.act(first)
                 return
@@ -799,6 +877,13 @@ pub fn on(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         .Again => if s.waiting == 0 { s.look_up() }
         .Tick => s.errands.push(.Ring)
         .Quit => s.errands.push(.Quit)
+        .Pressed(keys) => if s.recording() {
+            s.query = move keys
+            s.notice = ""
+            s.tone = .Plain
+            s.refresh()
+        }
+        .Grabbed => { cmds.focus(FIELD); s.errands.push(.TakeGrab) }
         .Expand { at } => {
             let keys = s.triggers()
             if at >= keys.len() { return }
@@ -818,6 +903,21 @@ priv fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.config.online && s.now - s.rates.at > 6 * 3600 && !rates_argv().is_empty() { s.jobs.push(Job { tag: .Rates, argv: rates_argv(), timeout_ms: 20_000 }) }
     if s.config.match_system { s.jobs.push(Job { tag: .Appearance, argv: appearance_argv(), timeout_ms: 2000 }) }
     cmds.focus(FIELD)
+}
+
+/// Shows what can be done with what was selected, or says that nothing was.
+pub fn State.pick_up(mut s: State, move picked: Picked) {
+    s.errands.push(.Show)
+    if picked.is_empty() {
+        s.reset()
+        s.say("Nothing is selected. Select words in an app, or files in Finder, and try again.", .Bad)
+        return
+    }
+    s.notice = ""
+    s.tone = .Plain
+    s.go(.Selection, "")
+    s.picked = move picked
+    s.refresh()
 }
 
 /// Everything worth watching for while someone types elsewhere. Short ones would go off by accident.
@@ -898,7 +998,7 @@ priv fn State.act(mut s: State, move a: Action) {
         .Set(name) => s.change_setting(name)
         .Welcomed => { s.memory.welcomed = true; s.errands.push(.SaveMemory); s.reset() }
         .Enter(mode) => {
-            let carry = if mode is .Files && s.mode is .Root && item is .Some(i) && i.id == "ask:files" { s.query.clone() } else { "" }
+            let carry = if mode is .Files && s.mode is .Root && item is .Some(i) && i.id == "ask:files" { s.query.clone() } else if item is .Some(i) && i.id == "ask:inside" { s.query.clone() } else if mode is .Prompt { ask, about } && ask is .Rename { last_part(about) } else { "" }
             s.go(mode.clone(), carry)
             if mode is .Prompt { ask, about } && ask is .SnippetName && about.is_empty() { s.errands.push(.ReadClipboard) }
             s.reopen()
@@ -933,7 +1033,20 @@ priv fn State.act(mut s: State, move a: Action) {
         }
         .TogglePin(id) => { s.memory.toggle_pin(id); s.errands.push(.SaveMemory); s.refresh() }
         .ForgetClip(text) => { s.clips.forget(text); s.errands.push(.SaveClips); s.refresh() }
-        .ClearClips => { s.clips = Clips {}; s.errands.push(.SaveClips); s.refresh(); s.say("Clipboard history cleared.", .Good) }
+        .PinClip(key) => { s.clips.toggle_pin(key); s.errands.push(.SaveClips); s.refresh() }
+        .SkipApp { app, name } => {
+            s.config.clip_skip.insert(app.clone(), name.clone())
+            s.errands.push(.SaveConfig)
+            s.refresh()
+            s.say("Copies from $name won't be kept from now on. Settings can undo this.", .Good)
+        }
+        .KeepApp(app) => {
+            let _ = s.config.clip_skip.remove(app)
+            s.errands.push(.SaveConfig)
+            s.refresh()
+            s.say("Copies from it are kept again.", .Good)
+        }
+        .ClearClips => { s.clips.clear(); s.errands.push(.SaveClips); s.refresh(); s.say(if s.clips.items.is_empty() { "Clipboard history cleared." } else { "Cleared. What you pinned is still here." }, .Good) }
         .KeepClips(keep) => {
             s.memory.keep_clips = keep
             s.errands.push(.SaveMemory)
@@ -943,6 +1056,12 @@ priv fn State.act(mut s: State, move a: Action) {
         }
         .RemoveSnippet(name) => { s.snippets.items.retain { x => x.name != name }; s.errands.push(.SaveSnippets); s.rebuild(); s.refresh() }
         .RemoveAlias(word) => { let _ = s.config.aliases.remove(word); s.errands.push(.SaveConfig); s.refresh(); s.say("Alias forgotten.", .Good) }
+        .RemoveKey(id) => { s.config.hotkeys.retain({ _, target => target != id }); s.errands.push(.SaveConfig); s.refresh(); s.say("Shortcut forgotten.", .Good) }
+        .GrabSelection => { s.hide(); s.errands.push(.Grab) }
+        .Trash(paths) => {
+            s.jobs.push(Job { tag: .Moved { gone: paths.clone(), now: "" }, argv: trash_argv(paths), timeout_ms: 60_000 })
+            s.waiting += 1
+        }
         .Fill(text) => {
             if text.starts_with("alias:") {
                 let rest = text[6..text.len()].clone()
@@ -1027,8 +1146,26 @@ priv fn State.take_answer(mut s: State) {
             s.refresh()
             s.say("Snippet saved.", .Good)
         }
+        .Rename => {
+            let old = last_part(about)
+            if !name_problem(typed).is_empty() { s.say(name_problem(typed), .Bad); return }
+            if typed == old { s.say("That is its name already.", .Plain); return }
+            let to = beside(about, typed)
+            s.jobs.push(Job { tag: .Moved { gone: [about.clone()], now: to.clone() }, argv: rename_argv(about, to) })
+            s.waiting += 1
+        }
+        .ItemKey => {
+            if !s.keys_are_free(typed, about) { return }
+            let gone = about.clone()
+            s.config.hotkeys.retain({ _, target => target != gone })
+            s.config.hotkeys.insert(typed.lower(), about.clone())
+            s.errands.push(.SaveConfig)
+            let title = s.title_of(about)
+            s.reset()
+            s.say("${hotkey_label(typed)} is “$title” in any app now.", .Good)
+        }
         .Hotkey => {
-            if hotkey_from(typed) is .None { s.say("That isn't a shortcut I know. Try opt+space or cmd+shift+k.", .Bad); return }
+            if !s.keys_are_free(typed, "") { return }
             s.config.hotkey = typed.lower()
             s.errands.push(.SaveConfig)
             s.go(.Settings, "")
@@ -1080,6 +1217,16 @@ priv fn State.take_answer(mut s: State) {
             s.errands.push(.Scaffold(typed.clone()))
         }
     }
+}
+
+/// Whether keys can be given to an item, or to Sanguine itself when `id` is empty. Says why not.
+priv fn State.keys_are_free(mut s: State, typed: str, id: str) -> bool {
+    let wanted = hotkey_from(typed) ?? { s.say("Hold ⌘, ⌥ or ⌃ and press another key, or press F1 to F12.", .Bad); return false }
+    if !id.is_empty() && hotkey_from(s.config.hotkey) == .Some(wanted) { s.say("${hotkey_label(typed)} opens Sanguine itself. Choose others.", .Bad); return false }
+    for (keys, target) in s.config.hotkeys.entries() {
+        if target != id && hotkey_from(keys) == .Some(wanted) { s.say("${hotkey_label(typed)} is “${s.title_of(target)}” already. Choose others.", .Bad); return false }
+    }
+    true
 }
 
 // ---- asking other programs ----
@@ -1196,7 +1343,7 @@ pub fn State.take(mut s: State, move d: Done) {
             let keep = if s.selected() is .Some(i) { i.id.clone() } else { "" }
             let rows = feature_read(id, d.out, s.facts())
             if rows.is_empty() && !d.ok { rows.push(Item.note("note:none", if d.timed_out { "That took too long" } else { "That didn't work" }, if d.timed_out { "Try again in a moment" } else { s.explain(d.err) }, "exclamationmark.triangle")) }
-            if d.ok && !id.starts_with("password") && !id.starts_with("translate") { s.remembered.insert("tool:$id", rows.clone()) }
+            if d.ok && id != INSIDE && !id.starts_with("password") && !id.starts_with("translate") { s.remembered.insert("tool:$id", rows.clone()) }
             s.found = move rows
             s.refresh()
             // A list that refreshes by itself keeps the row someone was on.
@@ -1210,6 +1357,23 @@ pub fn State.take(mut s: State, move d: Done) {
                 if !s.shown { s.errands.push(.Show) }
                 s.say("$what didn't work. ${s.explain(d.err)}", .Bad)
             }
+        }
+        .Moved { gone, now } => {
+            if !d.ok { if !s.shown { s.errands.push(.Show) }; s.say(if d.timed_out { "That took too long. Look in Finder to see whether it happened." } else { "That didn't work. ${s.explain(d.err)}" }, .Bad); return }
+            if !now.is_empty() {
+                if s.mode is .Prompt { ask, .. } && ask is .Rename { s.go(.Files, last_part(now)); s.found = file_items(now, s.paths.home) }
+                s.refresh()
+                s.say("Renamed to ${last_part(now)}.", .Good)
+                return
+            }
+            if s.mode is .Selection { s.picked = Picked {}; s.reset() }
+            s.found.retain { x => !gone.any({ p => x.id == "file:$p" }) }
+            s.refresh()
+            s.say(if gone.len() == 1 { "Moved to the Trash. Finder can put it back." } else { "Moved ${gone.len()} files to the Trash. Finder can put them back." }, .Good)
+        }
+        .Picked => {
+            if !d.ok { s.errands.push(.Show); s.say("Couldn't ask Finder what is selected. ${s.explain(d.err)}", .Bad); return }
+            s.pick_up(Picked { files: picked_files(d.out) })
         }
         .Rates => if d.ok && rates_read(d.out, s.now) is .Some(r) {
             s.rates = r
@@ -1236,7 +1400,8 @@ pub fn State.wants_preview(s: State) -> str {
     if !s.shown && !s.picture { return "" }
     let item = s.rows.get_cloned(s.at) ?? { return "" }
     match s.mode {
-        .Files => if item.icon is .File(path) { path.clone() } else { "" }
+        .Files | .Tool { .. } => if s.lists_files() && item.icon is .File(path) { path.clone() } else { "" }
+        .Selection => if s.picked.files.len() == 1 { s.picked.files[0].clone() } else { "" }
         .Clips => if item.actions.is_empty() { "" } else if item.actions[0].does is .PutPicture { path, .. } { path.clone() } else if item.icon is .File(path) { path.clone() } else { "" }
         _ => ""
     }
@@ -1246,42 +1411,6 @@ priv fn read_done(d: Done) -> Result<Reply, ExtError> {
     if d.timed_out { return .Err(.Said { message: "It took too long to answer, so it was stopped." }) }
     if !d.ok { return .Err(.Said { message: "It stopped with an error. ${complaint(d.err)}" }) }
     try read_reply(d.out)
-}
-
-/// Turns the paths Spotlight lists into rows.
-pub fn file_items(out: str, home: str) -> Vec<Item> {
-    let rows: Vec<Item> = []
-    for l in out.lines() {
-        if !l.starts_with("/") { continue }
-        let path = l.clone()
-        let slash: u64 = 0
-        for i in 0..path.len() { if path.byte(i) == '/' { slash = i } }
-        let folder = folder_shown(path[0..slash].clone(), home)
-        rows.push(Item.simple("file:$path", path[slash + 1..path.len()].clone(), folder, .File, .File(path.clone()), "Open", .Open(path.clone()))
-            .also("Show in Finder", "folder", .Reveal(path.clone()))
-            .also("Copy Path", "doc.on.doc", .Copy(path.clone())))
-    }
-    rows
-}
-
-/// A folder the way Finder names it. In iCloud Drive each app's own folder goes by the app's name:
-/// `iCloud~com~apple~Pages/Documents` is Pages.
-priv fn folder_shown(folder: str, home: str) -> str {
-    let cloud = "$home/Library/Mobile Documents/"
-    if folder.starts_with(cloud) {
-        let inside = folder[cloud.len()..folder.len()].clone()
-        let cut = (try inside.find("/")).ok() ?? inside.len()
-        let owner = inside[0..cut].clone()
-        let rest = inside[cut..inside.len()].clone()
-        if owner == "com~apple~CloudDocs" { return "iCloud Drive$rest" }
-        if rest == "/Documents" || rest.starts_with("/Documents/") {
-            let parts = owner.split("~")
-            let app = parts[parts.len() - 1].clone()
-            if !app.is_empty() && app.byte(0) < 128 { app = "${app[0..1].upper()}${app[1..app.len()]}" }
-            return "iCloud Drive/$app${rest[10..rest.len()]}"
-        }
-    }
-    if folder == home || folder.starts_with("$home/") { "~${folder[home.len()..folder.len()]}" } else { folder.clone() }
 }
 
 priv fn letters_in(text: str) -> u64 {

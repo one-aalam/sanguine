@@ -51,7 +51,7 @@ pub fn State.setting_rows(s: State) -> Vec<Item> {
     for t in s.themes { if t.id == (if s.dark || !c.match_system { c.dark_theme } else { c.light_theme }) { theme.accessory = t.name.clone() } }
     let web = Item.simple("set:web_search", "Web Search", "Where words go when nothing else fits", .Setting, .Symbol("globe"), "Next", .Set("web_search"))
     web.accessory = engine_name(c.web_search)
-    [
+    let out: Vec<Item> = [
         hotkey
         theme
         switch("match_system", "Follow Light and Dark", "Uses a light theme by day and a dark one by night", "circle.lefthalf.filled", c.match_system)
@@ -63,8 +63,14 @@ pub fn State.setting_rows(s: State) -> Vec<Item> {
         switch("menu_bar", "Menu Bar Icon", "A small drop, with a way to quit", "menubar.rectangle", c.menu_bar)
         switch("timer_pill", "Countdown at the Top", "Shows a running timer under the notch or menu bar", "timer", c.timer_pill)
         switch("icloud", "Share Settings Between Macs", "Keeps settings, snippets and themes in iCloud Drive", "icloud", !s.paths.shared.is_empty())
-        Item.simple("set:file", "Open the Settings File", "For quicklinks, aliases and more shortcuts", .Setting, .Symbol("doc.text"), "Open", .Set("file"))
     ]
+    c.clip_skip.for_each { app, name =>
+        let item = Item.simple("set:skip:$app", "Copies from $name", "Never kept in Clipboard History", .Setting, .Symbol("hand.raised"), "Keep Them Again", .KeepApp(app.clone()))
+        item.accessory = "Not kept"
+        out.push(move item)
+    }
+    out.push(Item.simple("set:file", "Open the Settings File", "For quicklinks, aliases and more", .Setting, .Symbol("doc.text"), "Open", .Set("file")))
+    out
 }
 
 /// The first screen anyone sees, once. Each row is worth doing, and none has to be done.

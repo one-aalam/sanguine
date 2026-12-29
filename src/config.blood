@@ -40,6 +40,8 @@ pub struct Config {
     pub timer_pill: bool = true,
     /// How many copied texts to keep.
     pub clip_limit: u64 = 200,
+    /// Apps whose copied things are never kept, by bundle id, with their names.
+    pub clip_skip: Map<str, str> = Map.new<str, str>(),
 }
 
 pub fn default_links() -> Vec<Link> {
@@ -179,7 +181,31 @@ pub struct Clip {
     /// Where a copied picture is kept.
     pub picture: str = "",
     pub files: Vec<str> = [],
+    /// Stays at the top, and outlives the limit and clearing.
+    pub pinned: bool = false,
+    /// The app it was copied in: its name and its bundle id.
+    pub from: str = "",
+    pub app: str = "",
 }
+
+/// Lets the oldest go, but nothing that is pinned.
+priv fn Clips.trim(mut c: Clips, limit: u64) {
+    let loose: u64 = 0
+    let kept: Vec<Clip> = []
+    for one in c.items {
+        if !one.pinned { loose += 1 }
+        if one.pinned || loose <= limit { kept.push(one.clone()) }
+    }
+    if kept.len() < c.items.len() { c.items = move kept }
+}
+
+/// Pins one, or lets it go.
+pub fn Clips.toggle_pin(mut c: Clips, key: str) {
+    for i in 0..c.items.len() { if c.items[i].key() == key { c.items[i].pinned = !c.items[i].pinned } }
+}
+
+/// Forgets everything that isn't pinned.
+pub fn Clips.clear(mut c: Clips) { c.items.retain { one => one.pinned } }
 
 /// What makes one copied thing the same as another.
 pub fn Clip.key(c: Clip) -> str {
@@ -189,18 +215,22 @@ pub fn Clip.key(c: Clip) -> str {
 /// Adds a picture or files at the top. Returns the pictures that fell off the end, to be deleted.
 pub fn Clips.add_media(mut c: Clips, move clip: Clip, limit: u64) -> Vec<str> {
     let key = clip.key()
+    if c.items.any({ one => one.pinned && one.key() == key }) { clip.pinned = true }
     c.items.retain { one => one.key() != key }
     let _ = try c.items.insert(0, move clip)
     let gone: Vec<str> = []
     let pictures: u64 = 0
+    let loose: u64 = 0
     for i in 0..c.items.len() {
+        if c.items[i].pinned { continue }
+        loose += 1
         if c.items[i].picture.is_empty() { continue }
         pictures += 1
         // Pictures are large, so fewer are kept.
-        if i >= limit || pictures > MAX_PICTURES { gone.push(c.items[i].picture.clone()) }
+        if loose > limit || pictures > MAX_PICTURES { gone.push(c.items[i].picture.clone()) }
     }
-    c.items.retain { one => one.picture.is_empty() || !gone.contains(one.picture) }
-    if c.items.len() > limit { c.items.truncate(limit) }
+    c.items.retain { one => one.picture.is_empty() || one.pinned || !gone.contains(one.picture) }
+    c.trim(limit)
     gone
 }
 
@@ -213,9 +243,10 @@ pub const CLIP_MAX_BYTES: u64 = 100_000
 pub fn Clips.add(mut c: Clips, text: str, now: i64, limit: u64) -> bool {
     if text.trim().is_empty() || text.len() > CLIP_MAX_BYTES { return false }
     if c.items.get_view(0) is .Some(top) && top.text == text { return false }
-    c.items.retain { one => one.text != text }
-    let _ = try c.items.insert(0, Clip { text: text.clone(), at: now })
-    if c.items.len() > limit { c.items.truncate(limit) }
+    let pinned = c.items.any({ one => one.pinned && one.key() == text })
+    c.items.retain { one => one.key() != text }
+    let _ = try c.items.insert(0, Clip { text: text.clone(), at: now, pinned })
+    c.trim(limit)
     true
 }
 

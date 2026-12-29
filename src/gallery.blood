@@ -105,6 +105,19 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
                 let _ = s.clips.add_media(sanguine.Clip { text: "Picture, 1600 × 900", at: s.now, picture: "/p.png" }, 50)
                 s.refresh()
             }
+            if name == "clips-pinned" {
+                s.clips.toggle_pin("+44 20 7946 0958")
+                for i in 0..s.clips.items.len() { s.clips.items[i].from = "Safari"; s.clips.items[i].app = "com.apple.Safari" }
+                s.refresh()
+            }
+            if name == "files" || name == "inside" {
+                let tag = if name == "files" { sanguine.Tag.Files { turn: s.turn } } else { sanguine.Tag.Tool { id: sanguine.INSIDE, turn: s.turn } }
+                s.take(sanguine.Done { tag, ok: true, out: "/Users/you/Documents/Site plan.pdf\n/Users/you/Library/CloudStorage/Dropbox/Work/Plan B.pages\n/Users/you/Library/Mobile Documents/com~apple~CloudDocs/plans.txt\n" })
+                if name == "files" { tell(mut s, [.Actions]) }
+            }
+            if name == "selected" { s.pick_up(sanguine.Picked { text: "Meet at the ghat at six.\nBring the blue umbrella." }) }
+            if name == "selected-files" { s.pick_up(sanguine.Picked { files: ["/Users/you/Contract.pdf", "/Users/you/Site plan.png"] }) }
+            if name == "selected-none" { s.pick_up(sanguine.Picked {}) }
             if name.starts_with("busy") { s.waiting = 1 }
             if name.starts_with("theme-") { s.config.match_system = false; s.config.dark_theme = name[6..name.len()].clone() }
             if !shoot(mut s, std.path.join(to, "$name.png")) { failed += 1; std.sys.Stdio.eprintln("no picture of $name") }
@@ -152,6 +165,14 @@ priv fn scenes() -> Vec<(str, Vec<sanguine.Msg>)> {
         ("extensions-advice", [.Typed("extensions"), .Choose { other: false }, .Move(1)])
         ("needs", [.Typed("listening"), .Choose { other: false }])
         ("busy", [.Typed("find files"), .Choose { other: false }, .Typed("invoice")])
+        ("files", [.Typed("find files"), .Choose { other: false }, .Typed("plan")])
+        ("inside", [.Typed("search inside files"), .Choose { other: false }, .Typed("umbrella")])
+        ("clips-pinned", [.Typed("clipboard hist"), .Choose { other: false }])
+        ("keys", [.Settings, .Choose { other: false }])
+        ("keys-pressed", [.Settings, .Choose { other: false }, .Pressed("opt+cmd+k")])
+        ("selected", [])
+        ("selected-files", [])
+        ("selected-none", [])
         ("nothing", [.Typed("snippets"), .Choose { other: false }, .Typed("zzz")])
     ]
     for id in ["ivory", "nocturne", "moss", "graphite", "marigold", "sky", "paper"] { out.push(("theme-$id", [.Typed("s")])) }

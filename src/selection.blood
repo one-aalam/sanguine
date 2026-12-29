@@ -1,0 +1,111 @@
+/// What can be done with whatever is selected in the app behind: words, or files in Finder.
+/// It is read when someone asks, held while the panel is open, and never saved.
+namespace sanguine
+
+@derive(Eq, Show)
+pub struct Picked { pub text: str = "", pub files: Vec<str> = [] }
+
+pub fn Picked.is_empty(p: Picked) -> bool { p.text.trim().is_empty() && p.files.is_empty() }
+
+/// The most text that is worked with. Cutting a longer one short would lose words on pasting back.
+pub const PICKED_MOST: u64 = 100_000
+
+/// The files selected in Finder, one path to a line.
+pub fn picked_argv() -> Vec<str> { ["/usr/bin/osascript", "-e", "set said to \"\"\ntell application \"Finder\" to set picked to selection as alias list\nrepeat with f in picked\nset said to said & POSIX path of f & linefeed\nend repeat\nreturn said"] }
+
+pub fn picked_files(out: str) -> Vec<str> {
+    let files: Vec<str> = []
+    for l in out.lines() {
+        if !l.starts_with("/") || l.len() < 2 { continue }
+        // Folders arrive with a slash at the end.
+        files.push(if l.ends_with("/") { l[0..l.len() - 1].clone() } else { l.clone() })
+    }
+    files
+}
+
+pub fn selection_rows(p: Picked, c: Config) -> Vec<Item> {
+    if !p.files.is_empty() { return picked_file_rows(p.files) }
+    picked_text_rows(p.text, c)
+}
+
+priv fn picked_row(name: str, title: str, icon: str, verb: str, move does: Do) -> Item {
+    Item.simple("pick:$name", title, "", .Command, .Symbol(icon.clone()), verb, move does)
+}
+
+priv fn picked_file_rows(files: Vec<str>) -> Vec<Item> {
+    let one = files.len() == 1
+    let open: Vec<str> = ["/usr/bin/open", "--"]
+    let names: Vec<str> = []
+    for f in files { open.push(f.clone()); names.push(last_part(f)) }
+    let many = "${files.len()} files"
+    let out: Vec<Item> = [
+        picked_row("path", if one { "Copy Its Path" } else { "Copy Their Paths" }, "text.alignleft", "Copy", .Copy(std.text.join(files, "\n")))
+        picked_row("name", if one { "Copy Its Name" } else { "Copy Their Names" }, "textformat", "Copy", .Copy(std.text.join(names, "\n")))
+        picked_row("copy", if one { "Copy File" } else { "Copy $many" }, "doc.on.doc", "Copy", .PutFiles { paths: files.clone(), paste: false })
+        picked_row("open", if one { "Open" } else { "Open $many" }, "arrow.up.right", "Open", .Run { argv: move open, said: "", again: false })
+    ]
+    if one { out.push(picked_row("rename", "Rename", "pencil", "Rename", .Enter(.Prompt { ask: .Rename, about: files[0].clone() }))) }
+    let trash = picked_row("trash", if one { "Move to Trash" } else { "Move $many to Trash" }, "trash", if one { "Move to Trash" } else { "Move $many to Trash" }, .Trash(files.clone()))
+    trash.actions[0].confirm = true
+    out.push(move trash)
+    for i in 0..out.len() { out[i].detail = std.text.join(files, "\n") }
+    out
+}
+
+priv fn picked_text_rows(text: str, c: Config) -> Vec<Item> {
+    let said = text.trim()
+    let line = one_line(said)
+    let short = said.len() <= 120 && !said.contains("\n")
+    let out: Vec<Item> = []
+    if short && answer(said) is .Some(a) { out.push(picked_row("answer", "= ${a.shown}", "equal", "Copy Answer", .Copy(a.plain.clone())).also("Put It in Place", "doc.on.clipboard", .Paste(a.plain.clone()))) }
+    if short && is_web_address(said) { out.push(picked_row("open", "Open This Address", "safari", "Open", .Url(if said.contains("://") { said.clone() } else { "https://$said" }))) }
+    if said.len() <= 1000 { out.push(picked_row("web", "Search the Web", "globe", "Search", .Url(fill_address(c.web_search, line)))) }
+    out.push(picked_row("snippet", "Save as Snippet", "text.quote", "Name It", .Enter(.Prompt { ask: .SnippetName, about: text.clone() })))
+    let forms: Vec<(str, str, str, str)> = [
+        ("upper", "Make It UPPER CASE", "textformat.size.larger", text.upper())
+        ("lower", "Make It lower case", "textformat.size.smaller", text.lower())
+        ("title", "Make It Title Case", "textformat", title_case(text))
+        ("tidy", "Join Its Lines into One", "text.append", joined(text))
+    ]
+    for (name, title, icon, now) in forms {
+        if now != text { out.push(picked_row(name, title, icon, "Replace", .Paste(now.clone())).also("Copy", "doc.on.doc", .Copy(now.clone()))) }
+    }
+    let count = counted(text)
+    out.push(picked_row("count", count, "number", "Copy", .Copy(count.clone())))
+    if said.len() <= 1000 {
+        for l in c.links { if l.url.contains("{query}") { out.push(Item.simple("pick:link:${l.name}", l.name, "", .Link, icon_from(l.icon, "link"), "Search", .Url(l.address(line)))) } }
+    }
+    for i in 0..out.len() { out[i].detail = if text.len() > 3000 { "${text[0..text.floor_char_boundary(3000)]}…" } else { text.clone() } }
+    out
+}
+
+/// Each word with a capital first and the rest small. Marks and line ends stay as they are.
+pub fn title_case(text: str) -> str {
+    let out: str = ""
+    let inside = false
+    for c in text.lower().chars() {
+        let gap = c == ' ' || c == '\n' || c == '\t' || c == '\r' || c == '-' || c == '(' || c == '"' || c == '“' || c == '/'
+        if gap || inside { out.push_char(c) } else {
+            let one: str = ""
+            one.push_char(c)
+            out.push(one.upper())
+        }
+        inside = !gap
+    }
+    out
+}
+
+/// Every run of spaces and line ends becomes one space.
+priv fn joined(text: str) -> str {
+    let words: Vec<str> = []
+    for w in text.replace("\n", " ").replace("\r", " ").replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+    std.text.join(words, " ")
+}
+
+priv fn counted(text: str) -> str {
+    let words: u64 = 0
+    for w in joined(text).split(" ") { if !w.is_empty() { words += 1 } }
+    let letters: u64 = 0
+    for _ in text.chars() { letters += 1 }
+    "$words ${if words == 1 { "word" } else { "words" }}, $letters ${if letters == 1 { "character" } else { "characters" }}"
+}

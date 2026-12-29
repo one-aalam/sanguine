@@ -14,6 +14,10 @@ pub enum Tag {
     Tool { id: str, turn: u64 },
     /// A program one of those rows started.
     Ran { what: str, said: str, again: bool },
+    /// Files that went to the Trash, or got the name at the end of `now`.
+    Moved { gone: Vec<str>, now: str },
+    /// The files selected in Finder.
+    Picked,
     /// A picture of a file, for the reading pane.
     Preview { path: str, folder: str },
     Rates,

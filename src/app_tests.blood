@@ -577,3 +577,182 @@ test "copied text is found without its accents, and with them" {
         assert s.rows.len() == many && s.rows[0].kind is .Clip
     }
 }
+
+priv fn at_row(mut s: State, id: str) { s.at = s.rows.find_index({ r => r.id == id }) ?? 99 }
+priv fn does_named(s: State, title: str) -> u64 { s.actions().find_index({ a => a.title == title }) ?? 99 }
+
+test "keys are chosen by pressing them, for Sanguine and for anything in the list" {
+    let s = fresh()
+    send(mut s, [.Typed("saf")])
+    let at = does_named(s, "Give It a Shortcut")
+    send(mut s, [.ChooseAction(at)])
+    assert s.recording()
+    assert s.rows[0].title == "Press the keys for “Safari”"
+    send(mut s, [.Pressed("opt+space"), choose()])
+    assert s.tone is .Bad && s.notice.contains("Sanguine itself")
+    send(mut s, [.Pressed("opt+cmd+s")])
+    assert s.rows[0].title == "Use ⌥⌘S"
+    send(mut s, [choose()])
+    assert !s.recording()
+    assert s.config.hotkeys.lookup("opt+cmd+s") == .Some("app:/Applications/Safari.app")
+    assert s.errands.contains(.SaveConfig)
+    // The row shows it from now on, and it can't be given away twice.
+    send(mut s, [.Typed("saf")])
+    assert s.rows[0].accessory == "⌥⌘S"
+    send(mut s, [.Typed("notes")])
+    let again = does_named(s, "Give It a Shortcut")
+    send(mut s, [.ChooseAction(again), .Pressed("cmd+opt+s"), choose()])
+    assert s.tone is .Bad && s.notice.contains("“Safari” already")
+    send(mut s, [.Escape, .Escape, .Typed("saf")])
+    let forget = does_named(s, "Forget ⌥⌘S")
+    send(mut s, [.ChooseAction(forget)])
+    assert s.config.hotkeys.is_empty()
+}
+
+test "a pressed key arrives with what was held, and plain typing isn't a shortcut" {
+    assert keys_pressed(.Char { ch: 'k' }, ui.Mods { cmd: true, shift: true }) == .Some("shift+cmd+k")
+    assert keys_pressed(.Space, ui.Mods { opt: true }) == .Some("opt+space")
+    assert keys_pressed(.F { n: 5 }, ui.Mods {}) == .Some("f5")
+    assert keys_pressed(.Char { ch: 'k' }, ui.Mods {}) is .None
+    assert keys_pressed(.Enter, ui.Mods {}) is .None
+}
+
+test "the shortcut screen hears the keys themselves" {
+    let s = fresh()
+    let w = ui.Scene.open<Msg>(1024, PANEL_W, PANEL_H)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let cmds = ui.Cmds.new<Msg>()
+    s.shown = false
+    on(mut s, .Settings, mut cmds)
+    s.shown = true
+    w.input_with(mut s, .Focus { id: FIELD }, draw, { mut st, move msg, move cmds => on(mut st, move msg, mut cmds); cmds })
+    w.input_with(mut s, .Key { key: .Enter }, draw, { mut st, move msg, move cmds => on(mut st, move msg, mut cmds); cmds })
+    assert s.recording()
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == FIELD
+    w.input_with(mut s, .Key { key: .Char { ch: 'k' }, mods: ui.Mods { opt: true, cmd: true } }, draw, { mut st, move msg, move cmds => on(mut st, move msg, mut cmds); cmds })
+    assert s.query == "opt+cmd+k"
+    w.input_with(mut s, .Key { key: .Enter }, draw, { mut st, move msg, move cmds => on(mut st, move msg, mut cmds); cmds })
+    assert s.config.hotkey == "opt+cmd+k"
+    // Back in the list, the keyboard is with the search field again.
+    w.invalidate()
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.focused() == FIELD
+}
+
+test "what is selected is asked for with the panel out of the way, then shown" {
+    let s = fresh()
+    send(mut s, [.Typed("use what's selected")])
+    assert top_title(s) == "Use What's Selected"
+    send(mut s, [choose()])
+    assert !s.shown && s.errands.contains(.Grab)
+    send(mut s, [.Grabbed])
+    assert s.errands.contains(.TakeGrab)
+    s.errands = []
+    s.pick_up(Picked { text: "hello there" })
+    assert s.errands.contains(.Show) && s.mode is .Selection
+    at_row(mut s, "pick:upper")
+    s.shown = true
+    send(mut s, [choose()])
+    assert s.errands.contains(.Insert { text: "HELLO THERE", erase: 0 })
+    // Gone with the panel, and in no file.
+    assert s.picked.is_empty()
+    assert !std.json.encode(s.memory).contains("hello there")
+    s.pick_up(Picked {})
+    assert s.mode is .Root && s.tone is .Bad
+}
+
+test "a shortcut for the selection doesn't open the panel first" {
+    let s = fresh()
+    s.config.hotkeys.insert("cmd+shift+space", "command:selection")
+    s.shown = false
+    send(mut s, [.Shortcut(0)])
+    assert !s.shown && s.errands == [Errand.Grab]
+    s.take(Done { tag: .Picked, ok: true, out: "/x/a.txt\n" })
+    assert s.mode is .Selection && s.wants_preview() == ""
+    s.shown = true
+    assert s.wants_preview() == "/x/a.txt"
+}
+
+test "a found file can be renamed or put in the Trash, and the list keeps up" {
+    let s = fresh()
+    send(mut s, [.Typed("find files"), choose(), .Typed("plan")])
+    s.take(Done { tag: .Files { turn: s.turn }, ok: true, out: "/home/ada/plan.txt\n/home/ada/plan b.txt\n" })
+    assert s.rows.len() == 3 && s.rows[2].id == "ask:inside"
+    let trash = does_named(s, "Move to Trash")
+    s.jobs = []
+    send(mut s, [.ChooseAction(trash)])
+    assert s.jobs.is_empty()
+    send(mut s, [.ChooseAction(trash)])
+    s.take(Done { tag: s.jobs[0].tag.clone(), ok: true })
+    assert s.rows[0].title == "plan b.txt"
+    let rename = does_named(s, "Rename")
+    send(mut s, [.ChooseAction(rename)])
+    assert s.query == "plan b.txt"
+    s.jobs = []
+    send(mut s, [.Typed("a/b"), choose()])
+    assert s.jobs.is_empty() && s.tone is .Bad
+    send(mut s, [.Typed("Plan C.txt"), choose()])
+    s.take(Done { tag: s.jobs[0].tag.clone(), ok: true })
+    assert s.mode is .Files && s.rows[0].title == "Plan C.txt" && s.rows[0].subtitle == "~"
+    assert s.waiting == 0
+}
+
+test "words that aren't in a name can be looked for inside files" {
+    let s = fresh()
+    send(mut s, [.Typed("find files"), choose(), .Typed("umbrella")])
+    s.take(Done { tag: .Files { turn: s.turn }, ok: true })
+    at_row(mut s, "ask:inside")
+    s.jobs = []
+    send(mut s, [choose()])
+    assert s.query == "umbrella" && s.place() == "Inside Files"
+    s.take(Done { tag: s.jobs[0].tag.clone(), ok: true, out: "/home/ada/letter.txt\n" })
+    assert top_title(s) == "letter.txt"
+    assert s.wants_preview() == "/home/ada/letter.txt"
+    // Private words and names aren't held on to for the next time.
+    assert s.remembered.is_empty()
+}
+
+test "something pinned stays on top, through the limit and through clearing" {
+    let s = fresh()
+    s.memory.keep_clips = true
+    let _ = s.clips.add("address", NOW, 3)
+    s.clips.toggle_pin("address")
+    for t in ["a", "b", "c", "d"] { let _ = s.clips.add(t, NOW, 3) }
+    assert s.clips.items.len() == 4
+    send(mut s, [.Typed("clipboard history"), choose()])
+    assert top_title(s) == "address" && s.rows[0].accessory == "Pinned"
+    let _ = s.clips.add("address", NOW, 3)
+    assert s.clips.items[0].pinned
+    let clear = does_named(s, "Clear All but Pinned")
+    send(mut s, [.ChooseAction(clear), .ChooseAction(clear)])
+    assert s.clips.items.len() == 1
+    send(mut s, [.Escape, .Escape, .Typed("clipboard history"), choose()])
+    let off = does_named(s, "Turn Off History")
+    send(mut s, [.ChooseAction(off)])
+    assert s.clips.items.is_empty()
+}
+
+test "copies from one app can be left out, and let in again from Settings" {
+    let s = fresh()
+    s.memory.keep_clips = true
+    let _ = s.clips.add("hush", NOW, 9)
+    s.clips.items[0].app = "com.example.bank"
+    s.clips.items[0].from = "Bank"
+    send(mut s, [.Typed("clipboard history"), choose()])
+    let skip = does_named(s, "Never Keep Copies from Bank")
+    send(mut s, [.ChooseAction(skip)])
+    assert s.config.clip_skip.lookup("com.example.bank") == .Some("Bank")
+    send(mut s, [.Settings])
+    at_row(mut s, "set:skip:com.example.bank")
+    assert top_title(s) == "Copies from Bank"
+    send(mut s, [choose()])
+    assert s.config.clip_skip.is_empty()
+}
+
+test "a clipboard file from an earlier version is read whole" {
+    let old = std.json.decode<Clips>("{\"version\":1,\"items\":[{\"text\":\"a\",\"at\":5}]}")?
+    assert old.items.len() == 1 && !old.items[0].pinned && old.items[0].from == ""
+}

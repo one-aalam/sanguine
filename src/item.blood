@@ -53,13 +53,15 @@ pub enum Mode {
     Ext { ext: str, command: str },
     /// A built in list made by a program; see `tool.blood`.
     Tool { id: str },
+    /// What was selected in the app behind, and what can be done with it.
+    Selection,
     /// Asking for one line of text. `ask` says what it is for, `about` what it concerns.
     Prompt { ask: Ask, about: str },
 }
 
 /// What a one-line question is for.
 @derive(Copy, Eq, Show)
-pub enum Ask { Alias, SnippetName, LinkUrl, LinkName, InstallExtension, NewExtension, Hotkey, SnippetKey }
+pub enum Ask { Alias, SnippetName, LinkUrl, LinkName, InstallExtension, NewExtension, Hotkey, SnippetKey, ItemKey, Rename }
 
 /// Everything choosing something can do. The main loop carries these out; the rules only name them.
 @derive(Eq, Show)
@@ -96,10 +98,21 @@ pub enum Do {
     Set(str),
     Welcomed,
     ForgetClip(str),
+    /// Keeps one copied thing at the top until it is let go, or lets it go.
+    PinClip(str),
+    /// Stops keeping what is copied in one app, by its bundle id, or starts again.
+    SkipApp { app: str, name: str },
+    KeepApp(str),
     KeepClips(bool),
     ClearClips,
     RemoveSnippet(str),
     RemoveAlias(str),
+    /// Takes away the system-wide keys of an item, by the item's id.
+    RemoveKey(str),
+    /// Looks at what is selected in the app behind.
+    GrabSelection,
+    /// Moves files to the Trash, where they can be put back from.
+    Trash(Vec<str>),
     /// Commits the one-line question on screen.
     Answer,
     Fill(str),

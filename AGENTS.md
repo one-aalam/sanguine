@@ -18,6 +18,8 @@ Blood is younger than your training data. Read the skill that came with the pinn
 | Colors, ids, encodings; translation | `src/dev.blood`, `src/translate.blood` |
 | Simple commands, settings pages, tiles | `src/builtin.blood` |
 | Search order, slips, what apps are for | `src/search.blood`, `src/words.blood` |
+| Finding files, and what can be done with one | `src/files.blood` |
+| What can be done with a selection | `src/selection.blood` |
 | What each key and each finished job does | `src/app.blood` |
 | How it looks | `src/view.blood`, `src/theme.blood` |
 | The settings screen and the welcome | `src/settings.blood` |
@@ -50,7 +52,7 @@ Breaking one needs the maintainer's yes, not only a passing gate.
 
 - **Typed words are arguments, never script.** Nothing a person types is joined into a shell line, AppleScript or an address without being encoded.
 - **Nothing goes online unasked.** A feature that sends anything says so on the row, waits for Return, and is listed in the README's privacy table.
-- **Private things stay put.** Clipboard history and snippet expansion are off until someone turns them on. The memory file never leaves this Mac. Of what is typed, it keeps only the short text (24 bytes at most) used to find something in the main list, so the same letters find it again, and the names of running timers. Translations, reminders and made-up passwords never reach it, and nothing typed goes in a log.
+- **Private things stay put.** Clipboard history and snippet expansion are off until someone turns them on. The memory file never leaves this Mac. Of what is typed, it keeps only the short text (24 bytes at most) used to find something in the main list, so the same letters find it again, and the names of running timers. Translations, reminders, made-up passwords, what was selected in another app and words looked for inside files never reach it, and nothing typed goes in a log.
 - **Losing something takes two presses.** Stopping a program or clearing a file sets `confirm: true`. Files go to the Trash, never `rm`.
 - **Every key stays quick.** A `x_now` function runs on each key: no lookups, no waiting. `src/speed.blood` measures it.
 - **Failure is written for a person.** Say what happened and what to do next. Never show nothing.

@@ -1,0 +1,52 @@
+namespace sanguine
+
+priv fn picked_titles(p: Picked) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in selection_rows(p, Config {}) { out.push(r.title.clone()) }
+    out
+}
+
+priv fn place(rows: Vec<Item>, id: str) -> u64 { rows.find_index({ r => r.id == id }) ?? 99 }
+
+test "selected words can be searched, kept, changed in place and counted" {
+    let rows = selection_rows(Picked { text: "the quick\nbrown  fox" }, Config {})
+    assert rows[place(rows, "pick:web")].actions[0].does == Do.Url("https://duckduckgo.com/?q=the%20quick%20brown%20fox")
+    assert rows[place(rows, "pick:upper")].actions[0].does == Do.Paste("THE QUICK\nBROWN  FOX")
+    assert rows[place(rows, "pick:title")].actions[0].does == Do.Paste("The Quick\nBrown  Fox")
+    assert rows[place(rows, "pick:tidy")].actions[0].does == Do.Paste("the quick brown fox")
+    assert rows[place(rows, "pick:count")].title == "4 words, 20 characters"
+    // Already small, so there is nothing to offer.
+    assert !rows.any({ r => r.id == "pick:lower" })
+}
+
+test "a selected sum is worked out, and a selected address opens" {
+    assert picked_titles(Picked { text: " 12 * 4 " })[0] == "= 48"
+    assert picked_titles(Picked { text: "blood-lang.org" })[0] == "Open This Address"
+}
+
+test "selected files can be copied, opened and renamed, and the Trash asks first" {
+    let one = selection_rows(Picked { files: ["/x/a.txt"] }, Config {})
+    assert one.any({ r => r.id == "pick:rename" })
+    let two = selection_rows(Picked { files: ["/x/a.txt", "/x/b"] }, Config {})
+    assert !two.any({ r => r.id == "pick:rename" })
+    for r in two { assert r.actions[0].confirm == (r.id == "pick:trash") }
+    assert two[0].actions[0].does == Do.Copy("/x/a.txt\n/x/b")
+}
+
+test "what Finder answers becomes paths, folders without their last slash" {
+    assert picked_files("/x/a b.txt\n/x/Folder/\n\nmissing value\n") == ["/x/a b.txt", "/x/Folder"]
+    assert picked_files("").is_empty()
+}
+
+test "nothing selected can stop the launcher" {
+    let seed: u64 = 7
+    let bits = ["é", "ß", "\n", "  ", "“Quote", "😀👩‍👩‍👧", "a", "1/0", "https://", "{query}", "$$", "\t", "नमस्ते", "."]
+    for _ in 0..200u64 {
+        let text: str = ""
+        for _ in 0..9u64 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            text.push(bits[seed / 65536 % bits.len()])
+        }
+        assert !selection_rows(Picked { text }, Config {}).is_empty()
+    }
+}

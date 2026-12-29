@@ -112,22 +112,6 @@ pub fn notify_argv(title: str, text: str) -> Vec<str> {
 }
 pub fn appearance_argv() -> Vec<str> { ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"] }
 
-/// Leaves out the home folder's Library, except what Finder shows as iCloud Drive: its own files,
-/// and the `Documents` folder of each app that keeps one there. Stops at 60, for `awk`.
-priv const FILES_SIFT: str = """
-BEGIN { library = ENVIRON["HOME"] "/Library/"; cloud = library "Mobile Documents/" }
-index($$0, library) == 1 {
-  if (index($$0, cloud) != 1) next
-  if (substr($$0, length(cloud) + 1) !~ "^(com~apple~CloudDocs|[^/]+/Documents)/.") next
-}
-{ print; if (++shown == 60) exit }
-"""
-
-/// Asks Spotlight for files by name. The words arrive as an argument and are never read as a script.
-pub fn files_argv(query: str) -> Vec<str> {
-    ["/bin/sh", "-c", "/usr/bin/mdfind -onlyin \"$$HOME\" -name \"$$1\" 2>/dev/null | /usr/bin/awk '$FILES_SIFT'", "find", query.clone()]
-}
-
 /// Copies an extension from Git into a new folder. Only `https:` addresses are taken.
 pub fn install_argv(url: str, folder: str) -> Option<Vec<str>> {
     if !url.starts_with("https://") || url.contains(" ") { return .None }
@@ -150,6 +134,8 @@ pub fn command_items() -> Vec<Item> {
     let out: Vec<Item> = [
         entry("clipboard", "Clipboard History", "What you copied", "doc.on.clipboard", "paste copied recent", .Enter(.Clips))
         entry("files", "Find Files", "Search your home folder by name", "doc.text.magnifyingglass", "search documents spotlight", .Enter(.Files))
+        entry("inside", "Search Inside Files", "Find a file by words in it", "text.magnifyingglass", "contents grep documents spotlight containing", .Enter(.Tool { id: INSIDE }))
+        entry("selection", "Use What's Selected", "Text in any app, or files in Finder", "selection.pin.in.out", "selected selection highlighted text files actions services", .GrabSelection)
         entry("emoji", "Emoji", "Find one and paste it", "face.smiling", "symbols smiley", .Enter(.Emoji))
         entry("snippets", "Snippets", "Text you use often", "text.quote", "templates phrases", .Enter(.Snippets))
         entry("themes", "Change Theme", "See each one as you move", "paintpalette", "appearance colors look", .Enter(.Themes))

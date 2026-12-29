@@ -66,6 +66,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         v.key(.Hotkey { id: KEY_TOGGLE }, ui.Mods {}, .Toggle)
         v.key(.Hotkey { id: KEY_SETTINGS }, ui.Mods {}, .Settings)
         v.key(.Hotkey { id: KEY_QUIT }, ui.Mods {}, .Quit)
+        v.key(.Hotkey { id: KEY_GRABBED }, ui.Mods {}, .Grabbed)
         for i in 0..s.config.hotkeys.len() { v.key(.Hotkey { id: KEY_SHORTCUTS + i.to_u32() }, ui.Mods {}, .Shortcut(i)) }
         for i in 0..s.triggers().len() { v.key(.Hotkey { id: KEY_SNIPPETS + i.to_u32() }, ui.Mods {}, .Expand { at: i }) }
     }
@@ -84,6 +85,22 @@ priv fn draw_top(s: State, p: Paint, mut v: ui.View<Msg>) {
                 v.icon("back", "chevron.left", ui.Size { w: 10.0, h: 12.0 }, ui.IconSpec { weight: 2, pt_size: 10.0, tint: .Color { color: p.quiet } })
                 v.text("name", place, v.style(words(13.0, ui.FACE_MEDIUM, p.ink)))
             }
+        }
+        if s.recording() {
+            // Not a text field: one would turn ⌥K into a letter before the keys could be seen.
+            v.row("field", ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center }) { mut v =>
+                // Only what can be clicked can hold the keyboard.
+                v.on_click(.Move(0))
+                v.describe_click_label("Press the keys to use")
+                v.text("keys", if s.query.is_empty() { s.hint() } else { hotkey_label(s.query) }, v.style(words(19.0, ui.FACE_REGULAR, if s.query.is_empty() { p.quiet } else { p.ink })))
+            }
+            v.on_input() { move ev =>
+                if ev.kind is .Key { key, repeat } && !repeat && keys_pressed(key, ev.mods) is .Some(keys) { .Send(Msg.Pressed(keys)) } else { .Pass }
+            }
+            v.on_key(.Enter, ui.Mods {}, .Choose { other: false })
+            v.on_key(.Escape, ui.Mods {}, .Escape)
+            v.on_key(.Backspace, ui.Mods {}, .Erase)
+            return
         }
         // The field shows its own hint while empty, in the quiet color.
         let ink = v.style(ui.Style { bg: .Some(ui.Color.clear()), border: .Some(ui.Color.clear()), caret_ink: .Some(p.accent), pad: ui.Insets.zero(), ..words(19.0, ui.FACE_REGULAR, if s.query.is_empty() { p.quiet } else { p.ink }) })
@@ -211,7 +228,7 @@ pub fn fit(w: f32, h: f32, most_w: f32, most_h: f32) -> (f32, f32) {
 /// The text of the reading pane. Only places where the text matters have one.
 pub fn State.reading(s: State) -> str {
     if s.mode is .Root | .Emoji | .Themes | .Settings | .Welcome { return "" }
-    if s.mode is .Files { return if s.rows.get_view(s.at) is .Some(row) && !(row.kind is .Note) { "${row.title}\n${row.subtitle}" } else { "" } }
+    if s.lists_files() { return if s.rows.get_view(s.at) is .Some(row) && row.id.starts_with("file:") { "${row.title}\n${row.subtitle}" } else { "" } }
     if !s.wants_preview().is_empty() && s.rows[s.at].detail.is_empty() { return s.rows[s.at].title.clone() }
     match s.rows.get_view(s.at) { .Some(row) => row.detail.clone(), .None => "" }
 }
@@ -326,14 +343,25 @@ priv fn State.count(s: State) -> str {
     if s.rows.is_empty() || s.rows[0].kind is .Note || s.mode is .Root { return "" }
     let n = s.rows.len()
     match s.mode {
-        .Clips => if n == 1 { "1 thing copied" } else { "$n things copied" }
+        .Clips => s.clip_count(n)
         .Extensions => ""
         .Themes => "Move to try one. Esc keeps what you have."
-        .Files => if n == 1 { "1 file" } else { "$n files" }
+        .Files | .Tool { .. } => if s.lists_files() {
+            let files: u64 = 0
+            for row in s.rows { if row.id.starts_with("file:") { files += 1 } }
+            if files == 1 { "1 file" } else { "$files files" }
+        } else { "" }
         .Emoji => if s.rows.get_view(s.at) is .Some(row) { row.title.clone() } else { "" }
         .Snippets => if n == 1 { "1 snippet" } else { "$n snippets" }
         _ => ""
     }
+}
+
+/// How many copied things there are, and where the chosen one came from.
+priv fn State.clip_count(s: State, n: u64) -> str {
+    let many = if n == 1 { "1 thing copied" } else { "$n things copied" }
+    for a in s.rows[s.at].actions { if a.does is .SkipApp { name, .. } { return "$many. This one in $name" } }
+    many
 }
 
 priv fn cap(key: str, label: str, p: Paint, mut v: ui.View<Msg>) {

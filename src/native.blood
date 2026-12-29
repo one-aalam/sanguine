@@ -10,6 +10,14 @@ pub extern service Mac {
     /// Takes back `erase` letters, then pastes `text`, or the clipboard as it is when `text` is
     /// empty. Returns 0 when macOS hasn't allowed Sanguine to type.
     fn insert(erase: i32, text: [u8]) -> i32 = "sg_insert"
+    /// The app in front, then the one before it if it was in front a moment ago. Each line is a
+    /// bundle id, a tab and a name. Returns how many bytes were written.
+    fn front_apps(mut out: [u8]) -> u64 = "sg_front_apps"
+    /// Asks the app in front what is selected. 0 when macOS hasn't allowed it, 2 when Finder is in
+    /// front and has to be asked another way. Otherwise `KEY_GRABBED` arrives in a moment.
+    fn grab(host: u64) -> i32 = "sg_grab"
+    /// The words that were selected, once. Returns how many bytes, or -1 when they don't fit.
+    fn grabbed(mut out: [u8]) -> i64 = "sg_grabbed"
     /// Watches for snippet shortcuts, one to a line. Nothing to watch for stops it.
     fn watch(host: u64, triggers: [u8]) -> i32 = "sg_watch"
     /// 0 when off, 1 when on, 2 when on and someone has only just logged in.
@@ -21,6 +29,7 @@ pub extern service Mac {
 pub const KEY_TOGGLE: u32 = 1
 pub const KEY_SETTINGS: u32 = 2
 pub const KEY_QUIT: u32 = 3
+pub const KEY_GRABBED: u32 = 4
 pub const KEY_SHORTCUTS: u32 = 100
 pub const KEY_SNIPPETS: u32 = 1000
 /// Typed in any app to open the emoji list, while text expansion is on.

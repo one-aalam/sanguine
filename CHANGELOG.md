@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+Doing more with what is already in front of you.
+
+- **Use What's Selected.** Select words in any app, and look them up, save them as a snippet, change their case, join their lines or count them. Select files in Finder, and copy their paths, rename one, open them or put them in the Trash. Give it a shortcut and it is one press away.
+- **Shortcuts are pressed, not typed.** Press ⌘K on anything in the list, choose *Give It a Shortcut*, and press the keys. The row shows them from then on. The shortcut that opens Sanguine is set the same way.
+- **Search inside files**, by the words in them. It is also the last row when you look for a file by name.
+- **More to do with a file you find:** copy it, rename it, or move it to the Trash.
+- **Dropbox, Google Drive and OneDrive** are looked through too, when they keep their files where macOS puts them and Spotlight knows them.
+- **Pin something you copied**, and it stays at the top, even after you clear the rest. Clipboard History also says which app each thing came from, and can leave an app out from then on.
+
 ## 0.3.1
 
 Fixes to finding things.

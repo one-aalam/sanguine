@@ -18,9 +18,26 @@ Copy the list into the release pull request, tick what works, and write what you
 **Finding files**
 - [ ] *Find Files* finds a file in iCloud Drive and one kept by an app there, such as Pages, and says *iCloud Drive/…*. Return opens it
 - [ ] Nothing from `~/Library` is listed otherwise, and a common word such as `report` still answers quickly
+- [ ] With Dropbox, Google Drive or OneDrive on this Mac, a file kept there is found and says the service's name
+- [ ] *Search Inside Files* finds a document by a word in it, within a few seconds
+- [ ] Rename a file, give it a name that is taken (it refuses), and change only its capitals. Move it to the Trash (it asks), then *Put Back* in Finder works
 - [ ] A file with an accent in its name is found with and without typing the accent
 
+**What is selected**
+- [ ] Give *Use What's Selected* a shortcut. With words selected in Notes, then in Safari or Chrome, the shortcut shows those words
+- [ ] What you had copied before is still on the clipboard, and nothing new is in Clipboard History
+- [ ] *Make It UPPER CASE* changes the words in place, and ⌘Z in that app takes it back
+- [ ] With files selected in Finder, the first time asks for Automation. After that it lists them, and typing filters the list at once
+- [ ] With nothing selected, and in a password field, it says nothing is selected
+
+**Shortcuts**
+- [ ] ⌘K, *Give It a Shortcut*: ⌥ with a letter, ⌘ with a letter and F5 each show as pressed. The old shortcut for Sanguine can be pressed there without closing the panel
+- [ ] After Return the new keys work from another app, and typing in the search field works at once
+- [ ] Keys another app has taken say so
+
 **Words and the clipboard**
+- [ ] Copy in one app: Clipboard History names it. Choose *Never Keep Copies from* it, copy there and switch away quickly: it isn't kept. Settings lets it in again
+- [ ] Pin something, then clear: it is still there. Turn history off: it is gone
 - [ ] Paste a snippet into another app. What you had copied before is still on the clipboard
 - [ ] Clipboard History keeps text, a screenshot and a file from Finder, and pastes each one back
 - [ ] A password copied from a password manager isn't in it
