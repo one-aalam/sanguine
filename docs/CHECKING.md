@@ -4,6 +4,10 @@ Tests cover the rules, and the gallery covers the screens. Nothing automatic dri
 
 Copy the list into the release pull request, tick what works, and write what you saw beside what doesn't.
 
+**The download**
+- [ ] The draft's zip, downloaded in a browser, opens by following its own notes
+- [ ] ⌥Space works, and pasting works once Accessibility is allowed
+
 **The panel**
 - [ ] ⌥Space opens it over a full-screen app, and closes it again. Typing works at once
 - [ ] Return on an app opens it. Esc returns you to the app you were in, with its cursor where it was

@@ -22,6 +22,7 @@
 | Only things always in the list are remembered | Typed words, reminders and translations stay out of the memory file |
 | No "free memory" button | macOS fills memory on purpose. Emptying it makes a Mac slower, so the list by memory is offered instead |
 | No volume for each app | It needs an audio driver, which is a lot to ask someone to install |
-| No automatic updates | There is no published release to update from yet |
+| No automatic updates | Without a steady signature each update would lose people's permissions. Worth another look once releases are signed |
+| Downloads come before a certificate | Building needs the exact Blood, which few people have. *Open Anyway* is one honest step, and nothing here removes macOS's warning for them |
 | Settings can live in iCloud Drive, `state/` can't | Clips and habits belong to one Mac |
 | An unreadable settings file is never written over | People edit these by hand, and a stray comma shouldn't cost them the rest |

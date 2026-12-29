@@ -2,12 +2,20 @@
 
 ## Unreleased
 
-- **A new icon:** a slice of blood orange, in the Dock and in the menu bar.
+## 0.3.0
+
+The first version you can download. Until now you had to build it.
+
 - **Emoji in a grid**, by group, with the ones you used last on top. Arrows go every way, and the foot names the one you're on.
 - **Extensions**, a new screen: what is installed, what needs fixing, and a way to stop allowing one.
-- **A standard for extensions**, and `sanguine check` to hold one to it. A folder that can't work is refused with what to fix, and an extension can say which programs it needs, where it goes online, and what should ask first.
+- **Clearer permission:** before you allow an extension, it can say which sites it goes to. If it needs a program you don't have, Sanguine tells you how to get it.
+- **A new icon:** a slice of blood orange, in the Dock and in the menu bar.
+
+For people who make extensions:
+
+- There is now [a standard](https://github.com/one-aalam/sanguine/blob/main/docs/EXTENSIONS.md), and `sanguine check` says what to fix.
 - *Create Extension* starts from a safer example, with a README and a guide for coding agents.
-- `timeout_ms` outside 200 to 60000, and a `run` that names a missing file, are now mistakes. Before, the first was quietly changed and the second failed later.
+- An extension no longer loads if `timeout_ms` is outside 200 to 60000, or if `run` names a file that isn't there.
 
 ## 0.2.0
 

@@ -20,11 +20,24 @@ A calm, quick launcher for the Mac. Press Option-Space, type a few letters, pres
 - **Searches the web your way.** `gh blood` searches GitHub, `w kolkata` searches Wikipedia. Add your own quicklinks.
 - **Grows.** Extensions in any language, with [a standard](docs/EXTENSIONS.md) and a checker that says what to fix, and themes in a small JSON file.
 
-## Try it
+## Get it
 
-There is no signed download yet, so for now you build it yourself. It takes a minute or two.
+You need an Apple silicon Mac with macOS 15 or later.
 
-You need an Apple silicon Mac with macOS 15 or later, Xcode's command line tools, and Blood 0.0.25.
+1. Download the zip from [the latest release](https://github.com/one-aalam/sanguine/releases/latest), open it, and move Sanguine to your Applications folder.
+2. Open it. macOS will say it can't check it, because Sanguine doesn't have a paid Apple certificate yet. Choose **Done**.
+3. In System Settings, open **Privacy & Security**, scroll down, and choose **Open Anyway**.
+4. Press ⌥Space.
+
+macOS asks this again for each new version. If you'd rather not allow it, [build it yourself](#build-it-yourself).
+
+macOS also asks for two permissions the first time they are needed: **Accessibility**, to paste, move windows, read menus and expand snippets, and **Automation**, to ask other apps to do things. The calendar and Reminders ask for themselves when you first use them. Safari's bookmarks and history need **Full Disk Access**. Everything else works without them.
+
+After an update, macOS may forget these. If pasting stops working, take Sanguine off the Accessibility list with the − button, then allow it again.
+
+### Build it yourself
+
+You also need Xcode's command line tools and Blood 0.0.25. It takes a minute or two.
 
 ```sh
 git clone https://github.com/one-aalam/sanguine && cd sanguine
@@ -32,7 +45,7 @@ sh install.sh            # builds it and puts it in ~/Applications
 sh install.sh --remove   # takes it away, and leaves your settings
 ```
 
-macOS asks for two permissions the first time they are needed: **Accessibility**, to paste, move windows, read menus and expand snippets, and **Automation**, to ask other apps to do things. The calendar and Reminders ask for themselves when you first use them. Safari's bookmarks and history need **Full Disk Access**. Everything else works without them. Because each build is signed only for your Mac, macOS asks again after you rebuild.
+Take away a downloaded copy first, so you don't have two.
 
 ## Keys
 

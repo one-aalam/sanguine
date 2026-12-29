@@ -82,8 +82,10 @@ Change `main.sh`, then open the command again to see the change. After changing 
 Before you share it, check it from this folder:
 
 ```sh
-~/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run
+/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run
 ```
+
+If you built Sanguine yourself, it is in `~/Applications` instead.
 
 ## Sharing it
 
@@ -96,7 +98,7 @@ priv const STARTER_AGENTS: str = """
 Sanguine starts the program in `run` with one JSON request as its last argument, and reads one JSON reply from standard output. The standard is https://github.com/one-aalam/sanguine/blob/main/docs/EXTENSIONS.md.
 
 - `extension.json` says what it is. Only use fields the standard has.
-- After every change run `~/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run --strict`. It has to say *Nothing to fix*. `--run` starts the `list` and `search` commands for real, but never an `action`.
+- After every change run `/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run --strict`. It has to say *Nothing to fix*. A Sanguine that was built by hand is in `~/Applications` instead. `--run` starts the `list` and `search` commands for real, but never an `action`.
 - Build JSON with a library or `jq`, never by joining strings.
 - Standard output is only for the reply. Everything else goes to standard error.
 - Never rename a command's `id`, or change what a row's `id` means. Pins and aliases remember them.

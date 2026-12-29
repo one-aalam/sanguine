@@ -11,8 +11,10 @@ This page is also the standard. Sanguine enforces what [must](#the-rules) hold, 
 3. Check it, from inside the folder:
 
    ```sh
-   ~/Applications/Sanguine.app/Contents/MacOS/sanguine check . --run
+   /Applications/Sanguine.app/Contents/MacOS/sanguine check . --run
    ```
+
+   If you built Sanguine yourself, it is in `~/Applications` instead.
 
 When something doesn't show up, type *extensions* in Sanguine. The list says what is wrong with each one, including what was wrong with its last answer.
 
