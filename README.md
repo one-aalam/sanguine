@@ -1,5 +1,7 @@
 # Sanguine
 
+[![BloodPkg](https://bloodpkg.org/badge/one-aalam/sanguine.svg)](https://bloodpkg.org/pkg/one-aalam/sanguine/)
+
 A calm, quick launcher for the Mac. Press Option-Space, type a few letters, press Return, and you are back where you were.
 
 ![The panel](assets/panel.png)
